@@ -1,5 +1,6 @@
 plugins {
-    id 'fabric-loom' version '1.19.4'
+    // No-remap loom plugin id for unobfuscated Minecraft (sets disableObfuscation).
+    id 'net.fabricmc.fabric-loom' version '1.19.4'
 }
 
 base {
