@@ -1,0 +1,152 @@
+package dev.jayver.client.core.modules;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Typed, per-module settings container.
+ *
+ * <p>Settings are declared up front with a default value (and, for numbers, an
+ * optional range). Values are stored as plain {@link Boolean}, {@link Integer},
+ * {@link Double} and {@link String} objects so the whole map serializes cleanly
+ * through Gson without adapters.</p>
+ */
+public final class ModuleSettings {
+
+    /** Kinds a setting can take. */
+    public enum Kind { BOOLEAN, INT, DOUBLE, STRING }
+
+    /** Immutable descriptor describing one declared setting. */
+    public record Descriptor(String key, Kind kind, Object defaultValue, double min, double max) {
+    }
+
+    private final Map<String, Descriptor> descriptors = new LinkedHashMap<>();
+    private final Map<String, Object> values = new LinkedHashMap<>();
+
+    public void defineBoolean(String key, boolean defaultValue) {
+        define(new Descriptor(key, Kind.BOOLEAN, defaultValue, 0.0, 0.0));
+    }
+
+    public void defineInt(String key, int defaultValue, int min, int max) {
+        if (min > max) {
+            throw new IllegalArgumentException("min > max for setting " + key);
+        }
+        define(new Descriptor(key, Kind.INT, defaultValue, min, max));
+        values.put(key, clampInt(defaultValue, min, max));
+    }
+
+    public void defineDouble(String key, double defaultValue, double min, double max) {
+        if (min > max) {
+            throw new IllegalArgumentException("min > max for setting " + key);
+        }
+        define(new Descriptor(key, Kind.DOUBLE, defaultValue, min, max));
+        values.put(key, clampDouble(defaultValue, min, max));
+    }
+
+    public void defineString(String key, String defaultValue) {
+        define(new Descriptor(key, Kind.STRING, defaultValue, 0.0, 0.0));
+    }
+
+    private void define(Descriptor descriptor) {
+        if (descriptors.putIfAbsent(descriptor.key(), descriptor) != null) {
+            throw new IllegalStateException("duplicate setting '" + descriptor.key() + "'");
+        }
+        values.put(descriptor.key(), descriptor.defaultValue());
+    }
+
+    public boolean getBoolean(String key) {
+        Object value = values.get(key);
+        return value instanceof Boolean b && b;
+    }
+
+    public int getInt(String key) {
+        Object value = values.get(key);
+        return value instanceof Integer i ? i : 0;
+    }
+
+    public double getDouble(String key) {
+        Object value = values.get(key);
+        return value instanceof Double d ? d : 0.0;
+    }
+
+    public String getString(String key) {
+        Object value = values.get(key);
+        return value instanceof String s ? s : "";
+    }
+
+    /**
+     * Sets a value with type checking and range clamping.
+     *
+     * @return {@code true} if the value was accepted (unknown keys are ignored)
+     */
+    public boolean set(String key, Object value) {
+        Descriptor descriptor = descriptors.get(key);
+        if (descriptor == null || value == null) {
+            return false;
+        }
+        try {
+            switch (descriptor.kind()) {
+                case BOOLEAN -> values.put(key, value instanceof Boolean b ? b : Boolean.parseBoolean(value.toString()));
+                case INT -> {
+                    int raw = value instanceof Integer i ? i : (int) Double.parseDouble(value.toString());
+                    values.put(key, clampInt(raw, (int) descriptor.min(), (int) descriptor.max()));
+                }
+                case DOUBLE -> {
+                    double raw = value instanceof Number n ? n.doubleValue() : Double.parseDouble(value.toString());
+                    values.put(key, clampDouble(raw, descriptor.min(), descriptor.max()));
+                }
+                case STRING -> values.put(key, value.toString());
+            }
+            return true;
+        } catch (NumberFormatException ex) {
+            return false;
+        }
+    }
+
+    /** Applies a persisted map, skipping unknown or malformed entries. */
+    public void loadFrom(Map<String, ?> persisted) {
+        if (persisted == null) {
+            return;
+        }
+        for (Map.Entry<String, ?> entry : persisted.entrySet()) {
+            set(entry.getKey(), entry.getValue());
+        }
+    }
+
+    public Set<String> keys() {
+        return Collections.unmodifiableSet(descriptors.keySet());
+    }
+
+    public Map<String, Descriptor> descriptors() {
+        return Collections.unmodifiableMap(descriptors);
+    }
+
+    /** Live view of current values (defensive copy on {@link #toMap()}). */
+    public Map<String, Object> toMap() {
+        return new LinkedHashMap<>(values);
+    }
+
+    /** Snapshot of the declared defaults (used by layout/settings resets). */
+    public Map<String, Object> defaults() {
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        for (Descriptor descriptor : descriptors.values()) {
+            defaults.put(descriptor.key(), descriptor.defaultValue());
+        }
+        return defaults;
+    }
+
+    public Set<String> keysView() {
+        return new LinkedHashSet<>(descriptors.keySet());
+    }
+
+    private static int clampInt(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static double clampDouble(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

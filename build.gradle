@@ -1,0 +1,28 @@
+// Jayver Client — root build. Modules are configured in their own build.gradle files.
+//
+//  client-core       version-independent, dependency-free client logic (pure Java 21)
+//  fabric-1.21.11    primary Fabric adapter (Minecraft 1.21.11, Java 21)
+//  fabric-26.3       secondary Fabric adapter scaffold (Minecraft 26.3, Java 25)
+
+allprojects {
+    group = 'dev.jayver'
+    version = '0.1.0'
+
+    repositories {
+        mavenCentral()
+    }
+}
+
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.compilerArgs << '-Xlint:deprecation'
+    }
+
+    tasks.withType(Test).configureEach {
+        // JUnit Platform reporting is configured per-module where needed.
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+        }
+    }
+}

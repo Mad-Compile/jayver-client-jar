@@ -1,0 +1,45 @@
+plugins {
+    id 'fabric-loom' version '1.19.4'
+}
+
+base {
+    archivesName = 'jayver-client'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'net.minecraft:minecraft:1.21.11'
+    mappings 'net.fabricmc:yarn:1.21.11+build.6:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.19.3'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
+
+    // Jayver's platform-neutral core, nested inside the mod jar.
+    include project(':client-core')
+    compileOnly 'com.google.code.gson:gson:2.10.1'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: project.version
+    }
+}
+
+loom {
+    mixin {
+        defaultRefmapName = 'jayver-refmap'
+    }
+}
