@@ -43,7 +43,7 @@ public final class FreelookState {
         pitch = client.player.getPitch();
         sensitivity = moduleSensitivity;
         active = true;
-        client.options.setPerspective(Perspective.THIRD_PERSON);
+        client.options.setPerspective(Perspective.THIRD_PERSON_BACK);
     }
 
     public static void end(MinecraftClient client) {

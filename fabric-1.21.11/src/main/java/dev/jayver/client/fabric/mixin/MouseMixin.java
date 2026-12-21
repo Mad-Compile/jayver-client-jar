@@ -45,7 +45,7 @@ public abstract class MouseMixin {
             return;
         }
         MinecraftClient client = MinecraftClient.getInstance();
-        double sensitivity = client.options != null ? client.options.mouseSensitivity.getValue() : 0.5;
+        double sensitivity = client.options != null ? client.options.getMouseSensitivity().getValue() : 0.5;
         FreelookState.applyLook(cursorDeltaX, cursorDeltaY, sensitivity);
         cursorDeltaX = 0.0;
         cursorDeltaY = 0.0;

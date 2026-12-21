@@ -257,8 +257,8 @@ public final class JayverClientState {
         TelemetrySnapshot snapshot = telemetry.snapshot();
         ServerInfo info = client.getCurrentServerEntry();
         String dimension = null;
-        if (client.player != null) {
-            dimension = client.player.getWorld().getRegistryKey().getValue().toString();
+        if (client.world != null) {
+            dimension = client.world.getRegistryKey().getValue().toString();
         }
         ipc.send(JcipCodec.frame(new JcipCodec.FrameSample(
                 snapshot.fps(),

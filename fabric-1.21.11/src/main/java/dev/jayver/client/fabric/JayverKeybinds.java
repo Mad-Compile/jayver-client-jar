@@ -5,6 +5,7 @@ import dev.jayver.client.fabric.screen.JayverOverlayScreen;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -21,7 +22,7 @@ public final class JayverKeybinds {
     }
 
     public static void register() {
-        KeyBinding.Category category = KeyBinding.Category.create("key.categories.jayver");
+        KeyBinding.Category category = KeyBinding.Category.create(Identifier.ofVanilla("jayver"));
         overlay = KeyBindingHelper.registerKeyBinding(
                 new KeyBinding("key.jayver.overlay", GLFW.GLFW_KEY_RIGHT_SHIFT, category));
         zoom = KeyBindingHelper.registerKeyBinding(

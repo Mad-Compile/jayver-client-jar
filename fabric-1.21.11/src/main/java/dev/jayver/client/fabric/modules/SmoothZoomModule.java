@@ -62,7 +62,7 @@ public final class SmoothZoomModule extends ClientModule {
         if (client == null || client.options == null) {
             return;
         }
-        SimpleOption<Double> sensitivity = client.options.mouseSensitivity;
+        SimpleOption<Double> sensitivity = client.options.getMouseSensitivity();
         boolean zooming = isEnabled() && held && currentFov > 0.0 && lastVanillaFov > 0.0;
 
         if (zooming) {
@@ -90,7 +90,7 @@ public final class SmoothZoomModule extends ClientModule {
         if (baseSensitivity >= 0.0) {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client != null && client.options != null) {
-                client.options.mouseSensitivity.setValue(baseSensitivity);
+                client.options.getMouseSensitivity().setValue(baseSensitivity);
             }
             baseSensitivity = -1.0;
         }
