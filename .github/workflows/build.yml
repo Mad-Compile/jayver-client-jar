@@ -30,7 +30,13 @@ jobs:
           "$JAVA_HOME_21_X64/bin/java" -version
 
       - name: Phase 1 — client-core tests
-        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :client-core:test --console=plain
+        run: |
+          JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :client-core:test --console=plain 2>&1 | tee /tmp/phase1.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -25 /tmp/phase1.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit "$status"
+          fi
 
       - name: Phase 2 — Fabric 1.21.11
         run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :fabric-1.21.11:build --console=plain
