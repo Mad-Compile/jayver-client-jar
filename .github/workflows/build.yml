@@ -34,15 +34,33 @@ jobs:
           JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :client-core:test --console=plain 2>&1 | tee /tmp/phase1.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            tail -25 /tmp/phase1.log | while IFS= read -r line; do echo "::error::$line"; done
+            awk '/What went wrong/,0' /tmp/phase1.log | head -40 | while IFS= read -r line; do
+              echo "::error title=gradle::${line}"
+            done
             exit "$status"
           fi
 
       - name: Phase 2 — Fabric 1.21.11
-        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :fabric-1.21.11:build --console=plain
+        run: |
+          JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :fabric-1.21.11:build --console=plain 2>&1 | tee /tmp/phase2a.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            awk '/What went wrong/,0' /tmp/phase2a.log | head -40 | while IFS= read -r line; do
+              echo "::error title=gradle::${line}"
+            done
+            exit "$status"
+          fi
 
       - name: Phase 2 — Fabric 26.3 scaffold
-        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :fabric-26.3:build --console=plain
+        run: |
+          JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :fabric-26.3:build --console=plain 2>&1 | tee /tmp/phase2b.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            awk '/What went wrong/,0' /tmp/phase2b.log | head -40 | while IFS= read -r line; do
+              echo "::error title=gradle::${line}"
+            done
+            exit "$status"
+          fi
 
       - name: Collect jars + SHA-256 checksums
         run: |
