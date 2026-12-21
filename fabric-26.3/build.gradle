@@ -29,6 +29,7 @@ dependencies {
     implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
 
     // Same platform-neutral core as the 1.21.11 module.
+    compileOnly project(':client-core')
     include project(':client-core')
     compileOnly 'com.google.code.gson:gson:2.10.1'
 }
