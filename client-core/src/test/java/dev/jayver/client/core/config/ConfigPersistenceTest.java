@@ -1,0 +1,164 @@
+package dev.jayver.client.core.config;
+
+import dev.jayver.client.core.hud.HudWidgetState;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ConfigPersistenceTest {
+
+    @TempDir
+    Path gameDir;
+
+    private Path configFile() {
+        return gameDir.resolve("config").resolve("jayver-client.json");
+    }
+
+    private static JayverConfig sampleConfig() {
+        JayverConfig config = JayverConfig.defaults();
+        config.client.customTitleScreen = false;
+        config.client.clock24h = true;
+        config.modules.put("fullbright", new JayverConfig.ModuleState(true, Map.of("gamma", 10.0)));
+        config.modules.put("zoom", new JayverConfig.ModuleState(false, Map.of("factor", 0.35)));
+        config.hud.add(new HudWidgetState("fps", 0.98, 0.02, 1.25, true));
+        config.hud.add(new HudWidgetState("clock", 0.02, 0.02, 1.0, false));
+        return config;
+    }
+
+    @Test
+    void roundTripsModulesHudAndClientSettings() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        store.save(sampleConfig());
+
+        JayverConfig loaded = store.load();
+
+        assertFalse(loaded.client.customTitleScreen);
+        assertTrue(loaded.client.clock24h);
+        assertTrue(loaded.client.customSplashScreen); // untouched default survives
+
+        assertEquals(2, loaded.modules.size());
+        assertTrue(loaded.modules.get("fullbright").enabled);
+        assertEquals(10.0, (Double) loaded.modules.get("fullbright").settings.get("gamma"), 1e-9);
+        assertFalse(loaded.modules.get("zoom").enabled);
+
+        assertEquals(2, loaded.hud.size());
+        assertEquals("fps", loaded.hud.get(0).id);
+        assertEquals(0.98, loaded.hud.get(0).x, 1e-9);
+        assertEquals(1.25, loaded.hud.get(0).scale, 1e-9);
+        assertFalse(loaded.hud.get(1).visible);
+    }
+
+    @Test
+    void writesThroughTempFileAndLeavesNoTempBehind() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        store.save(sampleConfig());
+
+        assertTrue(Files.exists(configFile()), "config file must exist");
+        assertFalse(Files.exists(configFile().resolveSibling("jayver-client.json.tmp")),
+                "temp file must be moved away");
+        assertTrue(Files.size(configFile()) > 0);
+    }
+
+    @Test
+    void corruptFileIsBackedUpAndDefaultsRegenerated() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String garbage = "{ this is not valid json {{{";
+        Files.writeString(configFile(), garbage, StandardCharsets.UTF_8);
+
+        JayverConfig loaded = store.load();
+
+        assertNotNull(loaded);
+        assertEquals(1, loaded.version);
+        assertTrue(loaded.client.customTitleScreen, "defaults must be regenerated");
+
+        Path corrupt = configFile().resolveSibling("jayver-client.json.corrupt");
+        assertTrue(Files.exists(corrupt), "corrupt backup must exist");
+        assertEquals(garbage, Files.readString(corrupt, StandardCharsets.UTF_8));
+
+        // The regenerated file is clean: a second load succeeds without a new backup.
+        Files.delete(corrupt);
+        JayverConfig second = store.load();
+        assertEquals(1, second.version);
+        assertFalse(Files.exists(corrupt), "clean file must not be re-flagged");
+    }
+
+    @Test
+    void missingFileYieldsDefaultsWithoutWriting() {
+        ConfigStore store = new ConfigStore(gameDir);
+
+        JayverConfig loaded = store.load();
+
+        assertEquals(1, loaded.version);
+        assertTrue(loaded.client.customTitleScreen);
+        assertTrue(loaded.modules.isEmpty());
+        assertFalse(Files.exists(configFile()), "load of a missing file must not create it");
+    }
+
+    @Test
+    void updateConveniencePersistsMutations() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+
+        store.update(config -> config.client.customTitleScreen = false);
+        store.update(config -> config.modules.put("freelook",
+                new JayverConfig.ModuleState(true, Map.of())));
+
+        JayverConfig loaded = store.load();
+        assertFalse(loaded.client.customTitleScreen);
+        assertTrue(loaded.modules.get("freelook").enabled);
+    }
+
+    @Test
+    void successiveSavesOverwriteCompletely() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+
+        JayverConfig first = sampleConfig();
+        store.save(first);
+
+        JayverConfig second = JayverConfig.defaults();
+        second.hud.add(new HudWidgetState("ping", 0.5, 0.05, 1.0, true));
+        store.save(second);
+
+        JayverConfig loaded = store.load();
+        assertEquals(1, loaded.hud.size());
+        assertEquals("ping", loaded.hud.get(0).id);
+        assertTrue(loaded.modules.isEmpty());
+    }
+
+    @Test
+    void wrongJsonShapeIsTreatedAsCorrupt() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        Files.writeString(configFile(), "\"just a string\"", StandardCharsets.UTF_8);
+
+        JayverConfig loaded = store.load();
+
+        assertEquals(1, loaded.version);
+        assertTrue(Files.exists(configFile().resolveSibling("jayver-client.json.corrupt")));
+    }
+
+    @Test
+    void listRoundTripKeepsHudOrder() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        JayverConfig config = JayverConfig.defaults();
+        config.hud = List.of(
+                new HudWidgetState("fps", 0.1, 0.1, 1.0, true),
+                new HudWidgetState("coords", 0.2, 0.2, 1.0, true),
+                new HudWidgetState("cps", 0.3, 0.3, 1.0, true));
+        store.save(config);
+
+        List<HudWidgetState> loaded = store.load().hud;
+        assertEquals(List.of("fps", "coords", "cps"), loaded.stream().map(s -> s.id).toList());
+    }
+}

@@ -1,0 +1,48 @@
+plugins {
+    // No-remap loom plugin id for unobfuscated Minecraft (sets disableObfuscation).
+    id 'net.fabricmc.fabric-loom' version '1.19.4'
+}
+
+base {
+    archivesName = 'jayver-client-26'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+    mavenCentral()
+}
+
+dependencies {
+    // MC 26.3 ships unobfuscated: loom needs no mappings artifact, and the
+    // no-remap plugin exposes plain configurations (no modImplementation).
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.19.3'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
+
+    // Same platform-neutral core as the 1.21.11 module.
+    compileOnly project(':client-core')
+    include project(':client-core')
+    compileOnly 'com.google.code.gson:gson:2.10.1'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: project.version
+    }
+}
+
+loom {
+    mixin {
+        defaultRefmapName = 'jayver26-refmap'
+    }
+}

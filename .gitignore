@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+
+# Minecraft / Loom run artifacts
+run/
+runs/
+remappedSrc/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
