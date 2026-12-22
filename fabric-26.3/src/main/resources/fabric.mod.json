@@ -3,7 +3,7 @@
   "id": "jayver",
   "version": "${version}",
   "name": "Jayver Client (26.3)",
-  "description": "Jayver luxury minimalist Minecraft client — MC 26.3 scaffold sharing the Jayver client core.",
+  "description": "Jayver luxury minimalist Minecraft client — MC 26.3 port sharing the Jayver client core.",
   "authors": [
     "Mad-Compile"
   ],
@@ -15,9 +15,12 @@
       "dev.jayver.client.fabric26.JayverClient26Mod"
     ]
   },
+  "mixins": [
+    "jayver.mixins.json"
+  ],
   "depends": {
-    "fabricloader": ">=0.19.3",
-    "minecraft": "26.3",
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
   },
@@ -25,5 +28,14 @@
     {
       "file": "META-INF/jars/client-core-${version}.jar"
     }
-  ]
+  ],
+  "custom": {
+    "jayver:brand": {
+      "canvas": "#090a0c",
+      "panel": "rgba(18,20,24,0.78)",
+      "text": "#f5f5f5",
+      "muted": "#8e94a0",
+      "accent": "#34d399"
+    }
+  }
 }
