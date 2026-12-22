@@ -107,8 +107,9 @@ public final class JcipCodec {
             throw new JcipException("frame is not a JSON object");
         }
         JsonObject object = element.getAsJsonObject();
-        if (!object.has("type") || !object.get("type").isJsonPrimitive()) {
-            throw new JcipException("missing 'type'");
+        JsonElement type = object.get("type");
+        if (type == null || !type.isJsonPrimitive() || !type.getAsJsonPrimitive().isString()) {
+            throw new JcipException("missing string 'type'");
         }
         return object;
     }

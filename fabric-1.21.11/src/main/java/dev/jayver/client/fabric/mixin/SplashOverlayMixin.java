@@ -73,7 +73,7 @@ public abstract class SplashOverlayMixin {
                 Theme.withAlphaScale(0x66FFFFFF, alpha));
         float clamped = Math.max(0.0f, Math.min(1.0f, progress));
         int fillWidth = (int) ((barWidth - 2) * clamped);
-        context.fill(barX + 1, barY, barX + 1 + fillWidth, barY + 1,
+        context.fill(barX + 1, barY, barX + 1 + fillWidth, barY + 2,
                 Theme.withAlphaScale(Theme.TEXT_PRIMARY, alpha));
 
         // Caption.

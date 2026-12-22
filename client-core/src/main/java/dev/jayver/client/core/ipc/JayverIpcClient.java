@@ -26,6 +26,9 @@ import java.util.function.Supplier;
  *       ({@code 2s → 5s → 15s → 30s}), reset after every successful connect.</li>
  *   <li>Clean JVM shutdown: a shutdown hook closes the socket and stops the loop;
  *       {@link #close()} removes the hook again.</li>
+ *   <li>All sends run through one strictly ordered queue — the JDK WebSocket
+ *       allows a single outstanding send and throws {@code Send pending} on
+ *       any concurrent second send.</li>
  *   <li>Sends while disconnected are dropped — never queued, never thrown.</li>
  * </ul>
  */
@@ -53,6 +56,7 @@ public final class JayverIpcClient implements AutoCloseable {
     private final Object signal = new Object();
 
     private volatile WebSocket webSocket;
+    private final SerialSendQueue sendQueue = new SerialSendQueue();
 
     private JayverIpcClient(IpcConfig config, Listener listener, Supplier<String> helloSupplier) {
         this.config = config;
@@ -111,17 +115,9 @@ public final class JayverIpcClient implements AutoCloseable {
         if (socket == null || !connected.get()) {
             return false;
         }
-        try {
-            socket.sendText(json, true).whenComplete((result, error) -> {
-                if (error != null) {
-                    LOG.log(System.Logger.Level.DEBUG, "IPC send failed", error);
-                }
-            });
-            return true;
-        } catch (RuntimeException ex) {
-            LOG.log(System.Logger.Level.DEBUG, "IPC send rejected", ex);
-            return false;
-        }
+        // Ordered through the per-session queue: never a concurrent second send.
+        sendQueue.submit(() -> socket.sendText(json, true));
+        return true;
     }
 
     /** Closes the socket, stops the reconnect loop and removes the shutdown hook. */
@@ -202,16 +198,15 @@ public final class JayverIpcClient implements AutoCloseable {
                 .buildAsync(URI.create(config.endpointUri()), sessionListener);
         WebSocket socket = future.get(5, TimeUnit.SECONDS);
         this.webSocket = socket;
-        setConnected(true);
+        // Fresh ordered chain for this session; the hello is queued on it
+        // before we report the connection as established.
+        sendQueue.reset();
 
         String hello = helloSupplier == null ? null : helloSupplier.get();
         if (hello != null) {
-            try {
-                socket.sendText(hello, true);
-            } catch (RuntimeException ex) {
-                LOG.log(System.Logger.Level.DEBUG, "IPC hello send failed", ex);
-            }
+            sendQueue.submit(() -> socket.sendText(hello, true));
         }
+        setConnected(true);
 
         // Block until the session ends (close/error) or we are shut down.
         synchronized (signal) {
@@ -259,7 +254,10 @@ public final class JayverIpcClient implements AutoCloseable {
     // ------------------------------------------------------------------
 
     private final class SessionListener implements WebSocket.Listener {
+        /** Oversized frames are dropped whole rather than buffered without bound. */
+        private static final int MAX_FRAME_BYTES = 64 * 1024;
         private final StringBuilder buffer = new StringBuilder();
+        private boolean dropping;
         private volatile boolean finished;
 
         boolean finished() {
@@ -273,6 +271,23 @@ public final class JayverIpcClient implements AutoCloseable {
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            if (dropping) {
+                if (last) {
+                    dropping = false;
+                }
+                webSocket.request(1);
+                return null;
+            }
+            if (buffer.length() + data.length() > MAX_FRAME_BYTES) {
+                // Over the 64 KB cap: drop the remainder of this frame only.
+                buffer.setLength(0);
+                dropping = true;
+                if (last) {
+                    dropping = false;
+                }
+                webSocket.request(1);
+                return null;
+            }
             buffer.append(data);
             if (last) {
                 String frame = buffer.toString();

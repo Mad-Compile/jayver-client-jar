@@ -36,7 +36,7 @@ public final class FrameTelemetryEngine {
 
     private final long lookbackNanos;
     private final LongSupplier gcTimeMillisSupplier;
-    private long lastGcMillis;
+    private final AtomicLong lastGcMillis;
 
     private final Runtime runtime = Runtime.getRuntime();
 
@@ -68,7 +68,7 @@ public final class FrameTelemetryEngine {
         }
         this.lookbackNanos = fpsLookbackNanos;
         this.gcTimeMillisSupplier = gcTimeMillisSupplier;
-        this.lastGcMillis = gcTimeMillisSupplier.getAsLong();
+        this.lastGcMillis = new AtomicLong(gcTimeMillisSupplier.getAsLong());
     }
 
     /**
@@ -78,26 +78,17 @@ public final class FrameTelemetryEngine {
      */
     public void recordFrame(long durationNanos) {
         long value = Math.max(0L, durationNanos);
-        long position = enqueuePosition.get();
-        for (;;) {
-            int index = (int) (position & mask);
-            long sequence = sequences.get(index);
-            long difference = sequence - position;
-            if (difference == 0) {
-                if (enqueuePosition.compareAndSet(position, position + 1)) {
-                    durations.set(index, value);
-                    sequences.set(index, position + 1);
-                    return;
-                }
-                // Lost the race, re-read and retry.
-                position = enqueuePosition.get();
-            } else if (difference < 0) {
-                // Ring is full: drop the frame. Telemetry prefers fresh samples.
-                return;
-            } else {
-                position = enqueuePosition.get();
-            }
-        }
+        // Claim the next monotonic position: on wrap-around the oldest slot is
+        // simply overwritten (there is no consumer to release slots for us).
+        long position = enqueuePosition.getAndIncrement();
+        int index = (int) (position & mask);
+        // Seqlock publication: the in-progress marker (the raw claim position)
+        // can never equal a published value (position + 1) for the same slot,
+        // so a concurrent snapshot either sees the previous complete frame or
+        // skips this slot — never a torn payload.
+        sequences.set(index, position);
+        durations.set(index, value);
+        sequences.set(index, position + 1);
     }
 
     /**
@@ -127,8 +118,8 @@ public final class FrameTelemetryEngine {
         }
 
         long gcMillis = gcTimeMillisSupplier.getAsLong();
-        long gcDelta = Math.max(0L, gcMillis - lastGcMillis);
-        lastGcMillis = gcMillis;
+        long previousGcMillis = lastGcMillis.getAndSet(gcMillis);
+        long gcDelta = Math.max(0L, gcMillis - previousGcMillis);
 
         long heapUsed = runtime.totalMemory() - runtime.freeMemory();
         return new TelemetrySnapshot(
@@ -173,10 +164,14 @@ public final class FrameTelemetryEngine {
         long accumulated = 0L;
         for (long position = end - 1; position >= start; position--) {
             int index = (int) (position & mask);
-            if (sequences.get(index) != position + 1) {
-                continue; // slot overwritten mid-snapshot; skip
+            long sequence = sequences.get(index);
+            if (sequence != position + 1) {
+                continue; // slot in-progress or overwritten mid-snapshot; skip
             }
             long value = durations.get(index);
+            if (sequences.get(index) != sequence) {
+                continue; // writer wrapped the slot while we read it; skip
+            }
             if (collected > 0 && accumulated + value > lookbackNanos) {
                 break;
             }

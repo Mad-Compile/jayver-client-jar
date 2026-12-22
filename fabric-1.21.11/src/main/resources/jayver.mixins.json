@@ -8,6 +8,7 @@
     "CameraMixin",
     "GameRendererMixin",
     "InGameHudMixin",
+    "LightmapTextureManagerMixin",
     "MouseMixin",
     "SplashOverlayMixin",
     "TitleScreenMixin"

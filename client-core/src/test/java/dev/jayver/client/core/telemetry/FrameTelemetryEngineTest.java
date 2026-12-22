@@ -65,6 +65,26 @@ class FrameTelemetryEngineTest {
     }
 
     @Test
+    void wrapAroundOverwritesOldestFramesInsteadOfFreezing() {
+        FrameTelemetryEngine telemetry = engine(128, ONE_SECOND, new AtomicLong(0));
+        for (int i = 0; i < 128; i++) {
+            telemetry.recordFrame(16_000_000L); // first batch: 16 ms → 62.5 FPS
+        }
+        for (int i = 0; i < 200; i++) {
+            telemetry.recordFrame(FOUR_MS); // wraps past capacity200 times over
+        }
+
+        TelemetrySnapshot snapshot = telemetry.snapshot();
+
+        // The snapshot must reflect the post-wrap frames (4 ms), not a frozen
+        // copy of the initial batch — a ring that drops writes after `capacity`
+        // frames would report 62.5 FPS forever.
+        assertEquals(128, snapshot.sampleCount());
+        assertEquals(250.0, snapshot.fps(), EPS);
+        assertEquals(4.0, snapshot.frameTimeMs(), EPS);
+    }
+
+    @Test
     void lookbackWindowDropsFramesOlderThanOneSecond() {
         FrameTelemetryEngine telemetry = engine(256, 100_000_000L, new AtomicLong(0)); // 100 ms lookback
         for (int i = 0; i < 100; i++) {

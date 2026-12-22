@@ -21,6 +21,10 @@ public abstract class GameRendererMixin {
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
     private void jayver$smoothZoom(Camera camera, float tickDelta, boolean changingFov,
                                    CallbackInfoReturnable<Float> cir) {
+        if (!changingFov) {
+            // Vanilla passes changingFov=false for hand/item FOV — leave it undistorted.
+            return;
+        }
         JayverClientState state = JayverClientMod.state();
         if (state == null) {
             return;

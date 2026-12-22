@@ -112,6 +112,15 @@ class JcipCodecTest {
     }
 
     @Test
+    void rejectsNonStringType() {
+        assertThrows(JcipException.class, () -> JcipCodec.parse("{\"type\":42}"));
+        assertThrows(JcipException.class, () -> JcipCodec.parse("{\"type\":true}"));
+        assertThrows(JcipException.class, () -> JcipCodec.parse("{\"type\":null}"));
+        assertThrows(JcipException.class, () -> JcipCodec.parse("{\"type\":{}}"));
+        assertThrows(JcipException.class, () -> JcipCodec.parse("{\"type\":[]}"));
+    }
+
+    @Test
     void unsupportedProtocolIsDetected() throws Exception {
         JsonObject foreign = JcipCodec.parse(
                 "{\"type\":\"client/hello\",\"protocol\":\"jcip/2.0\"}");

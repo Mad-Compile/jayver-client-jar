@@ -11,9 +11,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Applies the freelook orbit rotation after vanilla has updated the camera
- * from the player, so the camera orbits independently while the player stays
- * still.
+ * Re-applies the freelook orbit rotation after every vanilla {@code setRotation}
+ * inside {@code Camera#update} — i.e. <em>before</em> the third-person
+ * {@code moveBy} offsets the camera along its rotation planes. The camera
+ * therefore orbits around the player instead of spinning in place at the
+ * player's eyes.
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
@@ -21,7 +23,9 @@ public abstract class CameraMixin {
     @Shadow
     protected abstract void setRotation(float yaw, float pitch);
 
-    @Inject(method = "update", at = @At("RETURN"))
+    @Inject(method = "update", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/render/Camera;setRotation(FF)V",
+            shift = At.Shift.AFTER))
     private void jayver$freelookRotation(World area, Entity focusedEntity, boolean thirdPerson,
                                          boolean inverseView, float tickProgress, CallbackInfo ci) {
         if (!FreelookState.active()) {
