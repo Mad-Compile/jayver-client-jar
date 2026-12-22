@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.15",
+  "package": "dev.jayver.client.fabric26.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CameraMixin",
+    "GameRendererMixin",
+    "HudMixin",
+    "LightmapMixin",
+    "LoadingOverlayMixin",
+    "MouseHandlerMixin",
+    "TitleScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
