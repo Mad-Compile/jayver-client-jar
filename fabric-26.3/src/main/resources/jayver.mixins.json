@@ -6,6 +6,7 @@
   "client": [
     "CameraMixin",
     "ClientClockManagerMixin",
+    "ClientClockInstanceMixin",
     "GameRendererMixin",
     "HudMixin",
     "LightmapMixin",

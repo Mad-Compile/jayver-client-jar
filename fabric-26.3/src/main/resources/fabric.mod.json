@@ -24,11 +24,6 @@
     "java": ">=25",
     "fabric-api": "*"
   },
-  "jars": [
-    {
-      "file": "META-INF/jars/client-core-${version}.jar"
-    }
-  ],
   "custom": {
     "jayver:brand": {
       "canvas": "#090a0c",
