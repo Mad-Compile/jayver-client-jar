@@ -19,7 +19,12 @@ import dev.jayver.client.core.telemetry.TelemetrySnapshot;
 import dev.jayver.client.fabric26.hud.HudRenderer;
 import dev.jayver.client.fabric26.modules.FullbrightModule;
 import dev.jayver.client.fabric26.modules.FreelookModule;
+import dev.jayver.client.fabric26.modules.LowFireModule;
+import dev.jayver.client.fabric26.modules.NoHurtCamModule;
 import dev.jayver.client.fabric26.modules.SmoothZoomModule;
+import dev.jayver.client.fabric26.modules.TimeChangerModule;
+import dev.jayver.client.fabric26.modules.ToggleSneakModule;
+import dev.jayver.client.fabric26.modules.ToggleSprintModule;
 import dev.jayver.client.fabric26.screen.JayverHudEditorScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -56,6 +61,11 @@ public final class JayverClientState {
     private final SmoothZoomModule zoomModule;
     private final FullbrightModule fullbrightModule;
     private final FreelookModule freelookModule;
+    private final ToggleSprintModule toggleSprintModule;
+    private final ToggleSneakModule toggleSneakModule;
+    private final TimeChangerModule timeChangerModule;
+    private final LowFireModule lowFireModule;
+    private final NoHurtCamModule noHurtCamModule;
     private final HudRenderer hudRenderer = new HudRenderer();
 
     private JayverIpcClient ipc;
@@ -67,6 +77,8 @@ public final class JayverClientState {
 
     private JayverClientState(ConfigStore store, JayverConfig config, ModuleRegistry registry,
                               SmoothZoomModule zoom, FullbrightModule fullbright, FreelookModule freelook,
+                              ToggleSprintModule toggleSprint, ToggleSneakModule toggleSneak,
+                              TimeChangerModule timeChanger, LowFireModule lowFire, NoHurtCamModule noHurtCam,
                               FairPlayManager fairPlay) {
         this.store = store;
         this.config = config;
@@ -74,6 +86,11 @@ public final class JayverClientState {
         this.zoomModule = zoom;
         this.fullbrightModule = fullbright;
         this.freelookModule = freelook;
+        this.toggleSprintModule = toggleSprint;
+        this.toggleSneakModule = toggleSneak;
+        this.timeChangerModule = timeChanger;
+        this.lowFireModule = lowFire;
+        this.noHurtCamModule = noHurtCam;
         this.fairPlay = fairPlay;
     }
 
@@ -89,11 +106,21 @@ public final class JayverClientState {
         SmoothZoomModule zoom = new SmoothZoomModule();
         FullbrightModule fullbright = new FullbrightModule();
         FreelookModule freelook = new FreelookModule();
+        ToggleSprintModule toggleSprint = new ToggleSprintModule();
+        ToggleSneakModule toggleSneak = new ToggleSneakModule();
+        TimeChangerModule timeChanger = new TimeChangerModule();
+        LowFireModule lowFire = new LowFireModule();
+        NoHurtCamModule noHurtCam = new NoHurtCamModule();
 
         ModuleRegistry registry = new ModuleRegistry();
         registry.register(zoom);
         registry.register(fullbright);
         registry.register(freelook);
+        registry.register(toggleSprint);
+        registry.register(toggleSneak);
+        registry.register(timeChanger);
+        registry.register(lowFire);
+        registry.register(noHurtCam);
 
         for (Map.Entry<String, JayverConfig.ModuleState> entry : config.modules.entrySet()) {
             registry.get(entry.getKey()).ifPresent(module -> {
@@ -105,15 +132,19 @@ public final class JayverClientState {
 
         FairPlayManager fairPlay = FairPlayManager.withDefaults(registry);
 
-        JayverClientState state = new JayverClientState(store, config, registry, zoom, fullbright, freelook, fairPlay);
+        JayverClientState state = new JayverClientState(store, config, registry,
+                zoom, fullbright, freelook, toggleSprint, toggleSneak, timeChanger, lowFire, noHurtCam, fairPlay);
 
         // HUD defaults, then persisted overrides (unknown ids are ignored).
         state.hud.register(new HudWidget("fps", "FPS", HudAnchor.TOP_LEFT, 0.012, 0.02, 118, 18));
         state.hud.register(new HudWidget("frame_time", "Frame Time", HudAnchor.TOP_LEFT, 0.012, 0.055, 118, 18));
         state.hud.register(new HudWidget("ping", "Ping", HudAnchor.TOP_RIGHT, -0.012, 0.02, 74, 18));
-        state.hud.register(new HudWidget("coords", "Coordinates", HudAnchor.BOTTOM_LEFT, 0.012, -0.03, 196, 18));
+        state.hud.register(new HudWidget("coords", "Coordinates", HudAnchor.BOTTOM_LEFT, 0.012, -0.03, 196, 28));
         state.hud.register(new HudWidget("cps", "CPS", HudAnchor.BOTTOM_RIGHT, -0.012, -0.03, 96, 18));
         state.hud.register(new HudWidget("clock", "Clock", HudAnchor.TOP_RIGHT, -0.012, 0.055, 74, 18));
+        state.hud.register(new HudWidget("keystrokes", "Keystrokes", HudAnchor.BOTTOM_LEFT, 0.012, -0.24, 72, 74));
+        state.hud.register(new HudWidget("armor", "Armor & Tools", HudAnchor.BOTTOM_RIGHT, -0.012, -0.10, 150, 24));
+        state.hud.register(new HudWidget("effects", "Status Effects", HudAnchor.TOP_RIGHT, -0.012, 0.09, 150, 34));
         state.hud.applyState(config.hud);
 
         state.ipc = state.startIpc();
@@ -146,6 +177,8 @@ public final class JayverClientState {
     public void tick(Minecraft client) {
         JayverKeybinds.tick(client, this);
         zoomModule.tickSensitivity(client);
+        toggleSprintModule.tick(client);
+        toggleSneakModule.tick(client);
         sendFrameSample(client);
     }
 
@@ -352,6 +385,26 @@ public final class JayverClientState {
 
     public FreelookModule freelookModule() {
         return freelookModule;
+    }
+
+    public ToggleSprintModule toggleSprintModule() {
+        return toggleSprintModule;
+    }
+
+    public ToggleSneakModule toggleSneakModule() {
+        return toggleSneakModule;
+    }
+
+    public TimeChangerModule timeChangerModule() {
+        return timeChangerModule;
+    }
+
+    public LowFireModule lowFireModule() {
+        return lowFireModule;
+    }
+
+    public NoHurtCamModule noHurtCamModule() {
+        return noHurtCamModule;
     }
 
     public JayverIpcClient ipc() {

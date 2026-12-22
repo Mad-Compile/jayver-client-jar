@@ -3,6 +3,7 @@ package dev.jayver.client.core.modules;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -20,21 +21,26 @@ public final class ModuleSettings {
     public enum Kind { BOOLEAN, INT, DOUBLE, STRING }
 
     /** Immutable descriptor describing one declared setting. */
-    public record Descriptor(String key, Kind kind, Object defaultValue, double min, double max) {
+    public record Descriptor(String key, Kind kind, Object defaultValue, double min, double max,
+                             java.util.List<String> choices) {
+        /** Compact constructor: plain string settings carry no choice list. */
+        public Descriptor {
+            choices = choices == null ? java.util.List.of() : java.util.List.copyOf(choices);
+        }
     }
 
     private final Map<String, Descriptor> descriptors = new LinkedHashMap<>();
     private final Map<String, Object> values = new LinkedHashMap<>();
 
     public void defineBoolean(String key, boolean defaultValue) {
-        define(new Descriptor(key, Kind.BOOLEAN, defaultValue, 0.0, 0.0));
+        define(new Descriptor(key, Kind.BOOLEAN, defaultValue, 0.0, 0.0, java.util.List.of()));
     }
 
     public void defineInt(String key, int defaultValue, int min, int max) {
         if (min > max) {
             throw new IllegalArgumentException("min > max for setting " + key);
         }
-        define(new Descriptor(key, Kind.INT, defaultValue, min, max));
+        define(new Descriptor(key, Kind.INT, defaultValue, min, max, java.util.List.of()));
         values.put(key, clampInt(defaultValue, min, max));
     }
 
@@ -42,12 +48,28 @@ public final class ModuleSettings {
         if (min > max) {
             throw new IllegalArgumentException("min > max for setting " + key);
         }
-        define(new Descriptor(key, Kind.DOUBLE, defaultValue, min, max));
+        define(new Descriptor(key, Kind.DOUBLE, defaultValue, min, max, java.util.List.of()));
         values.put(key, clampDouble(defaultValue, min, max));
     }
 
     public void defineString(String key, String defaultValue) {
-        define(new Descriptor(key, Kind.STRING, defaultValue, 0.0, 0.0));
+        define(new Descriptor(key, Kind.STRING, defaultValue, 0.0, 0.0, java.util.List.of()));
+    }
+
+    /**
+     * Declares a string setting restricted to a fixed set of values (for
+     * example {@code time_changer} mode = Vanilla / Dawn / Noon / Sunset /
+     * Midnight). The overlay renders these as a click-to-cycle control.
+     */
+    public void defineChoice(String key, String defaultValue, String... choices) {
+        if (choices == null || choices.length == 0) {
+            throw new IllegalArgumentException("choices must not be empty for setting " + key);
+        }
+        java.util.List<String> allowed = java.util.List.of(choices);
+        if (!allowed.contains(defaultValue)) {
+            throw new IllegalArgumentException("default '" + defaultValue + "' not among choices for " + key);
+        }
+        define(new Descriptor(key, Kind.STRING, defaultValue, 0.0, 0.0, allowed));
     }
 
     private void define(Descriptor descriptor) {
@@ -98,7 +120,14 @@ public final class ModuleSettings {
                     double raw = value instanceof Number n ? n.doubleValue() : Double.parseDouble(value.toString());
                     values.put(key, clampDouble(raw, descriptor.min(), descriptor.max()));
                 }
-                case STRING -> values.put(key, value.toString());
+                case STRING -> {
+                    String text = value.toString();
+                    List<String> choices = descriptor.choices();
+                    if (!choices.isEmpty() && !choices.contains(text)) {
+                        return false;
+                    }
+                    values.put(key, text);
+                }
             }
             return true;
         } catch (NumberFormatException ex) {

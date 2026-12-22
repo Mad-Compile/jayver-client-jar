@@ -246,8 +246,23 @@ public final class JayverOverlayScreen extends Screen {
                     applySliderAt(drag, click.x());
                 }));
             }
-            case STRING -> Theme.text(context, module.settings().getString(descriptor.key()),
-                    x + w - 120, y + 6, Theme.TEXT_PRIMARY);
+            case STRING -> {
+                String value = module.settings().getString(descriptor.key());
+                List<String> choices = descriptor.choices();
+                if (choices.isEmpty()) {
+                    Theme.text(context, value, x + w - 120, y + 6, Theme.TEXT_PRIMARY);
+                } else {
+                    // Choice setting (e.g. time-changer mode): click cycles.
+                    int tw = Theme.textRenderer().width(value);
+                    Theme.text(context, value, x + w - 26 - tw, y + 6, Theme.TEXT_PRIMARY);
+                    Theme.text(context, "\u25b8", x + w - 16, y + 6, Theme.TEXT_MUTED);
+                    hits.add(new Hit(x + 8, y, w - 16, SETTING_H - 4, true, click -> {
+                        int index = choices.indexOf(module.settings().getString(descriptor.key()));
+                        module.settings().set(descriptor.key(), choices.get((index + 1) % choices.size()));
+                        JayverClient26Mod.state().save();
+                    }));
+                }
+            }
         }
     }
 
