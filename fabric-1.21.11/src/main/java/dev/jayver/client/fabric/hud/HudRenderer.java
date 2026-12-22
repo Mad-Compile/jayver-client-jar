@@ -291,7 +291,7 @@ public final class HudRenderer {
         if (client.player.isSprinting()) {
             badges.add("SPRINT");
         }
-        if (client.player.isShiftKeyDown()) {
+        if (client.player.isSneaking()) {
             badges.add("SNEAK");
         }
         if (badges.isEmpty()) {

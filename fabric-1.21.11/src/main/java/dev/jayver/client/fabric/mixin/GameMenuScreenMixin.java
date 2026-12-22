@@ -29,7 +29,7 @@ public abstract class GameMenuScreenMixin extends Screen {
     private void jayver$addJayverButton(CallbackInfo ci) {
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Jayver"), button ->
                         MinecraftClient.getInstance().setScreen(new JayverOverlayScreen()))
-                .bounds(12, 12, 86, 20)
+                .dimensions(12, 12, 86, 20)
                 .build());
     }
 }
