@@ -333,12 +333,25 @@ public final class HudRenderer {
         return client.level.getBiome(client.player.blockPosition())
                 .unwrapKey()
                 .map(key -> key.identifier().toString())
-                .map(id -> {
-                    int colon = id.indexOf(':');
-                    String path = colon >= 0 ? id.substring(colon + 1) : id;
-                    return path.substring(0, 1).toUpperCase(Locale.ROOT) + path.substring(1);
-                })
+                .map(HudRenderer::titleCaseBiomePath)
                 .orElse(null);
+    }
+
+    /** {@code cherry_grove} → {@code Cherry Grove} (snake_case → Title Case). */
+    private static String titleCaseBiomePath(String id) {
+        int colon = id.indexOf(':');
+        String path = colon >= 0 ? id.substring(colon + 1) : id;
+        StringBuilder pretty = new StringBuilder(path.length() + 4);
+        for (String word : path.split("_")) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            if (pretty.length() > 0) {
+                pretty.append(' ');
+            }
+            pretty.append(Character.toUpperCase(word.charAt(0))).append(word, 1, word.length());
+        }
+        return pretty.length() > 0 ? pretty.toString() : path;
     }
 
     /** MC yaw: 0 = south, 90 = west, 180 = north, 270 = east. */

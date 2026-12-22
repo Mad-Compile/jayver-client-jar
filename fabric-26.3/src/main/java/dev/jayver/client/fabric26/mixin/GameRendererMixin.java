@@ -37,7 +37,7 @@ public abstract class GameRendererMixin {
      * module is enabled. {@code bobHurt} only ever applies tilt, so a HEAD
      * cancel leaves view bobbing and everything else intact.
      */
-    @Inject(method = "bobHurt", at = @At("HEAD"), require = 0)
+    @Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$noHurtCam(CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
         if (state != null && state.noHurtCamModule().isEnabled()) {

@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(InGameOverlayRenderer.class)
 public abstract class InGameOverlayRendererMixin {
 
-    @Inject(method = "renderFireOverlay", at = @At("HEAD"), require = 0)
+    @Inject(method = "renderFireOverlay", at = @At("HEAD"), cancellable = true, require = 0)
     private static void jayver$lowFire(CallbackInfo ci) {
         JayverClientState state = JayverClientMod.state();
         if (state != null && state.lowFireModule().isEnabled()) {

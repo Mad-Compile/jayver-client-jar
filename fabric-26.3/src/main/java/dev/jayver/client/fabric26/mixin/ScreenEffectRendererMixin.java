@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ScreenEffectRenderer.class)
 public abstract class ScreenEffectRendererMixin {
 
-    @Inject(method = "submitFire", at = @At("HEAD"), require = 0)
+    @Inject(method = "submitFire", at = @At("HEAD"), cancellable = true, require = 0)
     private static void jayver$lowFire(CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
         if (state != null && state.lowFireModule().isEnabled()) {
