@@ -53,30 +53,34 @@ public abstract class SplashOverlayMixin {
         context.createNewRootLayer();
         context.fill(0, 0, w, h, Theme.withAlphaScale(Theme.OBSIDIAN, alpha));
 
-        // Wordmark.
+        // Responsive hairline progress bar centred in the lower third (kept in
+        // lockstep with the MC 26.3 splash): max 240 GUI units, 38% of width,
+        // 3px hairline — clean at GUI Scale 2x-4x.
+        int barWidth = Math.min(240, (int) (w * 0.38));
+        int barX = (w - barWidth) / 2;
+        int barY = h * 2 / 3;
+        context.fill(barX, barY, barX + barWidth, barY + 3,
+                Theme.withAlphaScale(0x66FFFFFF, alpha));
+        float clamped = Math.max(0.0f, Math.min(1.0f, progress));
+        int fillWidth = (int) Math.floor(clamped * barWidth);
+        if (fillWidth > 0) {
+            context.fill(barX, barY, barX + fillWidth, barY + 3,
+                    Theme.withAlphaScale(Theme.TEXT_PRIMARY, alpha));
+        }
+
+        // Wordmark above the bar; scale is width-clamped so it never overflows.
         var matrices = context.getMatrices();
-        float scale = 2.6f;
         String word = "JAYVER";
         int wordWidth = client.textRenderer.getWidth(word);
+        float scale = Math.min(2.6f, (w * 0.62f) / Math.max(1, wordWidth));
         matrices.pushMatrix();
-        matrices.translate((w - wordWidth * scale) / 2.0f, h * 0.40f);
+        matrices.translate((w - wordWidth * scale) / 2.0f, barY - 58.0f);
         matrices.scale(scale, scale);
         context.drawText(client.textRenderer, word, 0, 0,
                 Theme.withAlphaScale(Theme.TEXT_PRIMARY, alpha), false);
         matrices.popMatrix();
 
-        // 2px silver-white progress bar.
-        int barWidth = Math.min(320, (int) (w * 0.35));
-        int barX = (w - barWidth) / 2;
-        int barY = (int) (h * 0.56);
-        context.fill(barX, barY, barX + barWidth, barY + 2,
-                Theme.withAlphaScale(0x66FFFFFF, alpha));
-        float clamped = Math.max(0.0f, Math.min(1.0f, progress));
-        int fillWidth = (int) ((barWidth - 2) * clamped);
-        context.fill(barX + 1, barY, barX + 1 + fillWidth, barY + 2,
-                Theme.withAlphaScale(Theme.TEXT_PRIMARY, alpha));
-
-        // Caption.
+        // Caption below the bar.
         String caption = "JAYVER CLIENT \u00b7 LOADING";
         int captionWidth = client.textRenderer.getWidth(caption);
         context.drawText(client.textRenderer, caption, (w - captionWidth) / 2, barY + 14,

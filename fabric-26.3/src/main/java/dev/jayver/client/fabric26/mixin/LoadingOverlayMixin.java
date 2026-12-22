@@ -51,35 +51,39 @@ public abstract class LoadingOverlayMixin {
         int overlayAlpha = Math.round(alpha * 0.82F * 255.0F);
         context.fill(0, 0, screenWidth, screenHeight, (overlayAlpha << 24) | 0x060709);
 
-        // Full-bleed progress bar (1800 x 18 units).
-        int barWidth = 1800;
-        int barHeight = 18;
+        // Responsive hairline progress bar centred in the lower third. The old
+        // 1800x18 GUI units overflowed every screen; width now tracks the
+        // GUI-scaled screen (max 240, 38% of width) so it reads the same at
+        // GUI Scale 2x-4x.
+        int barWidth = Math.min(240, (int) (screenWidth * 0.38));
+        int barHeight = 3;
         int x = (screenWidth - barWidth) / 2;
-        int y = screenHeight - 130;
+        int y = screenHeight * 2 / 3;
         int barAlpha = (Math.round(alpha * 0.66F * 255.0F) << 24);
-        int progress = (int) Math.floor(this.currentProgress * barWidth);
+        float clampedProgress = Math.max(0.0F, Math.min(1.0F, this.currentProgress));
+        int progress = (int) Math.floor(clampedProgress * barWidth);
         context.fill(x, y, x + barWidth, y + barHeight, barAlpha | 0x303339);
         if (progress > 0) {
             context.fill(x, y, x + progress, y + barHeight, barAlpha | 0xC9CED6);
         }
 
-        // JAYVER wordmark, scaled and centered above the bar.
-        float markScale = 2.6F;
+        // JAYVER wordmark, scaled (and width-clamped) above the bar so it can
+        // never overflow the screen at any GUI scale.
+        net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
         String wordmark = "JAYVER";
+        float markScale = Math.min(2.6F, (screenWidth * 0.62F) / Math.max(1, font.width(wordmark)));
         var matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(screenWidth / 2.0F, y - 58.0F);
         matrices.scale(markScale, markScale);
         float markAlpha = alpha * 0.94F;
         int markColor = (Math.round(markAlpha * 255.0F) << 24) | 0xECEFF3;
-        context.text(net.minecraft.client.Minecraft.getInstance().font, wordmark,
-                -net.minecraft.client.Minecraft.getInstance().font.width(wordmark) / 2, 0, markColor, true);
+        context.text(font, wordmark, -font.width(wordmark) / 2, 0, markColor, true);
         matrices.popMatrix();
 
         int subAlpha = (Math.round(alpha * 0.52F * 255.0F) << 24) | 0x8A929E;
         String subtitle = "Minecraft " + net.minecraft.SharedConstants.getCurrentVersion().name();
-        context.text(net.minecraft.client.Minecraft.getInstance().font, subtitle,
-                (screenWidth - net.minecraft.client.Minecraft.getInstance().font.width(subtitle)) / 2,
-                y + 28, subAlpha, false);
+        context.text(font, subtitle,
+                (screenWidth - font.width(subtitle)) / 2, y + 28, subAlpha, false);
     }
 }

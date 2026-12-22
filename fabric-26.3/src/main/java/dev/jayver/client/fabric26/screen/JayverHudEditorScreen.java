@@ -60,6 +60,9 @@ public final class JayverHudEditorScreen extends Screen {
         Theme.text(context, "Drag to move  \u00b7  scroll to scale  \u00b7  right-click to hide",
                 8, height - 44, Theme.TEXT_MUTED);
 
+        // Selected-widget controls: visibility toggle + scale stepper.
+        drawSelectedPanel(context, state, mouseX, mouseY);
+
         button(context, "Reset Layout", resetX(), buttonY(), mouseX, mouseY, () -> {
             if (state() != null) {
                 state().hud().resetToDefaults();
@@ -69,6 +72,53 @@ public final class JayverHudEditorScreen extends Screen {
             }
         });
         button(context, "Done", doneX(), buttonY(), mouseX, mouseY, this::onClose);
+    }
+
+    // ------------------------------------------------------------------
+    // Selected-widget panel
+    // ------------------------------------------------------------------
+
+    private static final int PANEL_X = 12;
+    private static final int PANEL_W = 252;
+    private static final int PANEL_H = 26;
+
+    private int panelY() {
+        return height - 70;
+    }
+
+    private HudWidget selectedWidget(JayverClientState state) {
+        if (state == null || selectedId == null) {
+            return null;
+        }
+        return state.hud().get(selectedId).orElse(null);
+    }
+
+    private void drawSelectedPanel(GuiGraphicsExtractor context, JayverClientState state,
+                                   int mouseX, int mouseY) {
+        HudWidget widget = selectedWidget(state);
+        if (widget == null) {
+            return;
+        }
+        int x = PANEL_X;
+        int y = panelY();
+        Theme.pill(context, x, y, PANEL_W, PANEL_H, false);
+        Theme.text(context, widget.label(), x + 8, y + 9, Theme.TEXT_PRIMARY);
+        String pct = Math.round(widget.scale() * 100) + "%";
+        Theme.text(context, pct, x + 112, y + 9, Theme.TEXT_MUTED);
+
+        panelButton(context, "Visible", x + 150, y + 4, 56, 18,
+                widget.isVisible(), mouseX, mouseY);
+        panelButton(context, "\u2212", x + 210, y + 4, 18, 18, false, mouseX, mouseY);
+        panelButton(context, "+", x + 232, y + 4, 18, 18, false, mouseX, mouseY);
+    }
+
+    private void panelButton(GuiGraphicsExtractor context, String label, int x, int y, int w, int h,
+                             boolean active, int mouseX, int mouseY) {
+        boolean hover = inside(mouseX, mouseY, x, y, w, h);
+        Theme.pill(context, x, y, w, h, hover);
+        int color = active ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED;
+        int tw = Theme.textRenderer().width(label);
+        Theme.text(context, label, x + (w - tw) / 2, y + (h - 8) / 2, hover ? Theme.TEXT_PRIMARY : color);
     }
 
     private void drawWidget(GuiGraphicsExtractor context, HudWidget widget, int mouseX, int mouseY) {
@@ -126,6 +176,32 @@ public final class JayverHudEditorScreen extends Screen {
                 dragging = null;
             }
             return true;
+        }
+
+        // Selected-widget panel (checked before the widget hit-test so the
+        // controls always win over a widget sitting behind them).
+        JayverClientState panelState = state();
+        HudWidget selected = selectedWidget(panelState);
+        if (selected != null) {
+            int px = PANEL_X;
+            int py = panelY();
+            if (inside(event.x(), event.y(), px, py, PANEL_W, PANEL_H)) {
+                if (inside(event.x(), event.y(), px + 150, py + 4, 56, 18)) {
+                    selected.setVisible(!selected.isVisible());
+                    return true;
+                }
+                if (inside(event.x(), event.y(), px + 210, py + 4, 18, 18)) {
+                    selected.adjustScale(-1);
+                    selected.clampToScreen(width, height);
+                    return true;
+                }
+                if (inside(event.x(), event.y(), px + 232, py + 4, 18, 18)) {
+                    selected.adjustScale(1);
+                    selected.clampToScreen(width, height);
+                    return true;
+                }
+                return true; // swallow body clicks
+            }
         }
 
         // Widget hit-test (topmost drawn last wins).

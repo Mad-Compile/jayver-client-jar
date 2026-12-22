@@ -1,13 +1,15 @@
 {
   "required": true,
-  "minVersion": "0.15",
+  "minVersion": "0.8",
   "package": "dev.jayver.client.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
   "refmap": "jayver-refmap.json",
   "client": [
     "CameraMixin",
+    "GameMenuScreenMixin",
     "GameRendererMixin",
     "InGameHudMixin",
+    "InGameOverlayRendererMixin",
     "LightmapTextureManagerMixin",
     "MouseMixin",
     "SplashOverlayMixin",
