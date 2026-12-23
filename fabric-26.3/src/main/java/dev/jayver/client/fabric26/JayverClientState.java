@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import dev.jayver.client.core.config.ConfigStore;
 import dev.jayver.client.core.config.JayverConfig;
 import dev.jayver.client.core.fairplay.FairPlayManager;
-import dev.jayver.client.core.hud.HudAnchor;
+import dev.jayver.client.core.hud.HudDefaults;
 import dev.jayver.client.core.hud.HudLayout;
 import dev.jayver.client.core.hud.HudWidget;
 import dev.jayver.client.core.ipc.IpcConfig;
@@ -136,16 +136,12 @@ public final class JayverClientState {
                 zoom, fullbright, freelook, toggleSprint, toggleSneak, timeChanger, lowFire, noHurtCam, fairPlay);
 
         // HUD defaults, then persisted overrides (unknown ids are ignored).
-        state.hud.register(new HudWidget("fps", "FPS", HudAnchor.TOP_LEFT, 0.012, 0.02, 118, 18));
-        state.hud.register(new HudWidget("frame_time", "Frame Time", HudAnchor.TOP_LEFT, 0.012, 0.055, 118, 18));
-        state.hud.register(new HudWidget("ping", "Ping", HudAnchor.TOP_RIGHT, -0.012, 0.02, 74, 18));
-        state.hud.register(new HudWidget("coords", "Coordinates", HudAnchor.BOTTOM_LEFT, 0.012, -0.03, 196, 28));
-        state.hud.register(new HudWidget("cps", "CPS", HudAnchor.BOTTOM_RIGHT, -0.012, -0.03, 96, 18));
-        state.hud.register(new HudWidget("clock", "Clock", HudAnchor.TOP_RIGHT, -0.012, 0.055, 74, 18));
-        state.hud.register(new HudWidget("keystrokes", "Keystrokes", HudAnchor.BOTTOM_LEFT, 0.012, -0.24, 72, 74));
-        state.hud.register(new HudWidget("armor", "Armor & Tools", HudAnchor.BOTTOM_RIGHT, -0.012, -0.10, 150, 24));
-        state.hud.register(new HudWidget("effects", "Status Effects", HudAnchor.TOP_RIGHT, -0.012, 0.09, 150, 34));
-        state.hud.applyState(config.hud);
+        // HUD defaults (client-core pixel stack — gap-stable at every GUI
+        // scale), then persisted overrides (unknown ids are ignored).
+        for (HudWidget widget : HudDefaults.widgets()) {
+            state.hud.register(widget);
+        }
+        state.hud.applyState(config.hud, guiWidth(), guiHeight());
 
         state.ipc = state.startIpc();
         return state;
@@ -307,10 +303,18 @@ public final class JayverClientState {
     // Config persistence
     // ------------------------------------------------------------------
 
+    private static int guiWidth() {
+        return Minecraft.getInstance().getWindow().getGuiScaledWidth();
+    }
+
+    private static int guiHeight() {
+        return Minecraft.getInstance().getWindow().getGuiScaledHeight();
+    }
+
     /** Writes modules + HUD layout back to {@code jayver-client.json}. */
     public void save() {
         config.hud.clear();
-        config.hud.addAll(hud.toState());
+        config.hud.addAll(hud.toState(guiWidth(), guiHeight()));
 
         Map<String, JayverConfig.ModuleState> modules = new LinkedHashMap<>();
         for (ClientModule module : registry.all()) {

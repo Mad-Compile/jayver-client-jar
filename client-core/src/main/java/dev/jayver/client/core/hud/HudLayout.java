@@ -51,13 +51,13 @@ public final class HudLayout {
         }
     }
 
-    /** Ordered persisted snapshot of the layout. */
-    public List<HudWidgetState> toState() {
-        return widgets.values().stream().map(HudWidget::toState).toList();
+    /** Ordered persisted snapshot of the layout (normalized coordinates; needs the screen size). */
+    public List<HudWidgetState> toState(int screenWidth, int screenHeight) {
+        return widgets.values().stream().map(w -> w.toState(screenWidth, screenHeight)).toList();
     }
 
     /** Applies a persisted snapshot; unknown ids are ignored, missing ones keep defaults. */
-    public void applyState(List<HudWidgetState> state) {
+    public void applyState(List<HudWidgetState> state, int screenWidth, int screenHeight) {
         if (state == null) {
             return;
         }
@@ -67,7 +67,7 @@ public final class HudLayout {
             }
             HudWidget widget = widgets.get(widgetState.id);
             if (widget != null) {
-                widget.applyState(widgetState);
+                widget.applyState(widgetState, screenWidth, screenHeight);
             }
         }
     }

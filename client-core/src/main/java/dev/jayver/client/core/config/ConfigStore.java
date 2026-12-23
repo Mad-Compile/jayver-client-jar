@@ -2,7 +2,9 @@ package dev.jayver.client.core.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -69,6 +71,15 @@ public final class ConfigStore {
             if (config == null) {
                 return recoverCorrupt("null document");
             }
+            // Schema downgrade guard: a file from a newer build is left
+            // completely untouched (no .corrupt rename, no rewrite) and this
+            // build runs on in-memory defaults instead.
+            if (config.version > JayverConfig.CURRENT_VERSION) {
+                LOG.log(System.Logger.Level.WARNING,
+                        "jayver-client.json has schema v" + config.version + " but this build understands v"
+                                + JayverConfig.CURRENT_VERSION + " — keeping the file untouched and using defaults");
+                return JayverConfig.defaults();
+            }
             if (config.client == null) {
                 config.client = new JayverConfig.ClientSettings();
             }
@@ -82,6 +93,29 @@ public final class ConfigStore {
         } catch (JsonParseException | IllegalStateException ex) {
             return recoverCorrupt(String.valueOf(ex.getMessage()));
         }
+    }
+
+    /**
+     * @return {@code true} when the on-disk config declares a schema newer
+     * than {@link JayverConfig#CURRENT_VERSION} (an unreadable or corrupt
+     * file returns {@code false} so the normal save path can take over).
+     */
+    private boolean newerSchemaOnDisk() {
+        if (!Files.exists(file)) {
+            return false;
+        }
+        try {
+            String json = Files.readString(file, StandardCharsets.UTF_8);
+            JsonElement root = JsonParser.parseString(json);
+            if (root != null && root.isJsonObject()) {
+                JsonElement version = root.getAsJsonObject().get("version");
+                return version != null && version.isJsonPrimitive()
+                        && version.getAsInt() > JayverConfig.CURRENT_VERSION;
+            }
+        } catch (IOException | JsonParseException | IllegalStateException | UnsupportedOperationException ex) {
+            // Unparseable → not a newer schema; the regular flow handles it.
+        }
+        return false;
     }
 
     private JayverConfig recoverCorrupt(String reason) {
@@ -111,6 +145,13 @@ public final class ConfigStore {
     public void save(JayverConfig config) throws IOException {
         if (config == null) {
             throw new NullPointerException("config");
+        }
+        // Schema downgrade guard: never clobber a config written by a newer
+        // build with this build's older schema.
+        if (newerSchemaOnDisk()) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "Not overwriting " + file + " — it was written by a newer Jayver build");
+            return;
         }
         Path parent = file.getParent();
         if (parent != null) {

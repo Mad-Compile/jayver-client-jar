@@ -34,6 +34,17 @@ jobs:
           JAVA_HOME="$JAVA_HOME_25_X64" ./gradlew :client-core:test --console=plain 2>&1 | tee /tmp/phase1.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
+            python3 - <<'PYPARSE'
+          import glob
+          import xml.etree.ElementTree as ET
+          for path in glob.glob('client-core/build/test-results/test/TEST-*.xml'):
+              root = ET.parse(path).getroot()
+              for case in root.iter('testcase'):
+                  for node in list(case.findall('failure')) + list(case.findall('error')):
+                      text = (node.get('message') or '') + '\n' + ((node.text or '')[:1200])
+                      line = ('%s.%s: %s' % (case.get('classname'), case.get('name'), text))
+                      print('::error title=test-failure::' + line.replace('\n', '%0A'))
+          PYPARSE
             awk '/What went wrong/,0' /tmp/phase1.log | head -40 | while IFS= read -r line; do
               echo "::error title=gradle::${line}"
             done

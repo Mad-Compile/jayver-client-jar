@@ -39,7 +39,8 @@ public abstract class CameraMixin {
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/Camera;setRotation(FF)V",
                     shift = At.Shift.AFTER
-            )
+            ),
+            require = 0
     )
     private void jayver$freelookRotation(float partialTicks, CallbackInfo ci) {
         if (!FreelookState.active()) {
@@ -48,7 +49,7 @@ public abstract class CameraMixin {
         setRotation(FreelookState.yaw(), FreelookState.pitch());
     }
 
-    @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true, require = 0)
     private void jayver$smoothZoom(float partialTicks, CallbackInfoReturnable<Float> cir) {
         JayverClientState state = JayverClient26Mod.state();
         if (state == null) {

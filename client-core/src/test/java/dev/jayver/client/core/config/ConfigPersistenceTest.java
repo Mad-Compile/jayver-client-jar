@@ -161,4 +161,37 @@ class ConfigPersistenceTest {
         List<HudWidgetState> loaded = store.load().hud;
         assertEquals(List.of("fps", "coords", "cps"), loaded.stream().map(s -> s.id).toList());
     }
+
+    @Test
+    void newerSchemaFileLoadsAsDefaultsWithoutBeingTouched() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String newer = "{\"version\": 99, \"client\": {\"customTitleScreen\": false},"
+                + " \"modules\": {}, \"hud\": []}";
+        Files.writeString(configFile(), newer, StandardCharsets.UTF_8);
+
+        JayverConfig loaded = store.load();
+
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version, "this build reports its own schema");
+        assertTrue(loaded.client.customTitleScreen, "unknown newer schema → in-memory defaults");
+        assertEquals(newer, Files.readString(configFile(), StandardCharsets.UTF_8),
+                "the newer file must not be renamed or rewritten");
+        assertFalse(Files.exists(configFile().resolveSibling("jayver-client.json.corrupt")),
+                "a newer schema is not corruption");
+    }
+
+    @Test
+    void saveNeverOverwritesANewerSchemaFile() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String newer = "{\"version\": 99, \"client\": {}, \"modules\": {}, \"hud\": []}";
+        Files.writeString(configFile(), newer, StandardCharsets.UTF_8);
+
+        store.save(sampleConfig());
+
+        assertEquals(newer, Files.readString(configFile(), StandardCharsets.UTF_8),
+                "an older build must not clobber a newer schema");
+        assertFalse(Files.exists(configFile().resolveSibling("jayver-client.json.tmp")),
+                "no temp file may be left behind by a skipped save");
+    }
 }

@@ -1,5 +1,6 @@
 package dev.jayver.client.fabric26.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
@@ -151,6 +152,10 @@ public final class JayverSettingsScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        // SDL3: preference rows answer to LMB only (never raw button == 0).
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
+            return super.mouseClicked(event, doubleClick);
+        }
         for (int i = clickRegions.size() - 1; i >= 0; i--) {
             ClickRegion region = clickRegions.get(i);
             if (region.contains(event.x(), event.y())) {

@@ -1,11 +1,12 @@
 package dev.jayver.client.core.hud;
 
 /**
- * Screen anchor used to derive default normalized widget positions.
+ * Screen anchor for a HUD widget's pixel insets.
  *
- * <p>Positions themselves are always stored as normalized coordinates in
- * {@code [0, 1]} — the anchor only decides where a widget starts before the
- * user drags it somewhere else.</p>
+ * <p>Positions are stored as pixel insets inward from the anchored screen
+ * edge (see {@link HudWidget}) — the anchor decides which edge the inset is
+ * measured from. Normalized coordinates only appear at the persistence
+ * boundary so config files stay resolution-independent.</p>
  */
 public enum HudAnchor {
     TOP_LEFT(0.0, 0.0),

@@ -27,13 +27,24 @@ class HudWidgetTest {
     }
 
     @Test
-    void normalizedAnchorsMapToExpectedPixels() {
-        HudWidget widget = centeredWidget();
+    void anchoredInsetsMapToExpectedPixels() {
+        HudWidget topLeft = new HudWidget("a", "A", HudAnchor.TOP_LEFT, 8, 12, 100, 20);
+        assertEquals(8, topLeft.pixelX(1920));
+        assertEquals(12, topLeft.pixelY(1080));
 
-        assertEquals(960, widget.pixelX(1920));
-        assertEquals(540, widget.pixelY(1080));
-        assertEquals(0.5, widget.normalizedX(), 1e-9);
-        assertEquals(0.5, widget.normalizedY(), 1e-9);
+        // Right anchors inset from the right edge: widget's right edge at W-8.
+        HudWidget topRight = new HudWidget("b", "B", HudAnchor.TOP_RIGHT, 8, 12, 74, 18);
+        assertEquals(1920 - 8 - 74, topRight.pixelX(1920));
+        assertEquals(12, topRight.pixelY(1080));
+
+        // Bottom anchors inset from the bottom edge: widget's bottom edge at H-inset.
+        HudWidget bottomRight = new HudWidget("c", "C", HudAnchor.BOTTOM_RIGHT, 8, 0, 120, 24);
+        assertEquals(1920 - 8 - 120, bottomRight.pixelX(1920));
+        assertEquals(1080 - 0 - 24, bottomRight.pixelY(1080));
+
+        HudWidget center = centeredWidget();
+        assertEquals(960, center.pixelX(1920));
+        assertEquals(540, center.pixelY(1080));
     }
 
     @Test
@@ -50,12 +61,15 @@ class HudWidgetTest {
     }
 
     @Test
-    void clampKeepsWidgetFullyOnScreenAfterResize() {
+    void setPixelPositionClampsToScreenRange() {
         HudWidget widget = new HudWidget("coords", "XYZ", HudAnchor.TOP_LEFT, 0.0, 0.0, 100, 20);
-        widget.setNormalizedPosition(0.95, 0.99); // 950, 495 on a 1000×500 screen
+
+        widget.setPixelPosition(1500, 600, 1000, 500);
+
+        assertEquals(1000, widget.pixelX(1000));
+        assertEquals(500, widget.pixelY(500));
 
         widget.clampToScreen(1000, 500);
-
         assertTrue(widget.pixelX(1000) + 100 <= 1000, "widget must fit horizontally");
         assertTrue(widget.pixelY(500) + 20 <= 500, "widget must fit vertically");
         assertEquals(900, widget.pixelX(1000));
@@ -97,26 +111,16 @@ class HudWidgetTest {
     }
 
     @Test
-    void normalizedPositionsAreClampedToUnitRange() {
-        HudWidget widget = centeredWidget();
-
-        widget.setNormalizedPosition(1.5, -0.2);
-
-        assertEquals(1.0, widget.normalizedX(), 1e-9);
-        assertEquals(0.0, widget.normalizedY(), 1e-9);
-    }
-
-    @Test
     void resetRestoresConstructionDefaults() {
-        HudWidget widget = centeredWidget();
-        widget.setNormalizedPosition(0.1, 0.2);
+        HudWidget widget = new HudWidget("fps", "FPS", HudAnchor.TOP_LEFT, 8, 12, 80, 16);
+        widget.setPixelPosition(100, 100, 1920, 1080);
         widget.setScale(1.75);
         widget.setVisible(false);
 
         widget.resetToDefaults();
 
-        assertEquals(0.5, widget.normalizedX(), 1e-9);
-        assertEquals(0.5, widget.normalizedY(), 1e-9);
+        assertEquals(8, widget.pixelX(1920));
+        assertEquals(12, widget.pixelY(1080));
         assertEquals(1.0, widget.scale(), 1e-9);
         assertTrue(widget.isVisible());
     }
@@ -124,11 +128,11 @@ class HudWidgetTest {
     @Test
     void stateRoundTripThroughPersistedModel() {
         HudWidget widget = centeredWidget();
-        widget.setNormalizedPosition(0.25, 0.75);
+        widget.setPixelPosition(250, 405, 1000, 540);
         widget.setScale(1.25);
         widget.setVisible(false);
 
-        HudWidgetState state = widget.toState();
+        HudWidgetState state = widget.toState(1000, 540);
         assertEquals("fps", state.id);
         assertEquals(0.25, state.x, 1e-9);
         assertEquals(0.75, state.y, 1e-9);
@@ -136,8 +140,9 @@ class HudWidgetTest {
         assertFalse(state.visible);
 
         HudWidget restored = new HudWidget("fps", "FPS", HudAnchor.CENTER, 0.0, 0.0, 80, 16);
-        restored.applyState(state);
-        assertEquals(0.25, restored.normalizedX(), 1e-9);
+        restored.applyState(state, 1000, 540);
+        assertEquals(250, restored.pixelX(1000));
+        assertEquals(405, restored.pixelY(540));
         assertEquals(1.25, restored.scale(), 1e-9);
         assertFalse(restored.isVisible());
     }
@@ -145,17 +150,18 @@ class HudWidgetTest {
     @Test
     void layoutAppliesPersistedStateAndIgnoresUnknownIds() {
         HudLayout layout = new HudLayout();
-        layout.register(new HudWidget("fps", "FPS", HudAnchor.TOP_RIGHT, -0.02, 0.02, 80, 16));
-        layout.register(new HudWidget("clock", "Clock", HudAnchor.TOP_LEFT, 0.02, 0.02, 70, 16));
+        layout.register(new HudWidget("fps", "FPS", HudAnchor.TOP_RIGHT, 8, 12, 80, 16));
+        layout.register(new HudWidget("clock", "Clock", HudAnchor.TOP_LEFT, 8, 12, 70, 16));
 
         layout.applyState(List.of(
                 new HudWidgetState("fps", 0.4, 0.6, 1.5, false),
-                new HudWidgetState("does-not-exist", 0.1, 0.1, 1.0, true)));
+                new HudWidgetState("does-not-exist", 0.1, 0.1, 1.0, true)), 1000, 540);
 
-        assertEquals(0.4, layout.get("fps").orElseThrow().normalizedX(), 1e-9);
+        assertEquals(400, layout.get("fps").orElseThrow().pixelX(1000));
         assertEquals(1.5, layout.get("fps").orElseThrow().scale(), 1e-9);
+        assertFalse(layout.get("fps").orElseThrow().isVisible());
         // Untouched widget keeps its default anchor position.
-        assertTrue(layout.get("clock").orElseThrow().normalizedX() < 0.1);
+        assertEquals(8, layout.get("clock").orElseThrow().pixelX(1000));
         assertEquals(2, layout.size());
     }
 

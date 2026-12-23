@@ -24,10 +24,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Hud.class)
 public abstract class HudMixin {
 
+    // Public accessor (not the private field) — verified on real 26.3: both
+    // mcopt and SkaffyAPI shadow isHidden() this way.
     @Shadow
-    private boolean isHidden;
+    public abstract boolean isHidden();
 
-    @Inject(method = "extractRenderState", at = @At("HEAD"))
+    @Inject(method = "extractRenderState", at = @At("HEAD"), require = 0)
     private void jayver$sampleFrame(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
         if (state != null) {
@@ -35,7 +37,7 @@ public abstract class HudMixin {
         }
     }
 
-    @Inject(method = "extractRenderState", at = @At("TAIL"))
+    @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
     private void jayver$renderWidgets(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
         if (state == null) {
@@ -44,7 +46,7 @@ public abstract class HudMixin {
         Minecraft client = Minecraft.getInstance();
         // Equivalent of the old !options.hudHidden guard — 26.3 keeps the
         // flag on Hud itself (toggled by Hud#toggle / F1).
-        if (client.player == null || this.isHidden) {
+        if (client.player == null || this.isHidden()) {
             return;
         }
         state.renderHud(graphics, client);

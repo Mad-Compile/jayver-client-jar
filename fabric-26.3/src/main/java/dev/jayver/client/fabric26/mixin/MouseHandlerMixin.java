@@ -38,7 +38,7 @@ public abstract class MouseHandlerMixin {
     @Shadow
     private double accumulatedDY;
 
-    @Inject(method = "onButton", at = @At("HEAD"))
+    @Inject(method = "onButton", at = @At("HEAD"), require = 0)
     private void jayver$sampleClick(long handle, MouseButtonInfo info, int action, CallbackInfo ci) {
         if (action != InputConstants.PRESS) {
             return;
@@ -49,7 +49,7 @@ public abstract class MouseHandlerMixin {
         }
     }
 
-    @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$freelookLook(CallbackInfo ci) {
         if (!FreelookState.active()) {
             return;
