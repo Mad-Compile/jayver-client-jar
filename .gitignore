@@ -23,3 +23,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Asset staging (source TTFs + intermediate renders; shipped copies live in each module)
+assets-src/
