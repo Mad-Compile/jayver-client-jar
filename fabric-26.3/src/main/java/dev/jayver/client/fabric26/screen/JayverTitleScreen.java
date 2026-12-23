@@ -52,7 +52,7 @@ public final class JayverTitleScreen extends Screen {
     // ------------------------------------------------------------------
 
     private static final int KICKER = 0xFF8E96A4;
-    private static final int FOOTER = 0xFF889AA2B0;
+    private static final int FOOTER = 0xFF889AA2;
 
     private final List<Hit> hits = new ArrayList<>();
     private final HoverEase hover = new HoverEase(Ease.STANDARD);
