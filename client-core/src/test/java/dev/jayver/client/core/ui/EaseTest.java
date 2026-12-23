@@ -42,7 +42,9 @@ class EaseTest {
         assertTrue(mid > 0f && mid < 1f, "mid-transition value in (0,1), got " + mid);
         assertEquals(1f, hover.progress("btn", true, t0 + 250), 1e-6);
 
-        // Leaving: sample 100ms into the 200ms ease-out back down.
+        // Leaving: the first call registers the flip (value still 1), the
+        // next samples 100ms into the 200ms ease-out back down.
+        hover.progress("btn", false, t0 + 300);
         float back = hover.progress("btn", false, t0 + 400);
         assertTrue(back > 0f && back < 1f, "mid ease-out value in (0,1), got " + back);
         assertEquals(0f, hover.progress("btn", false, t0 + 700), 1e-6);
