@@ -3,6 +3,7 @@ package dev.jayver.client.fabric;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.text.StyleSpriteSource;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
@@ -80,7 +81,8 @@ public final class Theme {
 
     /** Wraps a literal in the Jayver UI font. */
     public static Text ui(String value) {
-        return Text.literal(value).styled(style -> style.withFont(UI_FONT));
+        return Text.literal(value)
+                .styled(style -> style.withFont(new StyleSpriteSource.Font(UI_FONT)));
     }
 
     /** Draws {@code value} in the Jayver UI font. */

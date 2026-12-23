@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -80,7 +81,8 @@ public final class Theme {
 
     /** Wraps a literal in the Jayver UI font. */
     public static Component ui(String value) {
-        return Component.literal(value).withStyle(style -> style.withFont(UI_FONT));
+        return Component.literal(value)
+                .withStyle(style -> style.withFont(new FontDescription.Resource(UI_FONT)));
     }
 
     /** Draws {@code value} in the Jayver UI font. */
