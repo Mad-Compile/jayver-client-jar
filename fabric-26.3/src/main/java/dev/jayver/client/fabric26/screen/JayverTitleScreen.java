@@ -298,12 +298,12 @@ public final class JayverTitleScreen extends Screen {
     }
 
     @Override
-    protected boolean isPauseScreen() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    protected boolean shouldCloseOnEsc() {
+    public boolean shouldCloseOnEsc() {
         return false;
     }
 
