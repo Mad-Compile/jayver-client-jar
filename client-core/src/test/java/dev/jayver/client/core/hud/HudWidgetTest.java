@@ -64,10 +64,10 @@ class HudWidgetTest {
     void setPixelPositionClampsToScreenRange() {
         HudWidget widget = new HudWidget("coords", "XYZ", HudAnchor.TOP_LEFT, 0.0, 0.0, 100, 20);
 
-        widget.setPixelPosition(1500, -50, 1000, 500);
+        widget.setPixelPosition(1500, 600, 1000, 500);
 
         assertEquals(1000, widget.pixelX(1000));
-        assertEquals(0, widget.pixelY(500));
+        assertEquals(500, widget.pixelY(500));
 
         widget.clampToScreen(1000, 500);
         assertTrue(widget.pixelX(1000) + 100 <= 1000, "widget must fit horizontally");
