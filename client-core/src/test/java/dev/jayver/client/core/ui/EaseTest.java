@@ -52,7 +52,7 @@ class EaseTest {
 
     @Test
     void lerpColorInterpolatesChannels() {
-        assertEquals(0x00000000, Ease.lerpColor(0xFF000000, 0xFFFFFFFF, 0f));
+        assertEquals(0xFF000000, Ease.lerpColor(0xFF000000, 0xFFFFFFFF, 0f));
         assertEquals(0xFFFFFFFF, Ease.lerpColor(0xFF000000, 0xFFFFFFFF, 1f));
         int half = Ease.lerpColor(0xFF000000, 0xFFFFFFFF, 0.5f);
         assertEquals(0xFF808080, half);
