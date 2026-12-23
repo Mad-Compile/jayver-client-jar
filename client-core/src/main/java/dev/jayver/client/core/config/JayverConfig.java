@@ -17,7 +17,14 @@ import java.util.Map;
 public final class JayverConfig {
 
     /** Schema version — bumped when the on-disk shape changes incompatibly. */
-    public int version = 1;
+    public static final int CURRENT_VERSION = 1;
+
+    /**
+     * Schema version of the persisted document. Files declaring a version
+     * higher than {@link #CURRENT_VERSION} were written by a newer Jayver
+     * build and are never loaded or overwritten (schema downgrade guard).
+     */
+    public int version = CURRENT_VERSION;
 
     public ClientSettings client = new ClientSettings();
 

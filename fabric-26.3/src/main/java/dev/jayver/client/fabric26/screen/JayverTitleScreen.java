@@ -1,6 +1,7 @@
 package dev.jayver.client.fabric26.screen;
 
 import com.mojang.realmsclient.RealmsMainScreen;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
 import net.minecraft.client.gui.Font;
@@ -213,6 +214,10 @@ public final class JayverTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        // SDL3: menu entries answer to LMB only (never raw button == 0).
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
+            return super.mouseClicked(event, doubleClick);
+        }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hit = hits.get(i);
             if (hit.contains(event.x(), event.y())) {

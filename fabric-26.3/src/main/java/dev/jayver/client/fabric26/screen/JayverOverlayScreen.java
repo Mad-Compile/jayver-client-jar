@@ -2,6 +2,7 @@ package dev.jayver.client.fabric26.screen;
 
 import dev.jayver.client.core.modules.ClientModule;
 import dev.jayver.client.core.modules.ModuleSettings;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
@@ -296,6 +297,10 @@ public final class JayverOverlayScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (search.mouseClicked(event, doubleClick)) {
             return true;
+        }
+        // SDL3: cards, toggles and sliders answer to LMB only.
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
+            return super.mouseClicked(event, doubleClick);
         }
         boolean overList = inside(event.x(), event.y(), listX, listY, listW, listH);
         for (int i = hits.size() - 1; i >= 0; i--) {

@@ -1,5 +1,6 @@
 package dev.jayver.client.fabric26.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jayver.client.core.hud.HudWidget;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
@@ -162,12 +163,20 @@ public final class JayverHudEditorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        // SDL3: only LMB acts on buttons/widgets, only RMB hides — never
+        // compare against raw 0/1 on 26.3.
+        boolean left = event.button() == InputConstants.MOUSE_BUTTON_LEFT;
+        boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
+        if (!left && !right) {
+            return true;
+        }
+
         // Footer buttons.
-        if (inside(event.x(), event.y(), doneX(), buttonY(), BUTTON_W, BUTTON_H)) {
+        if (left && inside(event.x(), event.y(), doneX(), buttonY(), BUTTON_W, BUTTON_H)) {
             onClose();
             return true;
         }
-        if (inside(event.x(), event.y(), resetX(), buttonY(), BUTTON_W, BUTTON_H)) {
+        if (left && inside(event.x(), event.y(), resetX(), buttonY(), BUTTON_W, BUTTON_H)) {
             JayverClientState state = state();
             if (state != null) {
                 state.hud().resetToDefaults();
@@ -181,7 +190,7 @@ public final class JayverHudEditorScreen extends Screen {
         // Selected-widget panel (checked before the widget hit-test so the
         // controls always win over a widget sitting behind them).
         JayverClientState panelState = state();
-        HudWidget selected = selectedWidget(panelState);
+        HudWidget selected = left ? selectedWidget(panelState) : null;
         if (selected != null) {
             int px = PANEL_X;
             int py = panelY();
@@ -213,13 +222,15 @@ public final class JayverHudEditorScreen extends Screen {
                 int pw = (int) Math.ceil(widget.scaledWidth());
                 int ph = (int) Math.ceil(widget.scaledHeight());
                 if (inside(event.x(), event.y(), px, py, pw, ph)) {
-                    if (event.button() == 1) {
+                    if (right) {
                         widget.setVisible(!widget.isVisible());
                         return true;
                     }
-                    selectedId = widget.id();
-                    dragging = widget;
-                    return true;
+                    if (left) {
+                        selectedId = widget.id();
+                        dragging = widget;
+                        return true;
+                    }
                 }
             }
         }

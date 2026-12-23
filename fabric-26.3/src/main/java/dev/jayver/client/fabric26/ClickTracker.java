@@ -1,5 +1,7 @@
 package dev.jayver.client.fabric26;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -16,12 +18,16 @@ public final class ClickTracker {
     private final Deque<Long> left = new ArrayDeque<>();
     private final Deque<Long> right = new ArrayDeque<>();
 
-    /** Records a press of a GLFW button code (0 = LMB, 1 = RMB). */
+    /**
+     * Records a press of a mouse button. MC 26.3 feeds SDL3 button codes
+     * through {@code MouseButtonInfo}, so the LMB/RMB comparison must use the
+     * game's own {@link InputConstants} constants — never raw {@code 0}/{@code 1}.
+     */
     public void click(int button) {
         long now = System.nanoTime();
-        if (button == 0) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             left.addLast(now);
-        } else if (button == 1) {
+        } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             right.addLast(now);
         }
     }
