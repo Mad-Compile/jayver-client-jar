@@ -261,7 +261,9 @@ public final class HudRenderer {
         for (String line : lines) {
             textWidth = Math.max(textWidth, fonts.getWidth(line));
         }
-        int pillWidth = textWidth + 14;
+        // The FPS pill carries the live accent dot at its right edge — pad
+        // it wide enough (≥4px gap) that the dot never touches the number.
+        int pillWidth = textWidth + (widget.id().equals("fps") ? 20 : 14);
         int pillHeight = lines.length * 10 + 8;
 
         float scale = (float) widget.scale();
