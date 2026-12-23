@@ -6,12 +6,13 @@ import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.multiplayer.MultiplayerScreen;
-import net.minecraft.client.gui.screens.options.LanguageOptionsScreen;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.options.LanguageSelectScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
-import net.minecraft.client.gui.screens.world.SelectWorldScreen;
-import net.minecraft.client.gui.screens.realms.RealmsMainScreen;
-import net.minecraft.client.MouseButtonEvent;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import com.mojang.realmsclient.RealmsMainScreen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -166,9 +167,9 @@ public final class JayverTitleScreen extends Screen {
                                    int mouseX, int mouseY, long now) {
         String[] letters = {"M", "H", "S"};
         Runnable[] actions = {
-                () -> client.setScreen(new JayverOverlayScreen()),
-                () -> client.setScreen(new JayverHudEditorScreen(this)),
-                () -> client.setScreen(new JayverSettingsScreen(this))
+                () -> minecraft.gui.setScreen(new JayverOverlayScreen()),
+                () -> minecraft.gui.setScreen(new JayverHudEditorScreen(this)),
+                () -> minecraft.gui.setScreen(new JayverSettingsScreen(this))
         };
         for (int i = 0; i < letters.length; i++) {
             int x = l.edge + i * (l.corner + 6);
@@ -180,7 +181,7 @@ public final class JayverTitleScreen extends Screen {
     /** Top-right: account pill (logo chip + name) + Options + Language. */
     private void drawIdentityRow(GuiGraphicsExtractor context, Layout l,
                                  int mouseX, int mouseY, long now) {
-        String user = client.getSession().getUsername();
+        String user = minecraft.getUser().getName();
         int textW = Theme.uiWidth(user);
         int pillW = 6 + 16 + 6 + textW + 10;
 
@@ -207,11 +208,11 @@ public final class JayverTitleScreen extends Screen {
 
         squareButton(context, "O", optionsX, y, l.corner, mouseX, mouseY, now);
         hits.add(new Hit(optionsX, y, l.corner, l.corner,
-                () -> client.setScreen(new OptionsScreen(this, client.options))));
+                () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))));
         squareButton(context, "L", languageX, y, l.corner, mouseX, mouseY, now);
         hits.add(new Hit(languageX, y, l.corner, l.corner,
-                () -> client.setScreen(new LanguageOptionsScreen(this, client.options,
-                        client.getLanguageManager()))));
+                () -> minecraft.gui.setScreen(new LanguageSelectScreen(this, minecraft.options,
+                        minecraft.getLanguageManager()))));
     }
 
     /** Crisp brand header: logo mark, razor wordmark, geometric-sans kicker. */
@@ -240,28 +241,28 @@ public final class JayverTitleScreen extends Screen {
 
         pillButton(context, "Singleplayer", x, y, l.pillW, l, mouseX, mouseY, now);
         hits.add(new Hit(x, y, l.pillW, l.pillH,
-                () -> client.setScreen(new SelectWorldScreen(this))));
+                () -> minecraft.gui.setScreen(new SelectWorldScreen(this))));
 
         y += l.pillH + gap;
         pillButton(context, "Multiplayer", x, y, l.pillW, l, mouseX, mouseY, now);
         hits.add(new Hit(x, y, l.pillW, l.pillH,
-                () -> client.setScreen(new MultiplayerScreen(this))));
+                () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this))));
 
         y += l.pillH + gap;
         pillButton(context, "Jayver Menu", x, y, l.halfW, l, mouseX, mouseY, now);
         hits.add(new Hit(x, y, l.halfW, l.pillH,
-                () -> client.setScreen(new JayverOverlayScreen())));
+                () -> minecraft.gui.setScreen(new JayverOverlayScreen())));
         pillButton(context, "HUD Editor", x + l.halfW + 8, y, l.halfW, l, mouseX, mouseY, now);
         hits.add(new Hit(x + l.halfW + 8, y, l.halfW, l.pillH,
-                () -> client.setScreen(new JayverHudEditorScreen(this))));
+                () -> minecraft.gui.setScreen(new JayverHudEditorScreen(this))));
 
         y += l.pillH + gap;
         pillButton(context, "Options", x, y, l.halfW, l, mouseX, mouseY, now);
         hits.add(new Hit(x, y, l.halfW, l.pillH,
-                () -> client.setScreen(new OptionsScreen(this, client.options))));
+                () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))));
         pillButton(context, "Realms", x + l.halfW + 8, y, l.halfW, l, mouseX, mouseY, now);
         hits.add(new Hit(x + l.halfW + 8, y, l.halfW, l.pillH,
-                () -> client.setScreen(new RealmsMainScreen(this))));
+                () -> minecraft.gui.setScreen(new RealmsMainScreen(this))));
     }
 
     /** Bottom quit pill + version footer. */
@@ -271,7 +272,7 @@ public final class JayverTitleScreen extends Screen {
             int quitW = Math.min(140, width - 80);
             int quitX = (width - quitW) / 2;
             pillButton(context, "Quit", quitX, l.quitY, quitW, l, mouseX, mouseY, now);
-            hits.add(new Hit(quitX, l.quitY, quitW, l.pillH, client::scheduleStop));
+            hits.add(new Hit(quitX, l.quitY, quitW, l.pillH, minecraft::stop));
         }
 
         String footer = "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric 26.3";
@@ -284,7 +285,7 @@ public final class JayverTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == net.minecraft.client.InputConstants.MOUSE_BUTTON_LEFT) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit hit = hits.get(i);
                 if (hit.contains(event.x(), event.y())) {
