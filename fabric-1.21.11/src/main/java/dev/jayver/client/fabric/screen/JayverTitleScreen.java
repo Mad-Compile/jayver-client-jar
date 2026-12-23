@@ -20,12 +20,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Jayver's quiet-luxury title screen: a full-bleed, cover-scaled
- * {@code title_bg.png} with a soft vignette (no panorama, no bitmap fonts),
- * the crisp logo/wordmark brand header, responsive smoked-glass pill menus
- * laid out top-down so they never collide even at ~270px virtual heights
- * (GUI scale 4 on short displays), Material 3 eased hover transitions,
- * compact corner quick-launch icons, the account pill, and a clean footer.
+ * Jayver's quiet-luxury title screen: Minecraft's real rotating 3D panorama
+ * under a smoked-obsidian scrim (~30% centre → ~62% edges), the real brand
+ * mark/wordmark header, responsive smoked-glass pill menus laid out top-down
+ * so they never collide even at ~270px virtual heights (GUI scale 4 on short
+ * displays), Material 3 eased hover transitions on every control, crisp
+ * custom icon corner buttons (gear / globe / power) with hover tooltips, the
+ * account pill with a Minecraft player head, and whisper-quiet corner
+ * footers.
  */
 public final class JayverTitleScreen extends Screen {
 
@@ -33,26 +35,43 @@ public final class JayverTitleScreen extends Screen {
     // Brand art (bundled at assets/jayver/textures/gui/…)
     // ------------------------------------------------------------------
 
-    private static final Identifier TITLE_BG = Identifier.of("jayver", "textures/gui/title_bg.png");
     private static final Identifier LOGO = Identifier.of("jayver", "textures/gui/logo_mark.png");
     private static final Identifier WORDMARK = Identifier.of("jayver", "textures/gui/wordmark.png");
+    private static final Identifier ICON_GEAR = Identifier.of("jayver", "textures/gui/icon_gear.png");
+    private static final Identifier ICON_GLOBE = Identifier.of("jayver", "textures/gui/icon_globe.png");
+    private static final Identifier ICON_POWER = Identifier.of("jayver", "textures/gui/icon_power.png");
+    private static final Identifier HEAD = Identifier.of("jayver", "textures/gui/player_head.png");
 
     // Source dimensions of the brand art (for correct aspect maths).
-    private static final int BG_W = 1920;
-    private static final int BG_H = 1080;
     private static final int MARK_SRC = 256;
-    private static final int WORD_SRC_W = 398;
-    private static final int WORD_SRC_H = 60;
+    private static final int WORD_SRC_W = 440;
+    private static final int WORD_SRC_H = 73;
+    private static final int ICON_SRC = 64;
+    private static final int HEAD_SRC = 16;
 
     // ------------------------------------------------------------------
-    // Palette (theme tokens)
+    // Palette
     // ------------------------------------------------------------------
 
     private static final int KICKER = 0xFF8E96A4;
-    private static final int FOOTER = 0xFF889AA2;
+    private static final int QUIET = 0xFF94A3B8;
+
+    // Smoked-obsidian glass buttons.
+    private static final int BTN_IDLE = 0x9E0A0C10;       // rgba(10,12,16,0.62)
+    private static final int BTN_HOVER = 0xCC12161C;      // rgba(18,22,28,0.80)
+    private static final int BTN_EDGE = 0x1EFFFFFF;       // rgba(255,255,255,0.12)
+    private static final int BTN_EDGE_HOVER = 0xCC34D399; // emerald accent
+    private static final int BTN_TEXT = 0xFFF1F5F9;
+    private static final int BTN_TEXT_HOVER = 0xFFFFFFFF;
+    private static final int BTN_TOP_GLOW = 0x14FFFFFF;   // inner top highlight
 
     private final List<Hit> hits = new ArrayList<>();
     private final HoverEase hover = new HoverEase(Ease.STANDARD);
+
+    // Hover tooltip for the corner icons (rendered last, once per frame).
+    private String tipText;
+    private int tipX;
+    private int tipY;
 
     private record Hit(int x, int y, int w, int h, Runnable action) {
         boolean contains(double mx, double my) {
@@ -66,7 +85,7 @@ public final class JayverTitleScreen extends Screen {
             int pillH, int pillGap, int pillW, int halfW,
             int brandTop, int markSize,
             int wordY, int wordW, int wordH,
-            int kickerY, int pillsTop, int quitY, int footerY, boolean showQuit) {
+            int kickerY, int pillsTop, int footerY) {
     }
 
     public JayverTitleScreen() {
@@ -80,6 +99,8 @@ public final class JayverTitleScreen extends Screen {
         int pillH = compact ? 24 : 30;
         int pillGap = compact ? 4 : 8;
         int pillW = Math.min(220, Math.max(180, width - 96));
+        // Leave room for the three corner icons + account pill on narrow screens.
+        pillW = Math.min(pillW, width - 2 * edge - 3 * corner - 24);
         int halfW = (pillW - 8) / 2;
 
         int markSize = compact ? 24 : 36;
@@ -87,57 +108,37 @@ public final class JayverTitleScreen extends Screen {
         int wordH = Math.max(14, Math.round(wordW * (float) WORD_SRC_H / WORD_SRC_W));
 
         int brandTop = edge + corner + (compact ? 8 : 22);
-        int wordY = brandTop + markSize + (compact ? 8 : 12);
-        int kickerY = wordY + wordH + (compact ? 4 : 8);
+        int wordY = brandTop + markSize + (compact ? 8 : 14);
+        int kickerY = wordY + wordH + (compact ? 4 : 12);
         int stackH = 4 * pillH + 3 * pillGap;
         int footerY = height - 14;
-        // Keep the pill stack clear of the footer even in absurd windows;
-        // at the spec'd ~270px+ heights this clamp never engages.
-        int pillsTop = Math.min(kickerY + (compact ? 14 : 24),
+        // Keep the pill stack clear of the corner footers even in absurd
+        // windows; at the spec'd ~270px+ heights this clamp never engages.
+        int pillsTop = Math.min(kickerY + (compact ? 14 : 32),
                 Math.max(edge + corner + 4, footerY - 4 - stackH));
-        int pillsBottom = pillsTop + stackH;
-        int quitY = Math.min(pillsBottom + (compact ? 6 : 12), footerY - pillH - 6);
-        boolean showQuit = quitY >= pillsBottom + 2;
 
         return new Layout(edge, corner, pillH, pillGap, pillW, halfW,
                 brandTop, markSize, wordY, wordW, wordH,
-                kickerY, pillsTop, quitY, footerY, showQuit);
+                kickerY, pillsTop, footerY);
     }
 
     // ------------------------------------------------------------------
-    // Background: cover-scaled title art + soft vignette
+    // Background: real rotating panorama + smoked-obsidian scrim
     // ------------------------------------------------------------------
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-        drawCover(context);
-        // Soft vignette: darker top and edges, gentle lift at the bottom.
-        context.fillGradient(0, 0, width, height / 3, 0x66060709, 0x00060709);
-        context.fillGradient(0, 0, Math.max(1, width / 6), height, 0x4D060709, 0x00060709);
-        context.fillGradient(width - Math.max(1, width / 6), 0, width, height, 0x4D060709, 0x00060709);
-        context.fillGradient(0, height - Math.max(1, height / 5), width, height, 0x00060709, 0x59060709);
-    }
-
-    /** Aspect-fill (cover) the 16:9 background, centre-cropped. */
-    private void drawCover(DrawContext context) {
-        float screenAspect = (float) width / Math.max(1, height);
-        float texAspect = (float) BG_W / BG_H;
-        int white = 0xFFFFFFFF;
-        if (screenAspect > texAspect) {
-            // Screen is wider than the art: crop top/bottom.
-            int regionH = Math.max(1, (int) (BG_W / screenAspect));
-            int v = (BG_H - regionH) / 2;
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, TITLE_BG,
-                    0, 0, 0F, v, width, height,
-                    BG_W, regionH, BG_W, BG_H, white);
-        } else {
-            // Screen is taller/narrower: crop left/right.
-            int regionW = Math.max(1, (int) (BG_H * screenAspect));
-            int u = (BG_W - regionW) / 2;
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, TITLE_BG,
-                    0, 0, u, 0F, width, height,
-                    regionW, BG_H, BG_W, BG_H, white);
-        }
+        // Minecraft's real rotating 3D world panorama (Screen#renderPanoramaBackground).
+        renderPanoramaBackground(context, delta);
+        // Smoked-obsidian atmospheric scrim: ~30% centre → ~62% edges so the
+        // live world stays visible while the dark-glass buttons keep contrast.
+        context.fill(0, 0, width, height, 0x4D000000);
+        context.fillGradient(0, 0, width, Math.max(1, height / 4), 0x4D000000, 0x00000000);
+        context.fillGradient(0, height - Math.max(1, height / 5), width, height,
+                0x00000000, 0x59000000);
+        context.fillGradient(0, 0, Math.max(1, width / 5), height, 0x66000000, 0x00000000);
+        context.fillGradient(width - Math.max(1, width / 5), 0, width, height,
+                0x00000000, 0x66000000);
     }
 
     // ------------------------------------------------------------------
@@ -147,48 +148,35 @@ public final class JayverTitleScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         hits.clear();
+        tipText = null;
         super.render(context, mouseX, mouseY, delta);
 
         Layout l = layout();
         long now = System.currentTimeMillis();
-        drawCornerButtons(context, l, mouseX, mouseY, now);
         drawIdentityRow(context, l, mouseX, mouseY, now);
         drawBrand(context, l, mouseX, mouseY, now);
         drawMenuPills(context, l, mouseX, mouseY, now);
-        drawFooter(context, l, mouseX, mouseY, now);
+        drawFooter(context, l);
+        drawTooltip(context);
     }
 
-    /** Top-left: compact M / H / S quick launches. */
-    private void drawCornerButtons(DrawContext context, Layout l,
-                                   int mouseX, int mouseY, long now) {
-        String[] letters = {"M", "H", "S"};
-        Runnable[] actions = {
-                () -> client.setScreen(new JayverOverlayScreen()),
-                () -> client.setScreen(new JayverHudEditorScreen(this)),
-                () -> client.setScreen(new JayverSettingsScreen(this))
-        };
-        for (int i = 0; i < letters.length; i++) {
-            int x = l.edge + i * (l.corner + 6);
-            squareButton(context, letters[i], x, l.edge, l.corner, mouseX, mouseY, now);
-            hits.add(new Hit(x, l.edge, l.corner, l.corner, actions[i]));
-        }
-    }
-
-    /** Top-right: account pill (logo chip + name) + Options + Language. */
+    /** Top-right: account pill (player head + name) + gear / globe / power icons. */
     private void drawIdentityRow(DrawContext context, Layout l,
                                  int mouseX, int mouseY, long now) {
         String user = client.getSession().getUsername();
         int textW = Theme.uiWidth(user);
         int pillW = 6 + 16 + 6 + textW + 10;
 
-        int languageX = width - l.edge - l.corner;
-        int optionsX = languageX - 6 - l.corner;
-        int pillX = optionsX - 6 - pillW;
+        int powerX = width - l.edge - l.corner;
+        int globeX = powerX - 6 - l.corner;
+        int gearX = globeX - 6 - l.corner;
+        int pillX = gearX - 6 - pillW;
         int y = l.edge;
 
+        // Account pill (kept quiet; the chip is now a Minecraft player head).
         boolean pillHover = inside(mouseX, mouseY, pillX, y, pillW, l.corner);
-        float t = hover.progress("account", pillHover, now);
-        int bg = Ease.lerpColor(Theme.GLASS_PANEL, Theme.GLASS_PANEL_HOVER, t);
+        float pt = hover.progress("account", pillHover, now);
+        int bg = Ease.lerpColor(Theme.GLASS_PANEL, Theme.GLASS_PANEL_HOVER, pt);
         context.fill(pillX, y, pillX + pillW, y + l.corner, bg);
         context.fill(pillX, y, pillX + pillW, y + 1, Theme.GLASS_SPECULAR);
         border(context, pillX, y, pillW, l.corner);
@@ -196,22 +184,29 @@ public final class JayverTitleScreen extends Screen {
         int chip = Math.min(16, l.corner - 6);
         int chipX = pillX + 6;
         int chipY = y + (l.corner - chip) / 2;
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO,
-                chipX, chipY, 0.0f, 0.0f, chip, chip, MARK_SRC, MARK_SRC, MARK_SRC, MARK_SRC,
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, HEAD,
+                chipX, chipY, 0.0f, 0.0f, chip, chip, HEAD_SRC, HEAD_SRC, HEAD_SRC, HEAD_SRC,
                 0xFFFFFFFF);
-        int textColor = Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, t);
+        int textColor = Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, pt);
         Theme.ui(context, user, chipX + chip + 6, y + (l.corner - 8) / 2, textColor);
 
-        squareButton(context, "O", optionsX, y, l.corner, mouseX, mouseY, now);
-        hits.add(new Hit(optionsX, y, l.corner, l.corner,
+        iconButton(context, "opts", ICON_GEAR, gearX, y, l.corner, "Options",
+                mouseX, mouseY, now);
+        hits.add(new Hit(gearX, y, l.corner, l.corner,
                 () -> client.setScreen(new OptionsScreen(this, client.options))));
-        squareButton(context, "L", languageX, y, l.corner, mouseX, mouseY, now);
-        hits.add(new Hit(languageX, y, l.corner, l.corner,
+
+        iconButton(context, "lang", ICON_GLOBE, globeX, y, l.corner, "Language",
+                mouseX, mouseY, now);
+        hits.add(new Hit(globeX, y, l.corner, l.corner,
                 () -> client.setScreen(new LanguageOptionsScreen(this, client.options,
                         client.getLanguageManager()))));
+
+        iconButton(context, "quit", ICON_POWER, powerX, y, l.corner, "Quit",
+                mouseX, mouseY, now);
+        hits.add(new Hit(powerX, y, l.corner, l.corner, client::scheduleStop));
     }
 
-    /** Crisp brand header: logo mark, razor wordmark, geometric-sans kicker. */
+    /** Crisp brand header: real logo mark, razor wordmark, geometric-sans kicker. */
     private void drawBrand(DrawContext context, Layout l,
                            int mouseX, int mouseY, long now) {
         int cx = width / 2;
@@ -261,18 +256,13 @@ public final class JayverTitleScreen extends Screen {
                 () -> client.setScreen(new RealmsMainScreen(this))));
     }
 
-    /** Bottom quit pill + version footer. */
-    private void drawFooter(DrawContext context, Layout l,
-                            int mouseX, int mouseY, long now) {
-        if (l.showQuit) {
-            int quitW = Math.min(140, width - 80);
-            int quitX = (width - quitW) / 2;
-            pillButton(context, "Quit", quitX, l.quitY, quitW, l, mouseX, mouseY, now);
-            hits.add(new Hit(quitX, l.quitY, quitW, l.pillH, client::scheduleStop));
-        }
+    /** Whisper-quiet corner footers (MC client standard). */
+    private void drawFooter(DrawContext context, Layout l) {
+        String ver = "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric 1.21.11";
+        Theme.ui(context, ver, l.edge, l.footerY, QUIET);
 
-        String footer = "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric 1.21.11";
-        Theme.ui(context, footer, (width - Theme.uiWidth(footer)) / 2, l.footerY, FOOTER);
+        String legal = "Not affiliated with Mojang AB.";
+        Theme.ui(context, legal, width - l.edge - Theme.uiWidth(legal), l.footerY, QUIET);
     }
 
     // ------------------------------------------------------------------
@@ -281,6 +271,9 @@ public final class JayverTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean doubleClick) {
+        if (click.button() != 0) {
+            return super.mouseClicked(click, doubleClick);
+        }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hit = hits.get(i);
             if (hit.contains(click.x(), click.y())) {
@@ -309,25 +302,55 @@ public final class JayverTitleScreen extends Screen {
                             Layout l, int mouseX, int mouseY, long now) {
         boolean hoverState = inside(mouseX, mouseY, x, y, w, l.pillH);
         float t = hover.progress(label, hoverState, now);
-        int bg = Ease.lerpColor(Theme.GLASS_PANEL, Theme.GLASS_PANEL_HOVER, t);
-        context.fill(x, y, x + w, y + l.pillH, bg);
-        context.fill(x, y, x + w, y + 1, Theme.GLASS_SPECULAR);
-        border(context, x, y, w, l.pillH);
-        int tw = Theme.uiWidth(label);
-        int textColor = Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, t);
-        Theme.ui(context, label, x + (w - tw) / 2, y + (l.pillH - 8) / 2, textColor);
+        glassRect(context, x, y, w, l.pillH, t);
+        int tw = Theme.uiSemiWidth(label);
+        int textColor = Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, t);
+        Theme.uiSemi(context, label, x + (w - tw) / 2, y + (l.pillH - 8) / 2, textColor);
     }
 
-    private void squareButton(DrawContext context, String letter, int x, int y, int size,
-                              int mouseX, int mouseY, long now) {
+    /** Crisp custom icon button with a hover tooltip. */
+    private void iconButton(DrawContext context, String key, Identifier icon,
+                            int x, int y, int size, String tip,
+                            int mouseX, int mouseY, long now) {
         boolean hoverState = inside(mouseX, mouseY, x, y, size, size);
-        float t = hover.progress(letter, hoverState, now);
-        int bg = Ease.lerpColor(Theme.GLASS_PANEL, Theme.GLASS_PANEL_HOVER, t);
-        context.fill(x, y, x + size, y + size, bg);
-        border(context, x, y, size, size);
-        int tw = Theme.uiWidth(letter);
-        int textColor = Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, t);
-        Theme.ui(context, letter, x + (size - tw) / 2, y + (size - 8) / 2, textColor);
+        float t = hover.progress(key, hoverState, now);
+        glassRect(context, x, y, size, size, t);
+        int is = size - 12;
+        int tint = Ease.lerpColor(0xFFD1D5DB, 0xFFFFFFFF, t);
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, icon,
+                x + (size - is) / 2, y + (size - is) / 2, 0.0f, 0.0f, is, is,
+                ICON_SRC, ICON_SRC, ICON_SRC, ICON_SRC, tint);
+        if (hoverState) {
+            tipText = tip;
+            tipX = x + size / 2;
+            tipY = y + size + 4;
+        }
+    }
+
+    private void drawTooltip(DrawContext context) {
+        if (tipText == null) {
+            return;
+        }
+        int tw = Theme.uiSemiWidth(tipText);
+        int tx = Math.max(4, Math.min(width - 4 - tw - 16, tipX - tw / 2 - 8));
+        glassRect(context, tx, tipY, tw + 16, 18, 0F);
+        Theme.uiSemi(context, tipText, tx + 8, tipY + 5, BTN_TEXT);
+    }
+
+    /**
+     * Smoked-obsidian translucent glass: 1px corner bevel (the four corner
+     * pixels stay transparent), hairline specular border that eases to
+     * emerald on hover, subtle top inner highlight, eased background.
+     */
+    private static void glassRect(DrawContext context, int x, int y, int w, int h, float t) {
+        int bg = Ease.lerpColor(BTN_IDLE, BTN_HOVER, t);
+        int edge = Ease.lerpColor(BTN_EDGE, BTN_EDGE_HOVER, t);
+        context.fill(x + 1, y + 1, x + w - 1, y + h - 1, bg);
+        context.fill(x + 1, y + 1, x + w - 1, y + 2, BTN_TOP_GLOW);
+        context.fill(x + 1, y, x + w - 1, y + 1, edge);
+        context.fill(x + 1, y + h - 1, x + w - 1, y + h, edge);
+        context.fill(x, y + 1, x + 1, y + h - 1, edge);
+        context.fill(x + w - 1, y + 1, x + w, y + h - 1, edge);
     }
 
     private static void border(DrawContext context, int x, int y, int w, int h) {

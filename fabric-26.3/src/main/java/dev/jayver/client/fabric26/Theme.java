@@ -95,6 +95,24 @@ public final class Theme {
         return textRenderer().width(ui(value));
     }
 
+    public static final Identifier SEMI_FONT = Identifier.fromNamespaceAndPath("jayver", "jayver-semibold");
+
+    /** Wraps a literal in the Jayver SemiBold UI font (button labels). */
+    public static Component uiSemi(String value) {
+        return Component.literal(value)
+                .withStyle(style -> style.withFont(new FontDescription.Resource(SEMI_FONT)));
+    }
+
+    /** Draws {@code value} in the Jayver SemiBold UI font. */
+    public static void uiSemi(GuiGraphicsExtractor context, String value, int x, int y, int color) {
+        context.text(textRenderer(), uiSemi(value), x, y, color, false);
+    }
+
+    /** Width of {@code value} when drawn in the Jayver SemiBold UI font. */
+    public static int uiSemiWidth(String value) {
+        return textRenderer().width(uiSemi(value));
+    }
+
     /** Draws {@code primary} followed by {@code secondary} on the same line. */
     public static void textSplit(GuiGraphicsExtractor context, String primary, String secondary, int x, int y) {
         Font fonts = textRenderer();
