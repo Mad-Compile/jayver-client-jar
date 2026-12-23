@@ -74,6 +74,7 @@ public final class JayverClientState {
     private long lastFrameSampleMs;
     private long noticeUntilMs;
     private String noticeText;
+    private boolean hudNeedsReapply;
 
     private JayverClientState(ConfigStore store, JayverConfig config, ModuleRegistry registry,
                               SmoothZoomModule zoom, FullbrightModule fullbright, FreelookModule freelook,
@@ -142,6 +143,11 @@ public final class JayverClientState {
             state.hud.register(widget);
         }
         state.hud.applyState(config.hud, guiWidth(), guiHeight());
+        // During onInitializeClient() the window does not exist yet, so the
+        // conversion above may have used the 854x480 fallback. Re-apply the
+        // saved layout on the first tick with a real window so positions
+        // match the actual GUI scale.
+        state.hudNeedsReapply = !config.hud.isEmpty() && !windowReady();
 
         state.ipc = state.startIpc();
         return state;
@@ -171,6 +177,10 @@ public final class JayverClientState {
     // ------------------------------------------------------------------
 
     public void tick(Minecraft client) {
+        if (hudNeedsReapply && windowReady()) {
+            hudNeedsReapply = false;
+            hud.applyState(config.hud, guiWidth(), guiHeight());
+        }
         JayverKeybinds.tick(client, this);
         zoomModule.tickSensitivity(client);
         toggleSprintModule.tick(client);
@@ -303,12 +313,30 @@ public final class JayverClientState {
     // Config persistence
     // ------------------------------------------------------------------
 
+    /** Screen size used before the window exists (client init). */
+    private static final int FALLBACK_WIDTH = 854;
+    private static final int FALLBACK_HEIGHT = 480;
+
+    /** True once Minecraft and its window are both available. */
+    private static boolean windowReady() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.getWindow() != null;
+    }
+
     private static int guiWidth() {
-        return Minecraft.getInstance().getWindow().getGuiScaledWidth();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null) {
+            return FALLBACK_WIDTH;
+        }
+        return mc.getWindow().getGuiScaledWidth();
     }
 
     private static int guiHeight() {
-        return Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null) {
+            return FALLBACK_HEIGHT;
+        }
+        return mc.getWindow().getGuiScaledHeight();
     }
 
     /** Writes modules + HUD layout back to {@code jayver-client.json}. */
