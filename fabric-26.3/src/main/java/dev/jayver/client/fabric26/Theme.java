@@ -3,6 +3,8 @@ package dev.jayver.client.fabric26;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /**
  * Jayver brand palette and smoked-glass drawing primitives.
@@ -67,6 +69,28 @@ public final class Theme {
 
     public static void text(GuiGraphicsExtractor context, String value, int x, int y, int color) {
         context.text(textRenderer(), value, x, y, color, false);
+    }
+
+    // ------------------------------------------------------------------
+    // Jayver UI font (assets/jayver/font/jayver.json — Poppins geometric
+    // sans with a minecraft:default fallback for glyphs it lacks).
+    // ------------------------------------------------------------------
+
+    public static final Identifier UI_FONT = Identifier.fromNamespaceAndPath("jayver", "jayver");
+
+    /** Wraps a literal in the Jayver UI font. */
+    public static Component ui(String value) {
+        return Component.literal(value).withStyle(style -> style.withFont(UI_FONT));
+    }
+
+    /** Draws {@code value} in the Jayver UI font. */
+    public static void ui(GuiGraphicsExtractor context, String value, int x, int y, int color) {
+        context.text(textRenderer(), ui(value), x, y, color, false);
+    }
+
+    /** Width of {@code value} when drawn in the Jayver UI font. */
+    public static int uiWidth(String value) {
+        return textRenderer().width(ui(value));
     }
 
     /** Draws {@code primary} followed by {@code secondary} on the same line. */
