@@ -17,7 +17,7 @@ class EaseTest {
     }
 
     @Test
-    void curveIsMonotonicAndStartsSlow() {
+    void curveIsMonotonicAndEasesOut() {
         Ease ease = Ease.STANDARD;
         float previous = 0f;
         for (int i = 1; i <= 40; i++) {
@@ -25,9 +25,11 @@ class EaseTest {
             assertTrue(v >= previous - 1e-5f, "must be monotonic at t=" + i / 40f);
             previous = v;
         }
-        // EaseStandard is slow out of the gate (deceleration curve).
-        assertTrue(ease.apply(0.1f) < 0.1f, "early progress must lag linear time");
-        assertTrue(ease.apply(0.9f) > 0.9f, "late progress must lead linear time");
+        // EaseStandard is an ease-out curve: progress leads linear time
+        // early and converges to 1 at the end (never exceeds the range).
+        assertTrue(ease.apply(0.1f) > 0.1f, "early progress must lead linear time");
+        assertTrue(ease.apply(0.9f) > 0.9f, "late progress stays above linear until the end");
+        assertTrue(ease.apply(0.9f) <= 1f, "never exceeds 1");
     }
 
     @Test
@@ -40,10 +42,10 @@ class EaseTest {
         assertTrue(mid > 0f && mid < 1f, "mid-transition value in (0,1), got " + mid);
         assertEquals(1f, hover.progress("btn", true, t0 + 250), 1e-6);
 
-        // Leaving: glides back down.
-        float back = hover.progress("btn", false, t0 + 300);
-        assertTrue(back < 1f, "must start easing out");
-        assertEquals(0f, hover.progress("btn", false, t0 + 600), 1e-6);
+        // Leaving: sample 100ms into the 200ms ease-out back down.
+        float back = hover.progress("btn", false, t0 + 400);
+        assertTrue(back > 0f && back < 1f, "mid ease-out value in (0,1), got " + back);
+        assertEquals(0f, hover.progress("btn", false, t0 + 700), 1e-6);
     }
 
     @Test
