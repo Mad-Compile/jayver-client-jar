@@ -241,7 +241,11 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
                 }
                 if (i > 0 && !wasPaused) {
                     nextFrameAt += frameIntervalNs;
-                    long sleepNs = nextFrameAt - System.nanoTime();
+                    long nowNs = System.nanoTime();
+                    if (nowNs - nextFrameAt > frameIntervalNs * 2L) {
+                        nextFrameAt = nowNs;
+                    }
+                    long sleepNs = nextFrameAt - nowNs;
                     while (sleepNs > 0L && running.get() && !paused) {
                         LockSupport.parkNanos(Math.min(sleepNs, 100_000_000L));
                         if (Thread.interrupted() && !running.get()) {

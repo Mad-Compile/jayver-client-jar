@@ -15,9 +15,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Safe dynamic FPS limiter: caps framerate to 15 FPS when unfocused, 1 FPS when
- * minimized, and 60 FPS on title/menu screens. Automatically yields if the
- * {@code dynamic_fps} mod is installed.
+ * Safe dynamic FPS limiter: caps framerate to 15 FPS when unfocused and 1 FPS
+ * when minimized, leaving focused title/menu screens uncapped so 144Hz+
+ * displays stay fluid. Automatically yields if {@code dynamic_fps} is loaded.
  */
 @Mixin(FramerateLimitTracker.class)
 public abstract class FramerateLimitTrackerMixin {
@@ -49,8 +49,6 @@ public abstract class FramerateLimitTrackerMixin {
             cap = Math.min(cap, 1);
         } else if (!minecraft.isWindowActive()) {
             cap = Math.min(cap, 15);
-        } else if (minecraft.level == null && minecraft.gui.screen() != null) {
-            cap = Math.min(cap, 60);
         }
         if (cap < original) {
             cir.setReturnValue(cap);
