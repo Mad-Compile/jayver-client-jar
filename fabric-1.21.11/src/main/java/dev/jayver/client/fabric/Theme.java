@@ -1,68 +1,48 @@
 package dev.jayver.client.fabric;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.gui.DrawContext;
 import net.minecraft.text.StyleSpriteSource;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 /**
- * Jayver brand palette and smoked-glass drawing primitives.
+ * Jayver brand palette and matte obsidian drawing primitives.
  *
  * <ul>
  *   <li>obsidian canvas {@code #090a0c}</li>
- *   <li>smoked-glass panels {@code rgba(18,20,24,0.78)}</li>
+ *   <li>matte obsidian surfaces {@code #101216} (idle) / {@code #1a1e25} (hover)</li>
  *   <li>primary {@code #f5f5f5} / muted {@code #8e94a0} text</li>
  *   <li>live accent {@code #34d399}</li>
  * </ul>
  *
- * <p>Rounded surfaces are drawn from anti-aliased 9-slice PNGs
- * ({@code assets/jayver/textures/ui/}) — deep matte smoked obsidian
- * {@code #0C0E12} at ~84% opacity with an ultra-subtle
- * {@code rgba(255,255,255,0.07)} hairline — never sharp {@code fill()}
- * boxes.</p>
+ * <p>Rounded surfaces are drawn from runtime-generated, 4x-supersampled SDF
+ * 9-slice textures ({@link JayverSurfaces}) — dense matte obsidian with a
+ * crisp 1px hairline border and zero artificial glass glare.</p>
  */
 public final class Theme {
 
     public static final int OBSIDIAN = 0xFF090A0C;
-    public static final int GLASS_PANEL = 0xC7121418;      // rgba(18,20,24,0.78)
-    public static final int GLASS_PANEL_HOVER = 0xDB1C1F26;
+    public static final int GLASS_PANEL = 0xDE101216;
+    public static final int GLASS_PANEL_HOVER = 0xF01A1E25;
     public static final int GLASS_BORDER = 0x1AFFFFFF;
-    public static final int GLASS_SPECULAR = 0x29FFFFFF;   // 1px top specular edge
+    public static final int GLASS_SPECULAR = 0x12FFFFFF;
     public static final int TEXT_PRIMARY = 0xFFF5F5F5;
     public static final int TEXT_MUTED = 0xFF8E94A0;
     public static final int ACCENT_LIVE = 0xFF34D399;
     public static final int SNAP_LINE = 0x50FFFFFF;
     public static final int PILL_KNOB = 0xFFF5F5F5;
-    public static final int PILL_TRACK = 0x33FFFFFF;
-
-    // 9-slice rounded-rect textures (assets/jayver/textures/ui/).
-    private static final Identifier PILL_8 = Identifier.of("jayver", "textures/ui/pill_8.png");
-    private static final Identifier PILL_8_HOVER = Identifier.of("jayver", "textures/ui/pill_8_hover.png");
-    private static final Identifier CARD_10 = Identifier.of("jayver", "textures/ui/card_10.png");
-    private static final Identifier CARD_10_HOVER = Identifier.of("jayver", "textures/ui/card_10_hover.png");
-    private static final Identifier HUD_PILL_6 = Identifier.of("jayver", "textures/ui/hud_pill_6.png");
-
-    private static final int PILL_TEX = 128;
-    private static final int PILL_TEX_R = 20;
-    private static final int PILL_R = 5;
-    private static final int CARD_TEX = 128;
-    private static final int CARD_TEX_R = 28;
-    private static final int CARD_R = 7;
-    private static final int HUD_TEX = 96;
-    private static final int HUD_TEX_R = 16;
-    private static final int HUD_R = 4;
+    public static final int PILL_TRACK = 0x26FFFFFF;
 
     private Theme() {
     }
 
     /**
      * Draws a 9-slice rounded rectangle from {@code tex} (a
-     * {@code texSize}×{@code texSize} texture with {@code r}px corners)
-     * into {@code [x, x+w) × [y, y+h)}. Corners shrink gracefully when the
-     * target is smaller than {@code 2r}.
+     * {@code texSize}x{@code texSize} texture with {@code r}px corners)
+     * into {@code [x, x+w) x [y, y+h)}.
      */
     public static void rounded(DrawContext context, Identifier tex, int texSize, int r,
                                int x, int y, int w, int h) {
@@ -77,7 +57,7 @@ public final class Theme {
 
     /**
      * Draws a supersampled 9-slice rounded rectangle: {@code tex} is
-     * {@code texSize}×{@code texSize} with {@code texR}-texel corners,
+     * {@code texSize}x{@code texSize} with {@code texR}-texel corners,
      * rendered on screen with {@code dstR}-pixel corners.
      */
     public static void rounded(DrawContext context, Identifier tex, int texSize,
@@ -91,32 +71,31 @@ public final class Theme {
                     texSize, texSize, texSize, texSize, argb);
             return;
         }
-        // Shrink source corner proportionally when the destination is smaller than 2*dstR.
         int sc = (c < dstR) ? Math.max(1, Math.round((float) texR * c / dstR)) : texR;
-        int e = texSize - 2 * sc; // source edge length
+        int e = texSize - 2 * sc;
         if (e <= 0) {
             context.drawTexture(RenderPipelines.GUI_TEXTURED, tex, x, y, 0F, 0F, w, h,
                     texSize, texSize, texSize, texSize, argb);
             return;
         }
-        int ex = w - 2 * c;       // dest horizontal edge length
-        int ey = h - 2 * c;       // dest vertical edge length
-        // Corners: (sc, sc).
+        int ex = w - 2 * c;
+        int ey = h - 2 * c;
+        // Corners.
         blit(context, tex, x, y, 0, 0, c, c, sc, sc, texSize, argb);
         blit(context, tex, x + w - c, y, texSize - sc, 0, c, c, sc, sc, texSize, argb);
         blit(context, tex, x, y + h - c, 0, texSize - sc, c, c, sc, sc, texSize, argb);
         blit(context, tex, x + w - c, y + h - c, texSize - sc, texSize - sc, c, c, sc, sc, texSize, argb);
-        // Top / bottom edges: (e, sc).
+        // Top / bottom edges.
         if (ex > 0) {
             blit(context, tex, x + c, y, sc, 0, ex, c, e, sc, texSize, argb);
             blit(context, tex, x + c, y + h - c, sc, texSize - sc, ex, c, e, sc, texSize, argb);
         }
-        // Left / right edges: (sc, e).
+        // Left / right edges.
         if (ey > 0) {
             blit(context, tex, x, y + c, 0, sc, c, ey, sc, e, texSize, argb);
             blit(context, tex, x + w - c, y + c, texSize - sc, sc, c, ey, sc, e, texSize, argb);
         }
-        // Centre: (e, e).
+        // Centre.
         if (ex > 0 && ey > 0) {
             blit(context, tex, x + c, y + c, sc, sc, ex, ey, e, e, texSize, argb);
         }
@@ -129,40 +108,52 @@ public final class Theme {
                 w, h, regionW, regionH, texSize, texSize, argb);
     }
 
-    /** Draws a smoked-glass pill (8px corners, 9-slice). */
+    /** Draws a matte obsidian pill (9-slice SDF surface). */
     public static void pill(DrawContext context, int x, int y, int width, int height, boolean hover) {
-        rounded(context, hover ? PILL_8_HOVER : PILL_8, PILL_TEX, PILL_TEX_R, PILL_R, x, y, width, height, 0xFFFFFFFF);
+        rounded(context, hover ? JayverSurfaces.pillHover() : JayverSurfaces.pillIdle(),
+                JayverSurfaces.PILL_TEX, JayverSurfaces.PILL_TEX_R, JayverSurfaces.PILL_R,
+                x, y, width, height, 0xFFFFFFFF);
     }
 
     /**
-     * Draws a pill cross-fading between idle and hover surfaces by
-     * {@code t} (0 = idle, 1 = hover) — the HoverEase-driven variant.
+     * Draws a matte obsidian pill cross-fading between idle and hover surfaces
+     * by {@code t} (0 = idle, 1 = hover) — the HoverEase-driven variant.
      */
     public static void pillEased(DrawContext context, int x, int y, int width, int height, float t) {
-        rounded(context, PILL_8, PILL_TEX, PILL_TEX_R, PILL_R, x, y, width, height, 0xFFFFFFFF);
+        rounded(context, JayverSurfaces.pillIdle(),
+                JayverSurfaces.PILL_TEX, JayverSurfaces.PILL_TEX_R, JayverSurfaces.PILL_R,
+                x, y, width, height, 0xFFFFFFFF);
         if (t > 0.004F) {
-            rounded(context, PILL_8_HOVER, PILL_TEX, PILL_TEX_R, PILL_R, x, y, width, height,
-                    withAlpha(0xFFFFFFFF, Math.round(t * 255.0F)));
+            rounded(context, JayverSurfaces.pillHover(),
+                    JayverSurfaces.PILL_TEX, JayverSurfaces.PILL_TEX_R, JayverSurfaces.PILL_R,
+                    x, y, width, height, withAlpha(0xFFFFFFFF, Math.round(t * 255.0F)));
         }
     }
 
-    /** Draws a larger card surface (10px corners, 9-slice) for panels. */
+    /** Draws a larger matte obsidian card surface for modals and panels. */
     public static void card(DrawContext context, int x, int y, int width, int height, boolean hover) {
-        rounded(context, hover ? CARD_10_HOVER : CARD_10, CARD_TEX, CARD_TEX_R, CARD_R, x, y, width, height, 0xFFFFFFFF);
+        rounded(context, hover ? JayverSurfaces.cardHover() : JayverSurfaces.cardIdle(),
+                JayverSurfaces.CARD_TEX, JayverSurfaces.CARD_TEX_R, JayverSurfaces.CARD_R,
+                x, y, width, height, 0xFFFFFFFF);
     }
 
-    /** Cross-fading card surface (see {@link #pillEased}). */
+    /** Cross-fading matte obsidian card surface (see {@link #pillEased}). */
     public static void cardEased(DrawContext context, int x, int y, int width, int height, float t) {
-        rounded(context, CARD_10, CARD_TEX, CARD_TEX_R, CARD_R, x, y, width, height, 0xFFFFFFFF);
+        rounded(context, JayverSurfaces.cardIdle(),
+                JayverSurfaces.CARD_TEX, JayverSurfaces.CARD_TEX_R, JayverSurfaces.CARD_R,
+                x, y, width, height, 0xFFFFFFFF);
         if (t > 0.004F) {
-            rounded(context, CARD_10_HOVER, CARD_TEX, CARD_TEX_R, CARD_R, x, y, width, height,
-                    withAlpha(0xFFFFFFFF, Math.round(t * 255.0F)));
+            rounded(context, JayverSurfaces.cardHover(),
+                    JayverSurfaces.CARD_TEX, JayverSurfaces.CARD_TEX_R, JayverSurfaces.CARD_R,
+                    x, y, width, height, withAlpha(0xFFFFFFFF, Math.round(t * 255.0F)));
         }
     }
 
-    /** Draws a compact HUD pill (6px corners, 9-slice). */
+    /** Draws a compact matte obsidian HUD pill. */
     public static void hudPill(DrawContext context, int x, int y, int width, int height) {
-        rounded(context, HUD_PILL_6, HUD_TEX, HUD_TEX_R, HUD_R, x, y, width, height, 0xFFFFFFFF);
+        rounded(context, JayverSurfaces.hudPill(),
+                JayverSurfaces.HUD_TEX, JayverSurfaces.HUD_TEX_R, JayverSurfaces.HUD_R,
+                x, y, width, height, 0xFFFFFFFF);
     }
 
     /** Solid obsidian backdrop. */
@@ -175,7 +166,7 @@ public final class Theme {
     }
 
     public static int withAlphaScale(int argb, float scale) {
-        return withAlpha(argb, Math.round(scale * 255.0f));
+        return withAlpha(argb, Math.round(scale * 255.0F));
     }
 
     private static int clamp(int alpha) {
@@ -191,8 +182,8 @@ public final class Theme {
     }
 
     // ------------------------------------------------------------------
-    // Jayver UI font (assets/jayver/font/ui.json — Outfit Medium geometric
-    // sans with a minecraft:default fallback for glyphs it lacks).
+    // Jayver UI font (assets/jayver/font/ui.json — Inter Medium with
+    // minecraft:default fallback for glyphs it lacks).
     // ------------------------------------------------------------------
 
     public static final Identifier UI_FONT = Identifier.of("jayver", "ui");
