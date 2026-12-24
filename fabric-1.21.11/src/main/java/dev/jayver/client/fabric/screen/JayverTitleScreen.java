@@ -24,8 +24,9 @@ import java.util.List;
 
 /**
  * Jayver's FastClient-grade matte obsidian title screen: plays the bundled
- * {@code title_bg.jvf} video (or {@code title_bg.png}) raw and unblurred with
- * zero cursor parallax, framed by compact 20px matte obsidian chrome, crisp
+ * {@code title_bg.jvf} video (or {@code title_bg.png}) with live native GPU
+ * blur (respecting {@code titleBackgroundBlur}) and zero cursor parallax,
+ * framed by compact 20px matte obsidian chrome, crisp
  * 4x-supersampled thin-stroke icons ({@link JayverIcons}), an offline-aware
  * Realms/Mods button, and Material 3 eased hover transitions.
  */
@@ -104,34 +105,38 @@ public final class JayverTitleScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // Background: raw video / image as-is (zero blur, zero parallax);
-    // fallback to vanilla panorama with optional blur + vignette.
+    // Background: title_bg.jvf -> title_bg.png -> vanilla panorama,
+    // with live native GPU blur (when titleBackgroundBlur is enabled) + vignette.
     // ------------------------------------------------------------------
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        boolean drewCustom = false;
         if (jvfPlayer != null) {
             boolean focused = client == null || client.isWindowFocused();
             jvfPlayer.setPaused(!focused);
             Identifier frameTex = jvfPlayer.updateAndGetTexture();
             if (frameTex != null) {
                 drawCover(context, frameTex, jvfPlayer.width(), jvfPlayer.height());
-                drawSubtleEdgeScrim(context);
-                return;
+                drewCustom = true;
+            } else {
+                context.fill(0, 0, width, height, 0xFF06070A);
+                drewCustom = true;
             }
         }
-        if (hasStaticBg) {
+        if (!drewCustom && hasStaticBg) {
             drawCover(context, TITLE_BG, staticBgW, staticBgH);
-            drawSubtleEdgeScrim(context);
-            return;
+            drewCustom = true;
+        }
+        if (!drewCustom) {
+            renderPanoramaBackground(context, delta);
         }
 
-        // Vanilla panorama fallback.
-        renderPanoramaBackground(context, delta);
+        // Advance to a fresh root layer so Minecraft's native blur pass blurs the backdrop itself.
+        context.createNewRootLayer();
         JayverClientState state = JayverClientMod.state();
         if (state == null || state.config().client.titleBackgroundBlur) {
             applyBlur(context);
-            context.createNewRootLayer();
         }
         context.drawTexture(RenderPipelines.GUI_TEXTURED, TITLE_VIGNETTE,
                 0, 0, 0F, 0F, width, height,
