@@ -22,20 +22,20 @@ class BackgroundPoolAndMotionTest {
     }
 
     @Test
-    void explicitModeAndCycleWorkCleanly() {
+    void explicitModeAndCycleExcludeAnimatedAndHandleLegacyValue() {
         List<String> pool = List.of("client-bg3", "menu_bg");
         assertEquals("client-bg3", BackgroundPool.pickStatic(pool, "client-bg3", "client-bg3", new Random(0)));
         assertEquals("Scene 3", BackgroundPool.displayName("client-bg3"));
         assertEquals("Obsidian", BackgroundPool.displayName("menu_bg"));
-        assertEquals("Animated Duel", BackgroundPool.displayName("Animated"));
+        assertEquals(BackgroundPool.MODE_RANDOM, BackgroundPool.displayName("Animated"));
+        assertEquals(List.of("Random", "client-bg3", "menu_bg"), BackgroundPool.allModes(pool));
+        assertNotEquals("client-bg3", BackgroundPool.pickStatic(pool, "Animated", "client-bg3", new Random(7)));
 
-        String next = BackgroundPool.nextMode(pool, true, "Random");
-        assertEquals("Animated", next);
-        next = BackgroundPool.nextMode(pool, true, next);
+        String next = BackgroundPool.nextMode(pool, "Random");
         assertEquals("client-bg3", next);
-        next = BackgroundPool.nextMode(pool, true, next);
+        next = BackgroundPool.nextMode(pool, next);
         assertEquals("menu_bg", next);
-        next = BackgroundPool.nextMode(pool, true, next);
+        next = BackgroundPool.nextMode(pool, next);
         assertEquals("Random", next);
     }
 

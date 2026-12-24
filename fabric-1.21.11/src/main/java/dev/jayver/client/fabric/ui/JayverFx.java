@@ -91,7 +91,7 @@ public final class JayverFx {
         int sh = px(h, scale) + sp * 2;
         int corner = Math.min(r + sp, Math.min(sw / 2, sh / 2));
         Identifier tex = shadowTex(r, sp);
-        int texSize = (r + sp) * 2;
+        int texSize = (r + sp) * 2 + 2;
         var m = ctx.getMatrices();
         m.pushMatrix();
         m.scale(1.0f / scale, 1.0f / scale);
@@ -164,7 +164,7 @@ public final class JayverFx {
         m.scale(1.0f / scale, 1.0f / scale);
 
         int syOff = Math.max(1, Math.round(scale * (1.0f - pt * 0.5f)));
-        blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2, r + sp,
+        blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
                 Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
                 rx - sp, ry - sp + syOff, rw + sp * 2, rh + sp * 2, shadowAlpha << 24);
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, fill);
@@ -192,7 +192,8 @@ public final class JayverFx {
         var m = ctx.getMatrices();
         m.pushMatrix();
         m.scale(1.0f / scale, 1.0f / scale);
-        blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2, r + sp, r + sp,
+        blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
+                Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
                 rx - sp, ry - sp + Math.round(scale * 2), rw + sp * 2, rh + sp * 2, 0x6E000000);
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, 0xEA0C0E13);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, 0x33FFFFFF, 0x12FFFFFF);
@@ -221,16 +222,23 @@ public final class JayverFx {
         }
         Identifier disc = fillDisc(r);
         int tex = r * 2;
+        int innerW = w - 2 * r;
+        int innerH = h - 2 * r;
+        // 9 mutually exclusive tiles — zero overlap.
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, disc, x, y, 0F, 0F, r, r, r, r, tex, tex, argb);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, disc, x + w - r, y, (float) r, 0F, r, r, r, r, tex, tex, argb);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, disc, x, y + h - r, 0F, (float) r, r, r, r, r, tex, tex, argb);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, disc, x + w - r, y + h - r, (float) r, (float) r, r, r, r, r, tex, tex, argb);
-        if (w - 2 * r > 0) {
+        if (innerW > 0) {
             ctx.fill(x + r, y, x + w - r, y + r, argb);
             ctx.fill(x + r, y + h - r, x + w - r, y + h, argb);
         }
-        if (h - 2 * r > 0) {
-            ctx.fill(x, y + r, x + w, y + h - r, argb);
+        if (innerH > 0) {
+            ctx.fill(x, y + r, x + r, y + h - r, argb);
+            ctx.fill(x + w - r, y + r, x + w, y + h - r, argb);
+        }
+        if (innerW > 0 && innerH > 0) {
+            ctx.fill(x + r, y + r, x + w - r, y + h - r, argb);
         }
     }
 
@@ -238,15 +246,18 @@ public final class JayverFx {
                                                  int r, int stroke, int topArgb, int botArgb) {
         Identifier ring = ringDisc(r, stroke);
         int tex = r * 2;
+        int innerW = w - 2 * r;
+        int innerH = h - 2 * r;
+        // 8 mutually exclusive tiles — zero overlap.
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, ring, x, y, 0F, 0F, r, r, r, r, tex, tex, topArgb);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, ring, x + w - r, y, (float) r, 0F, r, r, r, r, tex, tex, topArgb);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, ring, x, y + h - r, 0F, (float) r, r, r, r, r, tex, tex, botArgb);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, ring, x + w - r, y + h - r, (float) r, (float) r, r, r, r, r, tex, tex, botArgb);
-        if (w - 2 * r > 0) {
+        if (innerW > 0) {
             ctx.fill(x + r, y, x + w - r, y + stroke, topArgb);
             ctx.fill(x + r, y + h - stroke, x + w - r, y + h, botArgb);
         }
-        if (h - 2 * r > 0) {
+        if (innerH > 0) {
             ctx.fillGradient(x, y + r, x + stroke, y + h - r, topArgb, botArgb);
             ctx.fillGradient(x + w - stroke, y + r, x + w, y + h - r, topArgb, botArgb);
         }
@@ -305,14 +316,15 @@ public final class JayverFx {
         int size = r * 2;
         NativeImage img = new NativeImage(size, size, false);
         float center = r;
+        float innerR = r - stroke;
         for (int py = 0; py < size; py++) {
             float dy = (py + 0.5f) - center;
             for (int px = 0; px < size; px++) {
                 float dx = (px + 0.5f) - center;
                 float dist = (float) Math.hypot(dx, dy);
-                float outer = Math.max(0.0f, Math.min(1.0f, r + 0.5f - dist));
-                float inner = Math.max(0.0f, Math.min(1.0f, r - stroke + 0.5f - dist));
-                float a = Math.max(0.0f, Math.min(1.0f, outer - inner));
+                float outer = Math.max(0.0f, Math.min(1.0f, r - dist + 0.5f));
+                float inner = Math.max(0.0f, Math.min(1.0f, dist - innerR + 0.5f));
+                float a = outer * inner;
                 img.setColorArgb(px, py, (Math.round(a * 255.0f) << 24) | 0x00FFFFFF);
             }
         }
@@ -327,13 +339,18 @@ public final class JayverFx {
         Identifier existing = SHADOW_CACHE.get(key);
         if (existing != null) return existing;
         int pad = r + spread;
-        int size = pad * 2;
+        int size = pad * 2 + 2;
         NativeImage img = new NativeImage(size, size, false);
-        float center = pad;
+        float minCore = pad;
+        float maxCore = pad + 2;
         for (int py = 0; py < size; py++) {
-            float dy = (py + 0.5f) - center;
+            float y = py + 0.5f;
+            float cy = Math.max(minCore, Math.min(maxCore, y));
+            float dy = y - cy;
             for (int px = 0; px < size; px++) {
-                float dx = (px + 0.5f) - center;
+                float x = px + 0.5f;
+                float cx = Math.max(minCore, Math.min(maxCore, x));
+                float dx = x - cx;
                 float dist = (float) Math.hypot(dx, dy);
                 float outside = Math.max(0.0f, dist - r);
                 float t = Math.max(0.0f, Math.min(1.0f, 1.0f - outside / Math.max(1.0f, spread)));

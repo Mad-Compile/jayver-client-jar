@@ -60,4 +60,44 @@ class KeybindManagerTest {
         assertEquals(Keybind.mouse(4, BindMode.TOGGLE), loaded.get(KeybindManager.GLOBAL_FREELOOK));
         assertEquals(Keybind.key(72, BindMode.HOLD), loaded.get("module.hit_color"));
     }
+
+    @Test
+    void syncsGlobalAndModuleBindIdsBidirectionallyAndPersists() {
+        KeybindManager km = new KeybindManager();
+        assertEquals(KeybindManager.GLOBAL_ZOOM, KeybindManager.moduleBindId("smooth_zoom"));
+        assertEquals(KeybindManager.GLOBAL_FREELOOK, KeybindManager.moduleBindId("freelook"));
+        assertEquals(KeybindManager.GLOBAL_SNAPLOOK, KeybindManager.moduleBindId("snaplook"));
+        assertTrue(KeybindManager.isGlobalBackedModule("smooth_zoom"));
+        assertTrue(KeybindManager.isGlobalBackedModule("freelook"));
+        assertTrue(KeybindManager.isGlobalBackedModule("snaplook"));
+        assertFalse(KeybindManager.isGlobalBackedModule("hit_color"));
+
+        // Edit via Keybinds tab global ID -> visible via module drawer ID and legacy alias.
+        km.set(KeybindManager.GLOBAL_FREELOOK, Keybind.mouse(3, BindMode.TOGGLE));
+        assertEquals(Keybind.mouse(3, BindMode.TOGGLE), km.get(KeybindManager.moduleBindId("freelook")));
+        assertEquals(Keybind.mouse(3, BindMode.TOGGLE), km.get("module.freelook"));
+        assertTrue(km.conflicts().isEmpty());
+
+        // Edit via legacy module alias -> updates canonical global ID and mode.
+        km.set("module.smooth_zoom", Keybind.key(90 /* Z */, BindMode.TOGGLE));
+        assertEquals(Keybind.key(90, BindMode.TOGGLE), km.get(KeybindManager.GLOBAL_ZOOM));
+        km.setMode("module.snaplook", BindMode.TOGGLE);
+        assertEquals(BindMode.TOGGLE, km.get(KeybindManager.GLOBAL_SNAPLOOK).mode());
+
+        // Persist & reload cleanly without alias duplication or spurious conflicts.
+        Map<String, JayverConfig.KeybindState> saved = km.toConfigMap();
+        assertFalse(saved.containsKey("module.freelook"));
+        assertFalse(saved.containsKey("module.smooth_zoom"));
+        assertFalse(saved.containsKey("module.snaplook"));
+
+        // Legacy config containing an unbound module.freelook must NOT clobber bound global.freelook.
+        saved.put("module.freelook", new JayverConfig.KeybindState("none", "TOGGLE"));
+        KeybindManager reloaded = new KeybindManager();
+        reloaded.loadFrom(saved);
+        assertEquals(Keybind.mouse(3, BindMode.TOGGLE), reloaded.get(KeybindManager.GLOBAL_FREELOOK));
+        assertEquals(Keybind.mouse(3, BindMode.TOGGLE), reloaded.get(KeybindManager.moduleBindId("freelook")));
+        assertEquals(Keybind.key(90, BindMode.TOGGLE), reloaded.get(KeybindManager.GLOBAL_ZOOM));
+        assertEquals(BindMode.TOGGLE, reloaded.get(KeybindManager.GLOBAL_SNAPLOOK).mode());
+        assertTrue(reloaded.conflicts().isEmpty());
+    }
 }

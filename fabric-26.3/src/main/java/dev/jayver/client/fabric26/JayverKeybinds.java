@@ -69,6 +69,9 @@ public final class JayverKeybinds {
         }
         KeybindManager km = state.keybinds();
         for (ClientModule module : state.registry().all()) {
+            if (KeybindManager.isGlobalBackedModule(module.id())) {
+                continue;
+            }
             String bindId = KeybindManager.moduleBindId(module.id());
             Keybind bind = km.get(bindId);
             if (!bind.isBound() || bind.mouse() != isMouse || bind.code() != canonicalCode) {

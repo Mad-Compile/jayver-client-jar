@@ -521,6 +521,7 @@ public final class JayverOverlayScreen extends Screen {
         hits.add(new Hit(modeX, y + 3, modeW, 15, true, c -> {
             BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
             state.keybinds().setMode(bindId, next);
+            JayverKeybinds.syncFromManager(state.keybinds());
             state.save();
         }));
 
@@ -634,6 +635,9 @@ public final class JayverOverlayScreen extends Screen {
         List<ClientModule> modules = new ArrayList<>(state.registry().all());
         modules.sort(Comparator.comparing(ClientModule::name));
         for (ClientModule mod : modules) {
+            if (KeybindManager.isGlobalBackedModule(mod.id())) {
+                continue;
+            }
             String id = KeybindManager.moduleBindId(mod.id());
             if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
                 renderBindRow(ctx, state, id, mod.name(), wellX + pad, y, w, rowH,
@@ -739,7 +743,7 @@ public final class JayverOverlayScreen extends Screen {
             int w = wellW - pad * 2 - 4;
             boolean hover = inside(mouseX, mouseY, wellX + pad, y, w, rowH);
             Theme.bevelSlot(ctx, wellX + pad, y, w, rowH, hover, false);
-            Theme.mcText(ctx, "Background", wellX + pad + 8, y + 7, Theme.MC_TEXT);
+            Theme.mcText(ctx, "Menu & Loading Background", wellX + pad + 8, y + 7, Theme.MC_TEXT);
             String bgVal = dev.jayver.client.core.ui.BackgroundPool.displayName(c.backgroundMode) + " \u25b8";
             Theme.mcText(ctx, bgVal, wellX + pad + w - Theme.mcWidth(bgVal) - 8, y + 7, Theme.MC_ACCENT);
             hits.add(new Hit(wellX + pad, y, w, rowH, true, click -> JayverBackgrounds.cycleMode(client)));

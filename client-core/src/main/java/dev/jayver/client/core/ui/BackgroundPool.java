@@ -6,26 +6,21 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * Pure-Java multi-background selector for the Jayver Client random static
- * background pool. Avoids repeating the previous session's random pick when
- * two or more static backgrounds are available.
+ * Pure-Java static multi-background selector for secondary menus and loading
+ * screens. The animated title video ({@code title_bg.jvf}) is exclusive to
+ * {@code JayverTitleScreen} and is never included in this pool.
  */
 public final class BackgroundPool {
 
     public static final String MODE_RANDOM = "Random";
-    public static final String MODE_ANIMATED = "Animated";
 
     private BackgroundPool() {
     }
 
     /**
      * Resolves which static background id should be active for this session.
-     *
-     * @param candidates ordered list of discovered static background keys
-     * @param mode       configured mode ({@code "Random"} or a specific key)
-     * @param lastRandom previous session's randomly chosen key (may be blank/null)
-     * @param rng        random source for deterministic testing
-     * @return chosen background key, or {@code null} when {@code candidates} is empty
+     * Avoids repeating {@code lastRandom} when {@code mode} is {@code "Random"}
+     * and two or more static backgrounds exist.
      */
     public static String pickStatic(List<String> candidates, String mode, String lastRandom, Random rng) {
         if (candidates == null || candidates.isEmpty()) {
@@ -33,7 +28,7 @@ public final class BackgroundPool {
         }
         if (mode != null && !mode.isBlank()
                 && !MODE_RANDOM.equalsIgnoreCase(mode)
-                && !MODE_ANIMATED.equalsIgnoreCase(mode)) {
+                && !"Animated".equalsIgnoreCase(mode)) {
             for (String candidate : candidates) {
                 if (candidate.equalsIgnoreCase(mode) || displayName(candidate).equalsIgnoreCase(mode)) {
                     return candidate;
@@ -53,9 +48,9 @@ public final class BackgroundPool {
         return source.get(rng.nextInt(source.size()));
     }
 
-    /** Cycles through {@code Random -> [Animated if present] -> each static background -> Random}. */
-    public static String nextMode(List<String> candidates, boolean hasAnimated, String currentMode) {
-        List<String> modes = allModes(candidates, hasAnimated);
+    /** Cycles through {@code Random -> each static background -> Random}. */
+    public static String nextMode(List<String> candidates, String currentMode) {
+        List<String> modes = allModes(candidates);
         if (modes.isEmpty()) {
             return MODE_RANDOM;
         }
@@ -69,12 +64,9 @@ public final class BackgroundPool {
         return modes.get((idx + 1) % modes.size());
     }
 
-    public static List<String> allModes(List<String> candidates, boolean hasAnimated) {
+    public static List<String> allModes(List<String> candidates) {
         List<String> modes = new ArrayList<>();
         modes.add(MODE_RANDOM);
-        if (hasAnimated) {
-            modes.add(MODE_ANIMATED);
-        }
         if (candidates != null) {
             modes.addAll(candidates);
         }
@@ -83,11 +75,10 @@ public final class BackgroundPool {
 
     /** Friendly label for settings rows and captions. */
     public static String displayName(String key) {
-        if (key == null || key.isBlank() || MODE_RANDOM.equalsIgnoreCase(key)) {
+        if (key == null || key.isBlank()
+                || MODE_RANDOM.equalsIgnoreCase(key)
+                || "Animated".equalsIgnoreCase(key)) {
             return MODE_RANDOM;
-        }
-        if (MODE_ANIMATED.equalsIgnoreCase(key)) {
-            return "Animated Duel";
         }
         String name = key;
         int slash = name.lastIndexOf('/');

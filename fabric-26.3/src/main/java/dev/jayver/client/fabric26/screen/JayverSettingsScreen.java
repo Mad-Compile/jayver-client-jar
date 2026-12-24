@@ -20,8 +20,8 @@ import java.util.List;
 
 /**
  * Jayver Client Settings (MC 26.3): elevated matte obsidian {@link JayverFx}
- * panel with clipped scrollable 2-column preferences including the live
- * multi-background selector ({@code Random} / {@code Animated Duel} / scenes).
+ * panel with clipped scrollable 2-column preferences including the live static
+ * menu & loading background selector ({@code Random} or specific scenes).
  */
 public final class JayverSettingsScreen extends Screen {
 
@@ -174,7 +174,7 @@ public final class JayverSettingsScreen extends Screen {
         float ht = motion.hover("bg:mode", hover, nowNs);
         JayverFx.tactileButton(context, x, y, w, ROW_H, 5.0f, ht, 0.0f);
         JayverFx.icon(context, JayverFx.ICON_IMAGE, x + 8, y + (ROW_H - 8) / 2, Theme.TEXT_MUTED);
-        Theme.ui(context, "Background", x + 22, y + (ROW_H - 8) / 2, Theme.TEXT_PRIMARY);
+        Theme.ui(context, "Menu & Loading Background", x + 22, y + (ROW_H - 8) / 2, Theme.TEXT_PRIMARY);
         String val = BackgroundPool.displayName(state.config().client.backgroundMode) + "  \u25b8";
         Theme.uiSemi(context, val, x + w - Theme.uiSemiWidth(val) - 10, y + (ROW_H - 8) / 2, Theme.ACCENT_LIVE);
         clickRegions.add(new ClickRegion(x, y, w, ROW_H, true, () -> JayverBackgrounds.cycleMode(minecraft)));

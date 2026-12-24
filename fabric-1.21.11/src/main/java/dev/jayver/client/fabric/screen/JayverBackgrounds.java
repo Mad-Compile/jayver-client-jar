@@ -88,16 +88,6 @@ public final class JayverBackgrounds {
         return hasAnimated;
     }
 
-    public static synchronized boolean wantsAnimated(MinecraftClient mc) {
-        if (mc == null) {
-            return false;
-        }
-        ensureDiscovered(mc.getResourceManager());
-        JayverClientState state = JayverClientMod.state();
-        String mode = state == null ? BackgroundPool.MODE_RANDOM : state.config().client.backgroundMode;
-        return hasAnimated && BackgroundPool.MODE_ANIMATED.equalsIgnoreCase(mode);
-    }
-
     public static synchronized Identifier activeStaticTexture(MinecraftClient mc) {
         if (mc == null) {
             return MENU_BG;
@@ -108,8 +98,12 @@ public final class JayverBackgrounds {
         }
         JayverClientState state = JayverClientMod.state();
         String mode = state == null ? BackgroundPool.MODE_RANDOM : state.config().client.backgroundMode;
-        if (mode == null || mode.isBlank()) {
+        if (mode == null || mode.isBlank() || "Animated".equalsIgnoreCase(mode)) {
             mode = BackgroundPool.MODE_RANDOM;
+            if (state != null && "Animated".equalsIgnoreCase(state.config().client.backgroundMode)) {
+                state.config().client.backgroundMode = BackgroundPool.MODE_RANDOM;
+                state.save();
+            }
         }
 
         if (activeStaticKey == null || !mode.equalsIgnoreCase(appliedMode)) {
@@ -150,7 +144,8 @@ public final class JayverBackgrounds {
         activeStaticKey = null;
         JayverClientState state = JayverClientMod.state();
         if (state != null) {
-            state.config().client.backgroundMode = (mode == null || mode.isBlank()) ? BackgroundPool.MODE_RANDOM : mode;
+            state.config().client.backgroundMode = (mode == null || mode.isBlank() || "Animated".equalsIgnoreCase(mode))
+                    ? BackgroundPool.MODE_RANDOM : mode;
             state.save();
         }
     }
@@ -159,7 +154,7 @@ public final class JayverBackgrounds {
         ensureDiscovered(mc.getResourceManager());
         JayverClientState state = JayverClientMod.state();
         String current = state == null ? BackgroundPool.MODE_RANDOM : state.config().client.backgroundMode;
-        String next = BackgroundPool.nextMode(new ArrayList<>(staticPool.keySet()), hasAnimated, current);
+        String next = BackgroundPool.nextMode(new ArrayList<>(staticPool.keySet()), current);
         selectMode(next);
         return BackgroundPool.displayName(next);
     }

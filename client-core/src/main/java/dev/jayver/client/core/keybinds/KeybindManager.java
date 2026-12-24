@@ -32,6 +32,11 @@ public final class KeybindManager {
     public static final int GLFW_KEY_RIGHT_SHIFT = 344;
 
     private static final String MODULE_PREFIX = "module.";
+    private static final Map<String, String> MODULE_ALIASES = Map.of(
+            MODULE_PREFIX + "smooth_zoom", GLOBAL_ZOOM,
+            MODULE_PREFIX + "freelook", GLOBAL_FREELOOK,
+            MODULE_PREFIX + "snaplook", GLOBAL_SNAPLOOK
+    );
 
     private final Map<String, Keybind> defaults = new LinkedHashMap<>();
     private final Map<String, Keybind> binds = new LinkedHashMap<>();
@@ -44,42 +49,60 @@ public final class KeybindManager {
         registerDefault(GLOBAL_SNAPLOOK, Keybind.key(GLFW_KEY_V, BindMode.HOLD));
     }
 
+    /** Returns the canonical bind ID shared by both the Keybinds tab and module drawers. */
+    public static String canonicalId(String id) {
+        if (id == null) {
+            return "";
+        }
+        return MODULE_ALIASES.getOrDefault(id, id);
+    }
+
+    /** True when the module shares a native global keybind slot handled in client tick. */
+    public static boolean isGlobalBackedModule(String moduleId) {
+        return moduleId != null && MODULE_ALIASES.containsKey(MODULE_PREFIX + moduleId);
+    }
+
     public static String moduleBindId(String moduleId) {
-        return MODULE_PREFIX + moduleId;
+        return canonicalId(MODULE_PREFIX + moduleId);
     }
 
     /** Seeds default unbound entries for every registered module. */
     public void registerModules(ModuleRegistry registry) {
         for (ClientModule module : registry.all()) {
-            registerDefault(moduleBindId(module.id()), Keybind.unbound(BindMode.TOGGLE));
+            String id = moduleBindId(module.id());
+            if (!defaults.containsKey(id)) {
+                registerDefault(id, Keybind.unbound(BindMode.TOGGLE));
+            }
         }
     }
 
     private void registerDefault(String id, Keybind defaultBind) {
-        defaults.put(id, defaultBind);
-        binds.putIfAbsent(id, defaultBind);
+        String key = canonicalId(id);
+        defaults.put(key, defaultBind);
+        binds.putIfAbsent(key, defaultBind);
     }
 
     public Keybind get(String id) {
-        return binds.getOrDefault(id, Keybind.unbound());
+        return binds.getOrDefault(canonicalId(id), Keybind.unbound());
     }
 
     public Keybind defaultOf(String id) {
-        return defaults.getOrDefault(id, Keybind.unbound());
+        return defaults.getOrDefault(canonicalId(id), Keybind.unbound());
     }
 
     public void set(String id, Keybind bind) {
-        binds.put(id, bind == null ? Keybind.unbound() : bind);
+        binds.put(canonicalId(id), bind == null ? Keybind.unbound() : bind);
     }
 
     public void setMode(String id, BindMode mode) {
-        set(id, get(id).withMode(mode));
+        String key = canonicalId(id);
+        set(key, get(key).withMode(mode));
     }
 
     public void unbind(String id) {
-        set(id, get(id).withMode(get(id).mode()).equals(Keybind.unbound())
-                ? Keybind.unbound()
-                : Keybind.unbound(get(id).mode()));
+        String key = canonicalId(id);
+        BindMode mode = get(key).mode();
+        set(key, Keybind.unbound(mode));
     }
 
     public void resetDefaults() {
@@ -113,13 +136,14 @@ public final class KeybindManager {
 
     /** Returns all other bind IDs colliding with {@code id}. */
     public List<String> conflictsFor(String id) {
-        Keybind target = binds.get(id);
+        String key = canonicalId(id);
+        Keybind target = binds.get(key);
         if (target == null || !target.isBound()) {
             return List.of();
         }
         List<String> others = new ArrayList<>();
         for (Map.Entry<String, Keybind> entry : binds.entrySet()) {
-            if (!entry.getKey().equals(id) && target.sameInput(entry.getValue())) {
+            if (!entry.getKey().equals(key) && target.sameInput(entry.getValue())) {
                 others.add(entry.getKey());
             }
         }
@@ -130,14 +154,33 @@ public final class KeybindManager {
         if (persisted == null) {
             return;
         }
+        Set<String> exactLoaded = new LinkedHashSet<>();
         for (Map.Entry<String, JayverConfig.KeybindState> entry : persisted.entrySet()) {
+            String rawKey = entry.getKey();
             JayverConfig.KeybindState state = entry.getValue();
-            if (state == null) {
+            if (state == null || MODULE_ALIASES.containsKey(rawKey)) {
                 continue;
             }
-            Keybind fallback = defaults.getOrDefault(entry.getKey(), Keybind.unbound());
+            Keybind fallback = defaults.getOrDefault(rawKey, Keybind.unbound());
             BindMode mode = state.mode == null ? fallback.mode() : BindMode.parse(state.mode);
-            binds.put(entry.getKey(), Keybind.parse(state.bind, mode));
+            binds.put(rawKey, Keybind.parse(state.bind, mode));
+            exactLoaded.add(rawKey);
+        }
+        // Migrate legacy module.<global> aliases without clobbering an active canonical global bind.
+        for (Map.Entry<String, JayverConfig.KeybindState> entry : persisted.entrySet()) {
+            String rawKey = entry.getKey();
+            JayverConfig.KeybindState state = entry.getValue();
+            if (state == null || !MODULE_ALIASES.containsKey(rawKey)) {
+                continue;
+            }
+            String canonical = canonicalId(rawKey);
+            Keybind fallback = defaults.getOrDefault(canonical, Keybind.unbound());
+            BindMode mode = state.mode == null ? fallback.mode() : BindMode.parse(state.mode);
+            Keybind parsed = Keybind.parse(state.bind, mode);
+            Keybind existing = binds.getOrDefault(canonical, Keybind.unbound());
+            if (!exactLoaded.contains(canonical) || (parsed.isBound() && !existing.isBound())) {
+                binds.put(canonical, parsed);
+            }
         }
     }
 

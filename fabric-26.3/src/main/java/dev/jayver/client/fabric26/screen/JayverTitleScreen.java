@@ -23,10 +23,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Jayver Client title screen (MC 26.3): random/selected multi-background pool
- * (or optional animated {@code title_bg.jvf}) with live native GPU blur and
- * vignette, clean-room physical-pixel {@link JayverFx} tactile buttons,
- * Material Symbols Rounded vector icons, and nanosecond exponential motion.
+ * Jayver Client title screen (MC 26.3): exclusive animated {@code title_bg.jvf}
+ * background with live native GPU blur and vignette (static fallback only if the
+ * video asset fails to load), clean-room physical-pixel {@link JayverFx} tactile
+ * buttons, Material Symbols Rounded vector icons, and nanosecond exponential motion.
  */
 public final class JayverTitleScreen extends Screen {
 
@@ -44,6 +44,7 @@ public final class JayverTitleScreen extends Screen {
     private final List<Hit> hits = new ArrayList<>();
     private final MotionState motion = new MotionState();
     private JvfBackgroundPlayer jvfPlayer;
+    private boolean jvfAttempted;
     private String pressedKey;
 
     private record Hit(String key, int x, int y, int w, int h, Runnable action) {
@@ -63,24 +64,19 @@ public final class JayverTitleScreen extends Screen {
             return;
         }
         JayverBackgrounds.ensureDiscovered(minecraft.getResourceManager());
-        syncAnimatedPlayer();
+        ensureVideoPlayer();
     }
 
-    private void syncAnimatedPlayer() {
-        if (minecraft == null) {
+    private void ensureVideoPlayer() {
+        if (minecraft == null || jvfPlayer != null || jvfAttempted) {
             return;
         }
-        boolean wantAnim = JayverBackgrounds.wantsAnimated(minecraft);
-        if (wantAnim && jvfPlayer == null) {
-            jvfPlayer = JvfBackgroundPlayer.open(
-                    minecraft.getResourceManager(),
-                    minecraft.getTextureManager(),
-                    JayverBackgrounds.ANIMATED_JVF,
-                    JayverBackgrounds.ANIMATED_TEX);
-        } else if (!wantAnim && jvfPlayer != null) {
-            jvfPlayer.close();
-            jvfPlayer = null;
-        }
+        jvfAttempted = true;
+        jvfPlayer = JvfBackgroundPlayer.open(
+                minecraft.getResourceManager(),
+                minecraft.getTextureManager(),
+                JayverBackgrounds.ANIMATED_JVF,
+                JayverBackgrounds.ANIMATED_TEX);
     }
 
     @Override
@@ -89,12 +85,13 @@ public final class JayverTitleScreen extends Screen {
             jvfPlayer.close();
             jvfPlayer = null;
         }
+        jvfAttempted = false;
         super.removed();
     }
 
     @Override
     public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        syncAnimatedPlayer();
+        ensureVideoPlayer();
         boolean drew = false;
         if (jvfPlayer != null) {
             boolean focused = minecraft == null || minecraft.isWindowActive();
@@ -171,14 +168,14 @@ public final class JayverTitleScreen extends Screen {
         int y = margin;
         iconSquare(context, "top:mods", JayverFx.ICON_GRID, margin, y, corner, mouseX, mouseY, nowNs,
                 () -> minecraft.gui.setScreen(new JayverOverlayScreen()));
-        iconSquare(context, "top:hud", JayverFx.ICON_DASHBOARD, margin + corner + gap, y, corner,
+        iconSquare(context, "top:hud", JayverFx.ICON_TUNE, margin + corner + gap, y, corner,
                 mouseX, mouseY, nowNs,
                 () -> minecraft.gui.setScreen(new JayverHudEditorScreen(this)));
 
         int settingsX = width - margin - corner;
         int langX = settingsX - gap - corner;
 
-        iconSquare(context, "top:settings", JayverFx.ICON_TUNE, settingsX, y, corner,
+        iconSquare(context, "top:settings", JayverFx.ICON_SETTINGS, settingsX, y, corner,
                 mouseX, mouseY, nowNs,
                 () -> minecraft.gui.setScreen(new JayverSettingsScreen(this)));
         iconSquare(context, "top:lang", JayverFx.ICON_PUBLIC, langX, y, corner,

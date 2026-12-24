@@ -90,16 +90,6 @@ public final class JayverBackgrounds {
         return hasAnimated;
     }
 
-    public static synchronized boolean wantsAnimated(Minecraft mc) {
-        if (mc == null) {
-            return false;
-        }
-        ensureDiscovered(mc.getResourceManager());
-        JayverClientState state = JayverClient26Mod.state();
-        String mode = state == null ? BackgroundPool.MODE_RANDOM : state.config().client.backgroundMode;
-        return hasAnimated && BackgroundPool.MODE_ANIMATED.equalsIgnoreCase(mode);
-    }
-
     /** Returns the active static background Identifier, resolving random selection once per session. */
     public static synchronized Identifier activeStaticTexture(Minecraft mc) {
         if (mc == null) {
@@ -111,8 +101,12 @@ public final class JayverBackgrounds {
         }
         JayverClientState state = JayverClient26Mod.state();
         String mode = state == null ? BackgroundPool.MODE_RANDOM : state.config().client.backgroundMode;
-        if (mode == null || mode.isBlank()) {
+        if (mode == null || mode.isBlank() || "Animated".equalsIgnoreCase(mode)) {
             mode = BackgroundPool.MODE_RANDOM;
+            if (state != null && "Animated".equalsIgnoreCase(state.config().client.backgroundMode)) {
+                state.config().client.backgroundMode = BackgroundPool.MODE_RANDOM;
+                state.save();
+            }
         }
 
         if (activeStaticKey == null || !mode.equalsIgnoreCase(appliedMode)) {
@@ -153,17 +147,18 @@ public final class JayverBackgrounds {
         activeStaticKey = null;
         JayverClientState state = JayverClient26Mod.state();
         if (state != null) {
-            state.config().client.backgroundMode = (mode == null || mode.isBlank()) ? BackgroundPool.MODE_RANDOM : mode;
+            state.config().client.backgroundMode = (mode == null || mode.isBlank() || "Animated".equalsIgnoreCase(mode))
+                    ? BackgroundPool.MODE_RANDOM : mode;
             state.save();
         }
     }
 
-    /** Cycles the persisted background mode and returns its human-readable name. */
+    /** Cycles the persisted static menu/loading background mode and returns its human-readable name. */
     public static synchronized String cycleMode(Minecraft mc) {
         ensureDiscovered(mc.getResourceManager());
         JayverClientState state = JayverClient26Mod.state();
         String current = state == null ? BackgroundPool.MODE_RANDOM : state.config().client.backgroundMode;
-        String next = BackgroundPool.nextMode(new ArrayList<>(staticPool.keySet()), hasAnimated, current);
+        String next = BackgroundPool.nextMode(new ArrayList<>(staticPool.keySet()), current);
         selectMode(next);
         return BackgroundPool.displayName(next);
     }
