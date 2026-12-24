@@ -2,6 +2,7 @@ package dev.jayver.client.fabric.screen;
 
 import dev.jayver.client.core.ui.Ease;
 import dev.jayver.client.core.ui.HoverEase;
+import dev.jayver.client.fabric.JayverClientMod;
 import dev.jayver.client.fabric.JayverClientState;
 import dev.jayver.client.fabric.Theme;
 import net.minecraft.client.gl.RenderPipelines;
@@ -35,6 +36,8 @@ public final class JayverTitleScreen extends Screen {
     // Brand art (bundled at assets/jayver/textures/gui/ & ui/)
     // ------------------------------------------------------------------
 
+    private static final Identifier TITLE_BG_JVF = Identifier.of("jayver", "textures/ui/title_bg.jvf");
+    private static final Identifier TITLE_BG_JVF_TEX = Identifier.of("jayver", "dynamic/title_bg_jvf");
     private static final Identifier TITLE_BG = Identifier.of("jayver", "textures/ui/title_bg.png");
     private static final Identifier TITLE_VIGNETTE = Identifier.of("jayver", "textures/ui/title_vignette.png");
 
@@ -80,8 +83,9 @@ public final class JayverTitleScreen extends Screen {
     private final List<Hit> hits = new ArrayList<>();
     private final HoverEase hover = new HoverEase(Ease.STANDARD);
 
-    // Optional custom backdrop state (resolved lazily after init / reload).
+    // Animated JVF / static PNG backdrop state (resolved lazily after init / reload).
     private boolean bgChecked;
+    private JvfBackgroundPlayer jvfPlayer;
     private boolean hasTitleBg;
     private int bgSrcW = 1920;
     private int bgSrcH = 1080;
@@ -116,15 +120,36 @@ public final class JayverTitleScreen extends Screen {
     protected void init() {
         super.init();
         bgChecked = false;
-        resolveTitleBg();
+        resolveBackground();
     }
 
-    private void resolveTitleBg() {
+    @Override
+    public void removed() {
+        releaseJvf();
+        super.removed();
+    }
+
+    private void releaseJvf() {
+        if (jvfPlayer != null) {
+            jvfPlayer.close();
+            jvfPlayer = null;
+        }
+    }
+
+    private void resolveBackground() {
         if (bgChecked || client == null) {
             return;
         }
         bgChecked = true;
-        var resource = client.getResourceManager().getResource(TITLE_BG);
+        releaseJvf();
+        var resources = client.getResourceManager();
+        jvfPlayer = JvfBackgroundPlayer.open(resources, client.getTextureManager(),
+                TITLE_BG_JVF, TITLE_BG_JVF_TEX);
+        if (jvfPlayer != null) {
+            hasTitleBg = false;
+            return;
+        }
+        var resource = resources.getResource(TITLE_BG);
         if (resource.isEmpty()) {
             hasTitleBg = false;
             return;
@@ -177,25 +202,39 @@ public final class JayverTitleScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // Background: optional cover-cropped title_bg or blurred panorama + vignette
+    // Background: title_bg.jvf -> title_bg.png -> panorama, live blur + vignette
     // ------------------------------------------------------------------
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-        resolveTitleBg();
-        if (hasTitleBg) {
-            drawTitleBg(context, mouseX, mouseY);
+        resolveBackground();
+        Identifier jvfTex = jvfPlayer != null ? jvfPlayer.updateAndGetTexture() : null;
+        if (jvfTex != null) {
+            drawCoverParallax(context, jvfTex, jvfPlayer.width(), jvfPlayer.height(), mouseX, mouseY);
+        } else if (hasTitleBg) {
+            drawCoverParallax(context, TITLE_BG, bgSrcW, bgSrcH, mouseX, mouseY);
+        } else if (jvfPlayer != null) {
+            // Brief obsidian frame while frame 0 finishes decoding on the worker thread.
+            context.fill(0, 0, width, height, 0xFF06070A);
         } else {
             renderPanoramaBackground(context, delta);
+        }
+
+        // Advance to a fresh root layer so the native blur pass blurs the backdrop itself.
+        context.createNewRootLayer();
+        JayverClientState state = JayverClientMod.state();
+        if (state == null || state.config().client.titleBackgroundBlur) {
             applyBlur(context);
         }
+
         // Smooth radial vignette + subtle top/bottom scrim (zero banding).
         context.drawTexture(RenderPipelines.GUI_TEXTURED, TITLE_VIGNETTE,
                 0, 0, 0.0f, 0.0f, width, height,
                 VIGNETTE_SRC, VIGNETTE_SRC, VIGNETTE_SRC, VIGNETTE_SRC, 0xFFFFFFFF);
     }
 
-    private void drawTitleBg(DrawContext context, int mouseX, int mouseY) {
+    private void drawCoverParallax(DrawContext context, Identifier texture,
+                                   int srcW, int srcH, int mouseX, int mouseY) {
         float nx = width > 0 ? Math.max(-0.5F, Math.min(0.5F, (float) mouseX / width - 0.5F)) : 0.0F;
         float ny = height > 0 ? Math.max(-0.5F, Math.min(0.5F, (float) mouseY / height - 0.5F)) : 0.0F;
         float targetX = -nx * (PARALLAX_PAD_X * 1.6F);
@@ -209,23 +248,23 @@ public final class JayverTitleScreen extends Screen {
         int drawY = Math.max(-PARALLAX_PAD_Y * 2, Math.min(0, Math.round(parallaxY) - PARALLAX_PAD_Y));
 
         // Cover-crop source UV region so the backdrop never stretches or distorts.
-        float srcAspect = (float) bgSrcW / bgSrcH;
+        float srcAspect = (float) srcW / srcH;
         float dstAspect = (float) drawW / drawH;
         float u = 0.0F;
         float v = 0.0F;
-        int regionW = bgSrcW;
-        int regionH = bgSrcH;
+        int regionW = srcW;
+        int regionH = srcH;
         if (srcAspect > dstAspect) {
-            regionW = Math.max(1, Math.round(bgSrcH * dstAspect));
-            u = (bgSrcW - regionW) * 0.5F;
+            regionW = Math.max(1, Math.round(srcH * dstAspect));
+            u = (srcW - regionW) * 0.5F;
         } else if (srcAspect < dstAspect) {
-            regionH = Math.max(1, Math.round(bgSrcW / dstAspect));
-            v = (bgSrcH - regionH) * 0.5F;
+            regionH = Math.max(1, Math.round(srcW / dstAspect));
+            v = (srcH - regionH) * 0.5F;
         }
 
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, TITLE_BG,
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, texture,
                 drawX, drawY, u, v, drawW, drawH,
-                regionW, regionH, bgSrcW, bgSrcH, 0xFFFFFFFF);
+                regionW, regionH, srcW, srcH, 0xFFFFFFFF);
     }
 
     // ------------------------------------------------------------------

@@ -72,6 +72,7 @@ public final class JayverSettingsScreen extends Screen {
         int right = left + half + 8;
         int row1 = y + 44;
         int row2 = row1 + ROW_H + ROW_GAP;
+        int row3 = row2 + ROW_H + ROW_GAP;
 
         if (state != null) {
             toggle(context, "Custom Title Screen", state.config().client.customTitleScreen,
@@ -86,6 +87,9 @@ public final class JayverSettingsScreen extends Screen {
             toggle(context, "24-hour Clock", state.config().client.clock24h,
                     right, row2, half, mouseX, mouseY,
                     value -> state.config().client.clock24h = value);
+            toggle(context, "Title Background Blur", state.config().client.titleBackgroundBlur,
+                    left, row3, half, mouseX, mouseY,
+                    value -> state.config().client.titleBackgroundBlur = value);
         } else {
             String msg = "Jayver state not initialised";
             Theme.text(context, msg, x + (panelW - Theme.textRenderer().width(msg)) / 2, row1,

@@ -109,6 +109,7 @@ public final class JayverSettingsScreen extends Screen {
         boolean clock24 = state != null && state.config().client.clock24h;
         return new String[]{
                 "Custom Title Screen",
+                "Title Background Blur",
                 "Custom Splash Screen",
                 "Show 1% Low in FPS widget",
                 "Clock: " + (clock24 ? "24-hour" : "12-hour")
@@ -118,10 +119,11 @@ public final class JayverSettingsScreen extends Screen {
     private boolean[] values() {
         JayverClientState state = state();
         if (state == null) {
-            return new boolean[]{false, false, false, false};
+            return new boolean[]{false, false, false, false, false};
         }
         return new boolean[]{
                 state.config().client.customTitleScreen,
+                state.config().client.titleBackgroundBlur,
                 state.config().client.customSplashScreen,
                 state.config().client.showFpsLow,
                 state.config().client.clock24h
@@ -135,9 +137,10 @@ public final class JayverSettingsScreen extends Screen {
         }
         switch (index) {
             case 0 -> state.config().client.customTitleScreen = !state.config().client.customTitleScreen;
-            case 1 -> state.config().client.customSplashScreen = !state.config().client.customSplashScreen;
-            case 2 -> state.config().client.showFpsLow = !state.config().client.showFpsLow;
-            case 3 -> state.config().client.clock24h = !state.config().client.clock24h;
+            case 1 -> state.config().client.titleBackgroundBlur = !state.config().client.titleBackgroundBlur;
+            case 2 -> state.config().client.customSplashScreen = !state.config().client.customSplashScreen;
+            case 3 -> state.config().client.showFpsLow = !state.config().client.showFpsLow;
+            case 4 -> state.config().client.clock24h = !state.config().client.clock24h;
             default -> {
             }
         }

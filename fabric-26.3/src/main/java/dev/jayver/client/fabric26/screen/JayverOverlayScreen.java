@@ -420,10 +420,17 @@ public final class JayverOverlayScreen extends Screen {
             return;
         }
 
-        String[] labels = {"Custom Title Screen", "Obsidian Splash Screen", "Show 1% Low FPS", "24-hour Clock"};
+        String[] labels = {
+                "Custom Title Screen",
+                "Title Background Blur",
+                "Obsidian Splash Screen",
+                "Show 1% Low FPS",
+                "24-hour Clock"
+        };
         int half = contentW;
         boolean[] values = {
                 state.config().client.customTitleScreen,
+                state.config().client.titleBackgroundBlur,
                 state.config().client.customSplashScreen,
                 state.config().client.showFpsLow,
                 state.config().client.clock24h
@@ -444,9 +451,10 @@ public final class JayverOverlayScreen extends Screen {
                 }
                 switch (idx) {
                     case 0 -> s.config().client.customTitleScreen = !s.config().client.customTitleScreen;
-                    case 1 -> s.config().client.customSplashScreen = !s.config().client.customSplashScreen;
-                    case 2 -> s.config().client.showFpsLow = !s.config().client.showFpsLow;
-                    case 3 -> s.config().client.clock24h = !s.config().client.clock24h;
+                    case 1 -> s.config().client.titleBackgroundBlur = !s.config().client.titleBackgroundBlur;
+                    case 2 -> s.config().client.customSplashScreen = !s.config().client.customSplashScreen;
+                    case 3 -> s.config().client.showFpsLow = !s.config().client.showFpsLow;
+                    case 4 -> s.config().client.clock24h = !s.config().client.clock24h;
                 }
                 s.save();
                 recreate();

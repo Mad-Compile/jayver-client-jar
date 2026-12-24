@@ -38,6 +38,8 @@ public final class JayverConfig {
     public static final class ClientSettings {
         /** Use the Jayver title screen instead of vanilla. */
         public boolean customTitleScreen = true;
+        /** Apply Minecraft's native soft blur over the title screen background. */
+        public boolean titleBackgroundBlur = true;
         /** Use the Jayver loading splash instead of vanilla. */
         public boolean customSplashScreen = true;
         /** Render the 1% low readout next to the FPS widget. */
