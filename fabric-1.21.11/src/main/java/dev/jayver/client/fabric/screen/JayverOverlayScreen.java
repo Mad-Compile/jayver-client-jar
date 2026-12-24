@@ -127,7 +127,7 @@ public final class JayverOverlayScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         Theme.canvas(context, width, height, 0xA0);
-        Theme.pill(context, panelX, panelY, panelW, panelH, false);
+        Theme.card(context, panelX, panelY, panelW, panelH, false);
 
         hits.clear();
         long now = System.currentTimeMillis();
@@ -226,7 +226,7 @@ public final class JayverOverlayScreen extends Screen {
         boolean hover = inside(mouseX, mouseY, x, y, w, CARD_H);
         JayverClientState state = JayverClientMod.state();
         boolean locked = state != null && state.fairPlay().isLocked(module.id());
-        Theme.pill(context, x, y, w, CARD_H, hover);
+        Theme.card(context, x, y, w, CARD_H, hover);
 
         Theme.ui(context, module.name(), x + 10, y + 9, Theme.TEXT_PRIMARY);
         String desc = module.description();
@@ -287,7 +287,7 @@ public final class JayverOverlayScreen extends Screen {
 
     private void renderSetting(DrawContext context, ClientModule module, ModuleSettings.Descriptor descriptor,
                                int x, int y, int w, int mouseX, int mouseY, long now) {
-        context.fill(x + 8, y, x + w - 8, y + SETTING_H - 4, 0x66121418);
+        Theme.card(context, x + 8, y, w - 16, SETTING_H - 4, false);
         Theme.ui(context, descriptor.key(), x + 14, y + 6, Theme.TEXT_MUTED);
 
         switch (descriptor.kind()) {

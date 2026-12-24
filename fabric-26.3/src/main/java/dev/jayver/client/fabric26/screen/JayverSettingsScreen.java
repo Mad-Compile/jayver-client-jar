@@ -59,7 +59,7 @@ public final class JayverSettingsScreen extends Screen {
         int x = (width - panelW) / 2;
         int y = (height - panelH) / 2;
 
-        Theme.pill(context, x, y, panelW, panelH, false);
+        Theme.card(context, x, y, panelW, panelH, false);
 
         // Header.
         Theme.text(context, "JAYVER", x + 16, y + 13, Theme.TEXT_PRIMARY);

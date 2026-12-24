@@ -118,7 +118,7 @@ public final class JayverHudEditorScreen extends Screen {
         }
         int x = PANEL_X;
         int y = panelY();
-        Theme.pill(context, x, y, PANEL_W, PANEL_H, false);
+        Theme.card(context, x, y, PANEL_W, PANEL_H, false);
         Theme.text(context, widget.label(), x + 8, y + 9, Theme.TEXT_PRIMARY);
         String pct = Math.round(widget.scale() * 100) + "%";
         Theme.text(context, pct, x + 112, y + 9, Theme.TEXT_MUTED);

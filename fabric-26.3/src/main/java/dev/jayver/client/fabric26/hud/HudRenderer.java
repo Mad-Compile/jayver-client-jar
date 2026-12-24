@@ -23,6 +23,10 @@ import java.util.Locale;
  * per-widget scaling — text pills (FPS, frame time, ping, coordinates, CPS,
  * clock, status effects), the keystroke pad and the armor/tool row — plus the
  * quiet fair-play notice and the sprint/sneak status badges.
+ *
+ * <p>Every surface is the anti-aliased 6px-corner {@code hud_pill_6}
+ * 9-slice (see {@link Theme}) with {@code jayver:ui} text — compact,
+ * uniform-height pills, no sharp boxes, no green dots.</p>
  */
 public final class HudRenderer {
 
@@ -75,9 +79,10 @@ public final class HudRenderer {
                              TelemetrySnapshot snapshot, ServerData server) {
         return switch (id) {
             case "fps" -> {
-                String main = "FPS " + Math.round(snapshot.fps());
+                String main = Math.round(snapshot.fps()) + " FPS";
                 if (state.config().client.showFpsLow) {
-                    yield new String[]{main, "1% " + Math.round(snapshot.fps1PctLow())};
+                    // Same line — the pill height stays constant.
+                    yield new String[]{main + "  \u00b7  1% " + Math.round(snapshot.fps1PctLow())};
                 }
                 yield new String[]{main};
             }
@@ -85,14 +90,11 @@ public final class HudRenderer {
             case "ping" -> new String[]{server == null ? "Local" : server.ping + " ms"};
             case "coords" -> {
                 var player = client.player;
-                String facing = cardinal(player.getYRot());
                 String biome = biomeName(client);
-                yield new String[]{
-                        "X " + (int) Math.floor(player.getX())
-                                + "  Y " + (int) Math.floor(player.getY())
-                                + "  Z " + (int) Math.floor(player.getZ()),
-                        biome == null ? facing : facing + "  \u00b7  " + biome
-                };
+                String line = "X " + (int) Math.floor(player.getX())
+                        + "  Y " + (int) Math.floor(player.getY())
+                        + "  Z " + (int) Math.floor(player.getZ());
+                yield new String[]{biome == null ? line : line + "  \u00b7  " + biome};
             }
             case "cps" -> new String[]{
                     state.clicks().leftCps() + " | " + state.clicks().rightCps()
@@ -150,16 +152,14 @@ public final class HudRenderer {
     }
 
     private void wideKey(GuiGraphicsExtractor context, int x, int y, int w, int h, String label, boolean down) {
-        int bg = down ? 0xE8F5F5F5 : 0x99121418;
-        int fg = down ? 0xFF0A0A0C : Theme.TEXT_MUTED;
-        context.fill(x, y, x + w, y + h, bg);
-        context.fill(x, y, x + w, y + 1, Theme.GLASS_BORDER);
-        context.fill(x, y + h - 1, x + w, y + h, Theme.GLASS_BORDER);
-        context.fill(x, y, x + 1, y + h, Theme.GLASS_BORDER);
-        context.fill(x + w - 1, y, x + w, y + h, Theme.GLASS_BORDER);
+        Theme.hudPill(context, x, y, w, h);
+        if (down) {
+            // Ivory pressed state over the glass.
+            context.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xE8F5F5F5);
+        }
         if (!label.isEmpty()) {
-            Font fonts = Theme.textRenderer();
-            context.text(fonts, label, x + (w - fonts.width(label)) / 2, y + (h - 8) / 2, fg, false);
+            int fg = down ? 0xFF0A0A0C : Theme.TEXT_MUTED;
+            Theme.ui(context, label, x + (w - Theme.uiWidth(label)) / 2, y + (h - 8) / 2, fg);
         }
     }
 
@@ -190,7 +190,7 @@ public final class HudRenderer {
         matrices.pushMatrix();
         matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
         matrices.scale(scale, scale);
-        Theme.pill(context, 0, 0, pillW, pillH, false);
+        Theme.hudPill(context, 0, 0, pillW, pillH);
 
         Font fonts = Theme.textRenderer();
         int slot = 0;
@@ -256,16 +256,17 @@ public final class HudRenderer {
     // Shared pill rendering
     // ------------------------------------------------------------------
 
+    /**
+     * Compact single-style pill: {@code lines * 9 + 5} tall (a single line
+     * is 14px), text at x=6 with a 9px line step, width = widest line + 12.
+     */
     private void drawPill(GuiGraphicsExtractor context, HudWidget widget, String[] lines) {
-        Font fonts = Theme.textRenderer();
         int textWidth = 0;
         for (String line : lines) {
-            textWidth = Math.max(textWidth, fonts.width(line));
+            textWidth = Math.max(textWidth, Theme.uiWidth(line));
         }
-        // The FPS pill carries the live accent dot at its right edge — pad
-        // it wide enough (≥4px gap) that the dot never touches the number.
-        int pillWidth = textWidth + (widget.id().equals("fps") ? 20 : 14);
-        int pillHeight = lines.length * 10 + 8;
+        int pillWidth = textWidth + 12;
+        int pillHeight = lines.length * 9 + 5;
 
         float scale = (float) widget.scale();
         var matrices = context.pose();
@@ -273,16 +274,12 @@ public final class HudRenderer {
         matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
         matrices.scale(scale, scale);
 
-        Theme.pill(context, 0, 0, pillWidth, pillHeight, false);
-        int y = 4;
+        Theme.hudPill(context, 0, 0, pillWidth, pillHeight);
+        int y = 3;
         for (int i = 0; i < lines.length; i++) {
             // First line carries the headline; follow-ups read as quiet detail.
-            Theme.text(context, lines[i], 7, y, i == 0 ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
-            y += 10;
-        }
-        // Live accent dot on the FPS pill.
-        if (widget.id().equals("fps")) {
-            context.fill(pillWidth - 8, 5, pillWidth - 4, 9, Theme.ACCENT_LIVE);
+            Theme.ui(context, lines[i], 6, y, i == 0 ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
+            y += 9;
         }
 
         matrices.popMatrix();
@@ -300,23 +297,21 @@ public final class HudRenderer {
         if (badges.isEmpty()) {
             return;
         }
-        Font fonts = Theme.textRenderer();
         int y = 26;
         for (String badge : badges) {
-            int pillWidth = fonts.width(badge) + 14;
+            int pillWidth = Theme.uiWidth(badge) + 14;
             int x = (width - pillWidth) / 2;
-            Theme.pill(context, x, y, pillWidth, 14, false);
-            context.text(fonts, badge, x + 7, y + 3, Theme.TEXT_MUTED, false);
+            Theme.hudPill(context, x, y, pillWidth, 14);
+            Theme.ui(context, badge, x + 7, y + 3, Theme.TEXT_MUTED);
             y += 18;
         }
     }
 
     private void drawNotice(GuiGraphicsExtractor context, String notice, int width) {
-        Font fonts = Theme.textRenderer();
-        int pillWidth = fonts.width(notice) + 16;
+        int pillWidth = Theme.uiWidth(notice) + 16;
         int x = (width - pillWidth) / 2;
-        Theme.pill(context, x, 6, pillWidth, 16, false);
-        context.text(fonts, notice, x + 8, 10, Theme.TEXT_MUTED, false);
+        Theme.hudPill(context, x, 6, pillWidth, 16);
+        Theme.ui(context, notice, x + 8, 10, Theme.TEXT_MUTED);
     }
 
     private static int windowWidth() {
@@ -354,20 +349,5 @@ public final class HudRenderer {
             pretty.append(Character.toUpperCase(word.charAt(0))).append(word, 1, word.length());
         }
         return pretty.length() > 0 ? pretty.toString() : path;
-    }
-
-    /** MC yaw: 0 = south, 90 = west, 180 = north, 270 = east. */
-    private static String cardinal(float yaw) {
-        double angle = ((yaw % 360.0) + 360.0) % 360.0;
-        if (angle < 45.0 || angle >= 315.0) {
-            return "S";
-        }
-        if (angle < 135.0) {
-            return "W";
-        }
-        if (angle < 225.0) {
-            return "N";
-        }
-        return "E";
     }
 }
