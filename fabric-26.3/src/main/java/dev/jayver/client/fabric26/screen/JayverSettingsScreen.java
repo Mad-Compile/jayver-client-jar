@@ -70,26 +70,43 @@ public final class JayverSettingsScreen extends Screen {
         int left = x + 20;
         int half = (panelW - 40 - 8) / 2;
         int right = left + half + 8;
-        int row1 = y + 44;
-        int row2 = row1 + ROW_H + ROW_GAP;
-        int row3 = row2 + ROW_H + ROW_GAP;
+        int row1 = y + 40;
+        int rowStep = ROW_H + 5;
 
         if (state != null) {
-            toggle(context, "Custom Title Screen", state.config().client.customTitleScreen,
-                    left, row1, half, mouseX, mouseY,
-                    value -> state.config().client.customTitleScreen = value);
-            toggle(context, "Obsidian Splash Screen", state.config().client.customSplashScreen,
-                    right, row1, half, mouseX, mouseY,
-                    value -> state.config().client.customSplashScreen = value);
-            toggle(context, "Show 1% Low FPS", state.config().client.showFpsLow,
-                    left, row2, half, mouseX, mouseY,
-                    value -> state.config().client.showFpsLow = value);
-            toggle(context, "24-hour Clock", state.config().client.clock24h,
-                    right, row2, half, mouseX, mouseY,
-                    value -> state.config().client.clock24h = value);
-            toggle(context, "Title Background Blur", state.config().client.titleBackgroundBlur,
-                    left, row3, half, mouseX, mouseY,
-                    value -> state.config().client.titleBackgroundBlur = value);
+            var c = state.config().client;
+            toggle(context, "Custom Title Screen", c.customTitleScreen,
+                    left, row1, half, mouseX, mouseY, value -> c.customTitleScreen = value);
+            toggle(context, "Title Background Blur", c.titleBackgroundBlur,
+                    right, row1, half, mouseX, mouseY, value -> c.titleBackgroundBlur = value);
+
+            toggle(context, "Obsidian Splash Screen", c.customSplashScreen,
+                    left, row1 + rowStep, half, mouseX, mouseY, value -> c.customSplashScreen = value);
+            toggle(context, "HUD Glass Pills", c.hudStyle == dev.jayver.client.core.config.JayverConfig.HudStyle.PILL,
+                    right, row1 + rowStep, half, mouseX, mouseY,
+                    value -> c.hudStyle = value
+                            ? dev.jayver.client.core.config.JayverConfig.HudStyle.PILL
+                            : dev.jayver.client.core.config.JayverConfig.HudStyle.NATIVE);
+
+            toggle(context, "Show 1% Low FPS", c.showFpsLow,
+                    left, row1 + rowStep * 2, half, mouseX, mouseY, value -> c.showFpsLow = value);
+            toggle(context, "Show Biome in Coords", c.showCoordsBiome,
+                    right, row1 + rowStep * 2, half, mouseX, mouseY, value -> c.showCoordsBiome = value);
+
+            toggle(context, "24-hour Clock", c.clock24h,
+                    left, row1 + rowStep * 3, half, mouseX, mouseY, value -> c.clock24h = value);
+            toggle(context, "Dynamic FPS Limiter", c.dynamicFpsLimiter,
+                    right, row1 + rowStep * 3, half, mouseX, mouseY, value -> c.dynamicFpsLimiter = value);
+
+            int perfLabelY = row1 + rowStep * 4 + 2;
+            Theme.text(context, "PERFORMANCE", left, perfLabelY, Theme.TEXT_MUTED);
+            int perfRowY = perfLabelY + 13;
+            toggle(context, "Disable Terrain Fog", c.disableTerrainFog,
+                    left, perfRowY, half, mouseX, mouseY, value -> c.disableTerrainFog = value);
+            toggle(context, "Reduce Rain Particles", c.reduceRainParticles,
+                    right, perfRowY, half, mouseX, mouseY, value -> c.reduceRainParticles = value);
+            toggle(context, "Disable Entity Shadows", c.disableEntityShadows,
+                    left, perfRowY + rowStep, half, mouseX, mouseY, value -> c.disableEntityShadows = value);
         } else {
             String msg = "Jayver state not initialised";
             Theme.text(context, msg, x + (panelW - Theme.textRenderer().width(msg)) / 2, row1,

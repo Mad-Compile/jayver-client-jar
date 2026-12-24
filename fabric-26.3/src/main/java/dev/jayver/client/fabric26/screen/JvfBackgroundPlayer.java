@@ -63,7 +63,13 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
     private int uploadedFrame = -1;
 
     private final AtomicBoolean running = new AtomicBoolean(true);
+    private volatile boolean paused;
     private final Thread worker;
+
+    /** Pauses or resumes background JPEG decoding (e.g. when window loses focus). */
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+    }
 
     // Render-thread only.
     private LinearDynamicTexture texture;
@@ -219,11 +225,25 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
             IntBuffer compBuf = stack.mallocInt(1);
 
             for (int i = 0; i < frameCount && running.get(); i++) {
-                if (i > 0) {
+                boolean wasPaused = false;
+                while (paused && running.get()) {
+                    wasPaused = true;
+                    LockSupport.parkNanos(100_000_000L);
+                    if (Thread.interrupted() && !running.get()) {
+                        return;
+                    }
+                }
+                if (!running.get()) {
+                    return;
+                }
+                if (wasPaused) {
+                    nextFrameAt = System.nanoTime();
+                }
+                if (i > 0 && !wasPaused) {
                     nextFrameAt += frameIntervalNs;
                     long sleepNs = nextFrameAt - System.nanoTime();
-                    while (sleepNs > 0L && running.get()) {
-                        LockSupport.parkNanos(sleepNs);
+                    while (sleepNs > 0L && running.get() && !paused) {
+                        LockSupport.parkNanos(Math.min(sleepNs, 100_000_000L));
                         if (Thread.interrupted() && !running.get()) {
                             return;
                         }
@@ -231,6 +251,10 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
                     }
                     if (!running.get()) {
                         return;
+                    }
+                    if (paused) {
+                        i--; // Retry same frame after focus returns.
+                        continue;
                     }
                 }
 

@@ -17,7 +17,15 @@ import java.util.Map;
 public final class JayverConfig {
 
     /** Schema version — bumped when the on-disk shape changes incompatibly. */
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
+
+    /** In-game HUD rendering style. */
+    public enum HudStyle {
+        /** Crisp vanilla default font + drop shadow, no background box. */
+        NATIVE,
+        /** Architectural smoked-glass 9-slice pills with Inter font. */
+        PILL
+    }
 
     /**
      * Schema version of the persisted document. Files declaring a version
@@ -42,10 +50,24 @@ public final class JayverConfig {
         public boolean titleBackgroundBlur = true;
         /** Use the Jayver loading splash instead of vanilla. */
         public boolean customSplashScreen = true;
+        /** In-game HUD style: NATIVE (vanilla text, no box) or PILL (glass). */
+        public HudStyle hudStyle = HudStyle.NATIVE;
         /** Render the 1% low readout next to the FPS widget. */
-        public boolean showFpsLow = true;
+        public boolean showFpsLow = false;
+        /** Render the biome name next to the Coordinates widget. */
+        public boolean showCoordsBiome = false;
         /** 24-hour clock instead of 12-hour. */
         public boolean clock24h = false;
+
+        // Safe, Sodium-compatible performance toggles.
+        /** Cap FPS when unfocused (15), minimized (1), or in menus (60). Auto-yields to Dynamic FPS. */
+        public boolean dynamicFpsLimiter = true;
+        /** Remove distance / Nether haze while preserving Blindness and Darkness effects. */
+        public boolean disableTerrainFog = false;
+        /** Skip heavy rain splash particles during storms. */
+        public boolean reduceRainParticles = false;
+        /** Skip ground shadow decals under entities in crowded areas. */
+        public boolean disableEntityShadows = false;
     }
 
     /** Per-module persisted state. */

@@ -46,14 +46,14 @@ public final class Theme {
     private static final Identifier HUD_PILL_6 = Identifier.of("jayver", "textures/ui/hud_pill_6.png");
 
     private static final int PILL_TEX = 128;
-    private static final int PILL_TEX_R = 32;
-    private static final int PILL_R = 8;
+    private static final int PILL_TEX_R = 20;
+    private static final int PILL_R = 5;
     private static final int CARD_TEX = 128;
-    private static final int CARD_TEX_R = 40;
-    private static final int CARD_R = 10;
+    private static final int CARD_TEX_R = 28;
+    private static final int CARD_R = 7;
     private static final int HUD_TEX = 96;
-    private static final int HUD_TEX_R = 24;
-    private static final int HUD_R = 6;
+    private static final int HUD_TEX_R = 16;
+    private static final int HUD_R = 4;
 
     private Theme() {
     }

@@ -1,5 +1,6 @@
 package dev.jayver.client.fabric26.hud;
 
+import dev.jayver.client.core.config.JayverConfig;
 import dev.jayver.client.core.hud.HudWidget;
 import dev.jayver.client.core.telemetry.TelemetrySnapshot;
 import dev.jayver.client.fabric26.JayverClientState;
@@ -17,27 +18,46 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
- * Draws the Jayver glass-pill HUD widgets at their layout positions with
- * per-widget scaling — text pills (FPS, frame time, ping, coordinates, CPS,
- * clock, status effects), the keystroke pad and the armor/tool row — plus the
- * quiet fair-play notice and the sprint/sneak status badges.
+ * Draws the Jayver HUD widgets at their layout positions with per-widget
+ * scaling.
  *
- * <p>Every surface is the anti-aliased 6px-corner {@code hud_pill_6}
- * 9-slice (see {@link Theme}) with {@code jayver:ui} text — compact,
- * uniform-height pills, no sharp boxes, no green dots.</p>
+ * <p>In {@link JayverConfig.HudStyle#NATIVE} mode (default), widgets render
+ * purely in {@code minecraft:default} white text ({@code #FFFFFF}) with a
+ * vanilla drop shadow and no background box — native to Minecraft and immune
+ * to custom-shader TTF quirks. In {@link JayverConfig.HudStyle#PILL} mode
+ * (opt-in), widgets render inside architectural smoked-glass
+ * {@code hud_pill_6} 9-slices with Inter {@code jayver:ui} text.</p>
  */
 public final class HudRenderer {
 
     private static final DateTimeFormatter CLOCK_24 = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter CLOCK_12 = DateTimeFormatter.ofPattern("h:mm a");
+    private static final String[] CARDINALS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
 
     // Keystroke pad geometry (local widget units, 72 x 74 base).
     private static final int KEY_W = 20;
     private static final int KEY_H = 18;
     private static final int KEY_GAP = 2;
     private static final int KEY_PAD = 4;
+
+    // Zero-allocation caches for the two default hot-path widgets.
+    private int cachedFps = Integer.MIN_VALUE;
+    private int cachedFpsLow = Integer.MIN_VALUE;
+    private boolean cachedShowFpsLow;
+    private String cachedFpsText = "0 FPS";
+
+    private int cachedX = Integer.MIN_VALUE;
+    private int cachedY = Integer.MIN_VALUE;
+    private int cachedZ = Integer.MIN_VALUE;
+    private boolean cachedShowBiome;
+    private String cachedBiome;
+    private String cachedCoordsText = "XYZ: 0, 0, 0";
+
+    private int cachedDirIndex = -1;
+    private String cachedDirText = "Facing: N";
 
     public void render(GuiGraphicsExtractor context, Minecraft client, JayverClientState state) {
         if (client.player == null) {
@@ -47,6 +67,7 @@ public final class HudRenderer {
         int height = client.getWindow().getGuiScaledHeight();
         state.hud().clampAll(width, height);
 
+        boolean nativeStyle = state.config().client.hudStyle != JayverConfig.HudStyle.PILL;
         TelemetrySnapshot snapshot = state.telemetry().snapshot();
         ServerData server = client.getCurrentServer();
 
@@ -57,45 +78,80 @@ public final class HudRenderer {
             switch (widget.id()) {
                 case "keystrokes" -> drawKeystrokes(context, widget, client);
                 case "armor" -> drawArmor(context, widget, client);
+                case "fps" -> drawSingleLine(context, widget, formatFps(snapshot, state.config().client.showFpsLow), nativeStyle);
+                case "coords" -> drawSingleLine(context, widget, formatCoords(client, state.config().client.showCoordsBiome), nativeStyle);
+                case "direction" -> drawSingleLine(context, widget, formatDirection(client), nativeStyle);
                 default -> {
                     String[] lines = content(widget.id(), state, client, snapshot, server);
                     if (lines != null) {
-                        drawPill(context, widget, lines);
+                        if (nativeStyle) {
+                            drawNativeLines(context, widget, lines);
+                        } else {
+                            drawPill(context, widget, lines);
+                        }
                     }
                 }
             }
         }
 
-        drawStatusBadges(context, client, width);
+        drawStatusBadges(context, client, width, nativeStyle);
 
         String notice = state.activeNotice();
         if (notice != null) {
-            drawNotice(context, notice, width);
+            drawNotice(context, notice, width, nativeStyle);
         }
     }
 
-    /** @return the text lines for a widget, or {@code null} to skip it. */
+    private String formatFps(TelemetrySnapshot snapshot, boolean showLow) {
+        int fps = (int) Math.round(snapshot.fps());
+        int low = showLow ? (int) Math.round(snapshot.fps1PctLow()) : 0;
+        if (fps != cachedFps || showLow != cachedShowFpsLow || (showLow && low != cachedFpsLow)) {
+            cachedFps = fps;
+            cachedShowFpsLow = showLow;
+            cachedFpsLow = low;
+            cachedFpsText = showLow
+                    ? fps + " FPS  \u00b7  1% " + low
+                    : fps + " FPS";
+        }
+        return cachedFpsText;
+    }
+
+    private String formatCoords(Minecraft client, boolean showBiome) {
+        var player = client.player;
+        int bx = (int) Math.floor(player.getX());
+        int by = (int) Math.floor(player.getY());
+        int bz = (int) Math.floor(player.getZ());
+        String biome = showBiome ? biomeName(client) : null;
+        if (bx != cachedX || by != cachedY || bz != cachedZ
+                || showBiome != cachedShowBiome
+                || (showBiome && !Objects.equals(biome, cachedBiome))) {
+            cachedX = bx;
+            cachedY = by;
+            cachedZ = bz;
+            cachedShowBiome = showBiome;
+            cachedBiome = biome;
+            String xyz = "XYZ: " + bx + ", " + by + ", " + bz;
+            cachedCoordsText = biome == null ? xyz : xyz + "  \u00b7  " + biome;
+        }
+        return cachedCoordsText;
+    }
+
+    private String formatDirection(Minecraft client) {
+        float yaw = client.player.getYRot();
+        int idx = Math.floorMod(Math.round(yaw / 45.0F), 8);
+        if (idx != cachedDirIndex) {
+            cachedDirIndex = idx;
+            cachedDirText = "Facing: " + CARDINALS[idx];
+        }
+        return cachedDirText;
+    }
+
+    /** @return the text lines for a non-cached widget, or {@code null} to skip it. */
     private String[] content(String id, JayverClientState state, Minecraft client,
                              TelemetrySnapshot snapshot, ServerData server) {
         return switch (id) {
-            case "fps" -> {
-                String main = Math.round(snapshot.fps()) + " FPS";
-                if (state.config().client.showFpsLow) {
-                    // Same line — the pill height stays constant.
-                    yield new String[]{main + "  \u00b7  1% " + Math.round(snapshot.fps1PctLow())};
-                }
-                yield new String[]{main};
-            }
             case "frame_time" -> new String[]{String.format(Locale.ROOT, "%.1f ms", snapshot.frameTimeMs())};
             case "ping" -> new String[]{server == null ? "Local" : server.ping + " ms"};
-            case "coords" -> {
-                var player = client.player;
-                String biome = biomeName(client);
-                String line = "X " + (int) Math.floor(player.getX())
-                        + "  Y " + (int) Math.floor(player.getY())
-                        + "  Z " + (int) Math.floor(player.getZ());
-                yield new String[]{biome == null ? line : line + "  \u00b7  " + biome};
-            }
             case "cps" -> new String[]{
                     state.clicks().leftCps() + " | " + state.clicks().rightCps()
             };
@@ -107,6 +163,39 @@ public final class HudRenderer {
             case "effects" -> effectLines(client);
             default -> null;
         };
+    }
+
+    private void drawSingleLine(GuiGraphicsExtractor context, HudWidget widget, String text, boolean nativeStyle) {
+        float scale = (float) widget.scale();
+        var matrices = context.pose();
+        matrices.pushMatrix();
+        matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        matrices.scale(scale, scale);
+
+        if (nativeStyle) {
+            context.text(Theme.textRenderer(), text, 0, 0, 0xFFFFFFFF, true);
+        } else {
+            int pillWidth = Theme.uiWidth(text) + 12;
+            Theme.hudPill(context, 0, 0, pillWidth, 14);
+            Theme.ui(context, text, 6, 3, Theme.TEXT_PRIMARY);
+        }
+        matrices.popMatrix();
+    }
+
+    private void drawNativeLines(GuiGraphicsExtractor context, HudWidget widget, String[] lines) {
+        float scale = (float) widget.scale();
+        var matrices = context.pose();
+        Font fonts = Theme.textRenderer();
+        matrices.pushMatrix();
+        matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        matrices.scale(scale, scale);
+
+        int y = 0;
+        for (String line : lines) {
+            context.text(fonts, line, 0, y, 0xFFFFFFFF, true);
+            y += 11;
+        }
+        matrices.popMatrix();
     }
 
     // ------------------------------------------------------------------
@@ -286,7 +375,7 @@ public final class HudRenderer {
     }
 
     /** Quiet top-centre badges for the movement toggles. */
-    private void drawStatusBadges(GuiGraphicsExtractor context, Minecraft client, int width) {
+    private void drawStatusBadges(GuiGraphicsExtractor context, Minecraft client, int width, boolean nativeStyle) {
         List<String> badges = new ArrayList<>();
         if (client.player.isSprinting()) {
             badges.add("SPRINT");
@@ -297,21 +386,34 @@ public final class HudRenderer {
         if (badges.isEmpty()) {
             return;
         }
+        Font fonts = Theme.textRenderer();
         int y = 26;
         for (String badge : badges) {
-            int pillWidth = Theme.uiWidth(badge) + 14;
-            int x = (width - pillWidth) / 2;
-            Theme.hudPill(context, x, y, pillWidth, 14);
-            Theme.ui(context, badge, x + 7, y + 3, Theme.TEXT_MUTED);
-            y += 18;
+            if (nativeStyle) {
+                int x = (width - fonts.width(badge)) / 2;
+                context.text(fonts, badge, x, y, 0xFFFFFFFF, true);
+                y += 12;
+            } else {
+                int pillWidth = Theme.uiWidth(badge) + 14;
+                int x = (width - pillWidth) / 2;
+                Theme.hudPill(context, x, y, pillWidth, 14);
+                Theme.ui(context, badge, x + 7, y + 3, Theme.TEXT_MUTED);
+                y += 18;
+            }
         }
     }
 
-    private void drawNotice(GuiGraphicsExtractor context, String notice, int width) {
-        int pillWidth = Theme.uiWidth(notice) + 16;
-        int x = (width - pillWidth) / 2;
-        Theme.hudPill(context, x, 6, pillWidth, 16);
-        Theme.ui(context, notice, x + 8, 10, Theme.TEXT_MUTED);
+    private void drawNotice(GuiGraphicsExtractor context, String notice, int width, boolean nativeStyle) {
+        if (nativeStyle) {
+            Font fonts = Theme.textRenderer();
+            int x = (width - fonts.width(notice)) / 2;
+            context.text(fonts, notice, x, 8, 0xFFFFFFFF, true);
+        } else {
+            int pillWidth = Theme.uiWidth(notice) + 16;
+            int x = (width - pillWidth) / 2;
+            Theme.hudPill(context, x, 6, pillWidth, 16);
+            Theme.ui(context, notice, x + 8, 10, Theme.TEXT_MUTED);
+        }
     }
 
     private static int windowWidth() {

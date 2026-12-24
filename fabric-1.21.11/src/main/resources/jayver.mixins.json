@@ -5,13 +5,18 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "jayver-refmap.json",
   "client": [
+    "AtmosphericFogModifierMixin",
     "CameraMixin",
+    "EntityRendererMixin",
     "GameMenuScreenMixin",
     "GameRendererMixin",
+    "InactivityFpsLimiterMixin",
     "InGameHudMixin",
     "InGameOverlayRendererMixin",
     "LightmapTextureManagerMixin",
     "MouseMixin",
+    "ParticleManagerMixin",
+    "ScreenBackgroundMixin",
     "SplashOverlayMixin",
     "TitleScreenMixin"
   ],

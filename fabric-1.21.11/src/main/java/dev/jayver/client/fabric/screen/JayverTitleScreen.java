@@ -73,11 +73,11 @@ public final class JayverTitleScreen extends Screen {
 
     /** Bright account name: #F4F4F6. */
     private static final int ACCOUNT_TEXT = 0xFFF4F4F6;
-    /** Quiet caption under Quit Game (low opacity). */
-    private static final int CAPTION = 0x52FFFFFF;
+    /** Quiet bottom-left version caption (#FFFFFF @ 42%). */
+    private static final int CAPTION = 0x6BFFFFFF;
     private static final int BTN_TEXT = 0xFFE5E7EB;
     private static final int BTN_TEXT_HOVER = 0xFFFFFFFF;
-    private static final int ICON_IDLE = 0xFFC7CDD6;
+    private static final int ICON_IDLE = 0xB8FFFFFF;
     private static final int ICON_HOVER = 0xFFFFFFFF;
 
     private final List<Hit> hits = new ArrayList<>();
@@ -172,28 +172,28 @@ public final class JayverTitleScreen extends Screen {
         int corner = 22;
         int cornerGap = 5;
 
-        int pillH = tiny ? 22 : (compact ? 25 : 26);
-        int pillGap = tiny ? 5 : (compact ? 5 : 6);
-        int stackW = tiny ? 184 : 196;
+        int pillH = 22;
+        int pillGap = 5;
+        int stackW = 184;
         int halfW = (stackW - pillGap) / 2;
 
-        int markSize = tiny ? 22 : (compact ? 30 : 34);
-        int wordW = tiny ? 138 : (compact ? 180 : 204);
+        int markSize = tiny ? 22 : (compact ? 28 : 32);
+        int wordW = tiny ? 128 : (compact ? 160 : 176);
         int wordH = Math.max(14, Math.round(wordW * (float) WORD_SRC_H / WORD_SRC_W));
         // logo_mark.png carries ~12.5% transparent bottom padding, so keep the layout gap tight.
         int markWordGap = tiny ? 0 : (compact ? 1 : 2);
 
         int heroH = markSize + markWordGap + wordH;
         int stackH = pillH * 3 + pillGap * 2;
-        int heroStackGap = tiny ? 12 : (compact ? 18 : 24);
+        int heroStackGap = tiny ? 14 : (compact ? 18 : 22);
         int totalH = heroH + heroStackGap + stackH;
 
-        int quitH = tiny ? 20 : (compact ? 23 : 24);
-        int quitY = height - (tiny ? 34 : (compact ? 42 : 48));
+        int quitH = 22;
+        int quitY = height - (tiny ? 32 : (compact ? 40 : 46));
 
-        int minBrandTop = edge + corner + (tiny ? 4 : (compact ? 10 : 16));
+        int minBrandTop = edge + corner + (tiny ? 6 : (compact ? 12 : 18));
         int avail = Math.max(0, quitY - minBrandTop - totalH);
-        int brandTop = minBrandTop + Math.round(avail * (tiny ? 0.48F : 0.44F));
+        int brandTop = minBrandTop + Math.round(avail * (tiny ? 0.46F : 0.44F));
         int wordY = brandTop + markSize + markWordGap;
         int stackTop = wordY + wordH + heroStackGap;
 
@@ -208,6 +208,9 @@ public final class JayverTitleScreen extends Screen {
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         resolveBackground();
+        if (jvfPlayer != null) {
+            jvfPlayer.setPaused(!client.isWindowFocused());
+        }
         Identifier jvfTex = jvfPlayer != null ? jvfPlayer.updateAndGetTexture() : null;
         if (jvfTex != null) {
             drawCoverParallax(context, jvfTex, jvfPlayer.width(), jvfPlayer.height(), mouseX, mouseY);
@@ -311,7 +314,7 @@ public final class JayverTitleScreen extends Screen {
                 () -> client.setScreen(new OptionsScreen(this, client.options))));
     }
 
-    /** Top-right: slim 22px account pill (skin head + name) + Realms / Language / More. */
+    /** Top-right: strictly [Account Pill] [Language Globe] [More]. */
     private void drawTopRight(DrawContext context, Layout l,
                               int mouseX, int mouseY, long now) {
         String user = client.getSession().getUsername();
@@ -322,8 +325,7 @@ public final class JayverTitleScreen extends Screen {
 
         int dotsX = width - l.edge() - l.corner();
         int globeX = dotsX - l.cornerGap() - l.corner();
-        int crownX = globeX - l.cornerGap() - l.corner();
-        int pillX = crownX - l.cornerGap() - pillW;
+        int pillX = globeX - l.cornerGap() - pillW;
         int y = l.edge();
 
         boolean pillHover = inside(mouseX, mouseY, pillX, y, pillW, pillH);
@@ -332,16 +334,9 @@ public final class JayverTitleScreen extends Screen {
 
         int chipX = pillX + 4;
         int chipY = y + (pillH - chip) / 2;
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, HEAD,
-                chipX, chipY, 0.0f, 0.0f, chip, chip, HEAD_SRC, HEAD_SRC, HEAD_SRC, HEAD_SRC,
-                0xFFFFFFFF);
+        PlayerAvatarCache.draw(context, client, chipX, chipY, chip);
         int nameColor = Ease.lerpColor(ACCOUNT_TEXT, 0xFFFFFFFF, pt);
         Theme.ui(context, user, chipX + chip + 5, y + (pillH - 8) / 2, nameColor);
-
-        iconButton(context, "realms", ICON_CROWN, crownX, y, l.corner(), "Realms",
-                mouseX, mouseY, now);
-        hits.add(new Hit(crownX, y, l.corner(), l.corner(),
-                () -> client.setScreen(new RealmsMainScreen(this))));
 
         iconButton(context, "lang", ICON_GLOBE, globeX, y, l.corner(), "Language",
                 mouseX, mouseY, now);
@@ -355,7 +350,7 @@ public final class JayverTitleScreen extends Screen {
                 () -> client.setScreen(new OptionsScreen(this, client.options))));
     }
 
-    /** Center hero: real J mark + wordmark, optically tightened. */
+    /** Center hero: pure-white #F4F5F7 J mark + tighter wordmark. */
     private void drawBrand(DrawContext context, Layout l) {
         int cx = width / 2;
 
@@ -368,12 +363,13 @@ public final class JayverTitleScreen extends Screen {
                 WORD_SRC_W, WORD_SRC_H, WORD_SRC_W, WORD_SRC_H, 0xFFFFFFFF);
     }
 
-    /** Balanced pill stack: Singleplayer / Multiplayer / Options | Realms. */
+    /** Slim 184×22 architectural glass stack: Singleplayer / Multiplayer / Options | Realms. */
     private void drawMenuPills(DrawContext context, Layout l,
                                int mouseX, int mouseY, long now) {
         int x = width / 2 - l.stackW() / 2;
         int y = l.stackTop();
         int gap = l.pillGap();
+        int rightW = l.stackW() - gap - l.halfW();
 
         pillButton(context, "Singleplayer", ICON_PERSON, x, y, l.stackW(), l.pillH(), mouseX, mouseY, now);
         hits.add(new Hit(x, y, l.stackW(), l.pillH(),
@@ -388,17 +384,17 @@ public final class JayverTitleScreen extends Screen {
         pillButton(context, "Options", ICON_GEAR, x, y, l.halfW(), l.pillH(), mouseX, mouseY, now);
         hits.add(new Hit(x, y, l.halfW(), l.pillH(),
                 () -> client.setScreen(new OptionsScreen(this, client.options))));
-        pillButton(context, "Realms", ICON_CROWN, x + l.halfW() + gap, y, l.halfW(), l.pillH(),
+        pillButton(context, "Realms", ICON_CROWN, x + l.halfW() + gap, y, rightW, l.pillH(),
                 mouseX, mouseY, now);
-        hits.add(new Hit(x + l.halfW() + gap, y, l.halfW(), l.pillH(),
+        hits.add(new Hit(x + l.halfW() + gap, y, rightW, l.pillH(),
                 () -> client.setScreen(new RealmsMainScreen(this))));
     }
 
-    /** Bottom center: sleek Quit Game pill + quiet version caption. */
+    /** Bottom center: sleek Quit Game button; bottom-left: quiet version caption. */
     private void drawQuit(DrawContext context, Layout l,
                           int mouseX, int mouseY, long now) {
         String label = "Quit Game";
-        int iconSize = 11;
+        int iconSize = 9;
         int pad = 10;
         int iconGap = 5;
         int w = pad + iconSize + iconGap + Theme.uiSemiWidth(label) + pad;
@@ -418,7 +414,7 @@ public final class JayverTitleScreen extends Screen {
         hits.add(new Hit(x, y, w, l.quitH(), client::scheduleStop));
 
         String caption = "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric 1.21.11";
-        Theme.ui(context, caption, width / 2 - Theme.uiWidth(caption) / 2, height - 13, CAPTION);
+        Theme.ui(context, caption, 12, height - 13, CAPTION);
     }
 
     // ------------------------------------------------------------------
@@ -454,14 +450,14 @@ public final class JayverTitleScreen extends Screen {
     // Drawing helpers
     // ------------------------------------------------------------------
 
-    /** Rounded dark-glass pill with a crisp 11px icon + centered label. */
+    /** Architectural glass button with a subtle 9px icon + centered Inter label. */
     private void pillButton(DrawContext context, String label, Identifier icon,
                             int x, int y, int w, int h, int mouseX, int mouseY, long now) {
         boolean hoverState = inside(mouseX, mouseY, x, y, w, h);
         float t = hover.progress(label, hoverState, now);
         Theme.pillEased(context, x, y, w, h, t);
 
-        int iconSize = 11;
+        int iconSize = 9;
         int iconGap = 5;
         int tw = Theme.uiSemiWidth(label);
         int groupW = iconSize + iconGap + tw;

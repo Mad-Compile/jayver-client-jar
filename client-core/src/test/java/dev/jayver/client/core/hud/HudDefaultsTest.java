@@ -82,33 +82,22 @@ class HudDefaultsTest {
     }
 
     @Test
-    void fpsSitsBottomLeftBelowChat() {
+    void fpsSitsTopLeftAt6By6() {
         for (int[] size : SIZES) {
-            int w = size[0];
-            int h = size[1];
             HudLayout layout = layout();
             HudWidget fps = layout.get("fps").orElseThrow();
-
-            // x = 8, y = screenHeight - 22 (14px pill, 8px bottom inset).
-            assertEquals(8, fps.pixelX(w), "fps x at " + w);
-            assertEquals(h - 22, fps.pixelY(h), "fps y at height " + h);
-
-            // Below the chat box: chat's lowest background row ends at H-31.
-            assertTrue(fps.pixelY(h) >= h - 31,
-                    "fps must clear the chat strip at height " + h);
-            // Left of the hotbar (hotbar spans center ± 91).
-            assertTrue(fps.pixelX(w) + (int) Math.ceil(fps.scaledWidth()) <= w / 2 - 91,
-                    "fps must clear the hotbar at width " + w);
+            assertEquals(6, fps.pixelX(size[0]), "fps x at " + size[0]);
+            assertEquals(6, fps.pixelY(size[1]), "fps y at height " + size[1]);
         }
     }
 
     @Test
-    void coordinatesTopLeftAt8By8() {
+    void coordinatesSitBelowFpsWith11PxSpacing() {
         for (int[] size : SIZES) {
             HudLayout layout = layout();
             HudWidget coords = layout.get("coords").orElseThrow();
-            assertEquals(8, coords.pixelX(size[0]), "coords x");
-            assertEquals(8, coords.pixelY(size[1]), "coords y");
+            assertEquals(6, coords.pixelX(size[0]), "coords x");
+            assertEquals(17, coords.pixelY(size[1]), "coords y (6 + 11px spacing)");
         }
     }
 
@@ -118,17 +107,23 @@ class HudDefaultsTest {
             HudLayout layout = layout();
             layout.clampAll(960, h);
 
+            HudWidget fps = layout.get("fps").orElseThrow();
             HudWidget coords = layout.get("coords").orElseThrow();
             HudWidget frameTime = layout.get("frame_time").orElseThrow();
             HudWidget clock = layout.get("clock").orElseThrow();
+            HudWidget direction = layout.get("direction").orElseThrow();
             HudWidget effects = layout.get("effects").orElseThrow();
 
-            int gap1 = frameTime.pixelY(h) - (coords.pixelY(h) + (int) Math.ceil(coords.scaledHeight()));
-            int gap2 = clock.pixelY(h) - (frameTime.pixelY(h) + (int) Math.ceil(frameTime.scaledHeight()));
-            int gap3 = effects.pixelY(h) - (clock.pixelY(h) + (int) Math.ceil(clock.scaledHeight()));
-            assertTrue(gap1 >= 4, "coords→frame_time gap " + gap1 + "px at height " + h);
-            assertTrue(gap2 >= 4, "frame_time→clock gap " + gap2 + "px at height " + h);
-            assertTrue(gap3 >= 4, "clock→effects gap " + gap3 + "px at height " + h);
+            assertTrue(coords.pixelY(h) > fps.pixelY(h) + (int) Math.ceil(fps.scaledHeight()) - 1,
+                    "coords below fps");
+            assertTrue(frameTime.pixelY(h) >= coords.pixelY(h) + (int) Math.ceil(coords.scaledHeight()) + 2,
+                    "frame_time below coords");
+            assertTrue(clock.pixelY(h) >= frameTime.pixelY(h) + (int) Math.ceil(frameTime.scaledHeight()) + 2,
+                    "clock below frame_time");
+            assertTrue(direction.pixelY(h) >= clock.pixelY(h) + (int) Math.ceil(clock.scaledHeight()) + 2,
+                    "direction below clock");
+            assertTrue(effects.pixelY(h) >= direction.pixelY(h) + (int) Math.ceil(direction.scaledHeight()) + 2,
+                    "effects below direction");
         }
     }
 
@@ -174,6 +169,6 @@ class HudDefaultsTest {
         assertFalse(keystrokes.isVisible(), "keystrokes hidden after reset");
         // BOTTOM_RIGHT: left edge = width - insetX - widgetWidth.
         assertEquals(960 - 8 - 72, keystrokes.pixelX(960), "keystrokes x restored");
-        assertEquals(540 - 30 - 74, keystrokes.pixelY(540), "keystrokes y restored");
+        assertEquals(540 - 28 - 74, keystrokes.pixelY(540), "keystrokes y restored");
     }
 }

@@ -80,7 +80,7 @@ class ConfigPersistenceTest {
         JayverConfig loaded = store.load();
 
         assertNotNull(loaded);
-        assertEquals(1, loaded.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version);
         assertTrue(loaded.client.customTitleScreen, "defaults must be regenerated");
 
         Path corrupt = configFile().resolveSibling("jayver-client.json.corrupt");
@@ -90,7 +90,7 @@ class ConfigPersistenceTest {
         // The regenerated file is clean: a second load succeeds without a new backup.
         Files.delete(corrupt);
         JayverConfig second = store.load();
-        assertEquals(1, second.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, second.version);
         assertFalse(Files.exists(corrupt), "clean file must not be re-flagged");
     }
 
@@ -100,8 +100,15 @@ class ConfigPersistenceTest {
 
         JayverConfig loaded = store.load();
 
-        assertEquals(1, loaded.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version);
         assertTrue(loaded.client.customTitleScreen);
+        assertEquals(JayverConfig.HudStyle.NATIVE, loaded.client.hudStyle);
+        assertFalse(loaded.client.showFpsLow);
+        assertFalse(loaded.client.showCoordsBiome);
+        assertTrue(loaded.client.dynamicFpsLimiter);
+        assertFalse(loaded.client.disableTerrainFog);
+        assertFalse(loaded.client.reduceRainParticles);
+        assertFalse(loaded.client.disableEntityShadows);
         assertTrue(loaded.modules.isEmpty());
         assertFalse(Files.exists(configFile()), "load of a missing file must not create it");
     }
@@ -144,7 +151,7 @@ class ConfigPersistenceTest {
 
         JayverConfig loaded = store.load();
 
-        assertEquals(1, loaded.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version);
         assertTrue(Files.exists(configFile().resolveSibling("jayver-client.json.corrupt")));
     }
 
@@ -160,6 +167,45 @@ class ConfigPersistenceTest {
 
         List<HudWidgetState> loaded = store.load().hud;
         assertEquals(List.of("fps", "coords", "cps"), loaded.stream().map(s -> s.id).toList());
+    }
+
+    @Test
+    void migratesLegacyV1ConfigToMinimalNativeV2Defaults() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String legacy = "{\"version\": 1, \"client\": {\"customTitleScreen\": false, \"showFpsLow\": true},"
+                + " \"modules\": {}, \"hud\": [{\"id\": \"keystrokes\", \"x\": 0.5, \"y\": 0.5, \"scale\": 1.0, \"visible\": true}]}";
+        Files.writeString(configFile(), legacy, StandardCharsets.UTF_8);
+
+        JayverConfig migrated = store.load();
+
+        assertEquals(JayverConfig.CURRENT_VERSION, migrated.version);
+        assertEquals(JayverConfig.HudStyle.NATIVE, migrated.client.hudStyle);
+        assertFalse(migrated.client.showFpsLow);
+        assertFalse(migrated.client.showCoordsBiome);
+        assertTrue(migrated.hud.isEmpty(), "legacy v1 HUD slots reset so minimal v2 defaults apply");
+        assertFalse(migrated.client.customTitleScreen, "unrelated user preference preserved");
+    }
+
+    @Test
+    void roundTripsPerformanceAndHudStyleSettings() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        JayverConfig config = JayverConfig.defaults();
+        config.client.hudStyle = JayverConfig.HudStyle.PILL;
+        config.client.showCoordsBiome = true;
+        config.client.dynamicFpsLimiter = false;
+        config.client.disableTerrainFog = true;
+        config.client.reduceRainParticles = true;
+        config.client.disableEntityShadows = true;
+        store.save(config);
+
+        JayverConfig loaded = store.load();
+        assertEquals(JayverConfig.HudStyle.PILL, loaded.client.hudStyle);
+        assertTrue(loaded.client.showCoordsBiome);
+        assertFalse(loaded.client.dynamicFpsLimiter);
+        assertTrue(loaded.client.disableTerrainFog);
+        assertTrue(loaded.client.reduceRainParticles);
+        assertTrue(loaded.client.disableEntityShadows);
     }
 
     @Test

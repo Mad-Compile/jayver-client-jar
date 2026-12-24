@@ -6,30 +6,19 @@ import java.util.List;
  * The canonical Jayver HUD stack: explicit pixel insets (not screen
  * percentages) so neighbouring pills keep constant gaps at every GUI scale.
  *
- * <p>Fresh-install defaults (2026 polish pass): <b>only FPS and Coordinates
- * are visible</b> — every other widget starts hidden and can be re-enabled
- * from the Jayver Menu / HUD Editor. Slots are audited so that even with all
- * nine widgets enabled at once no two overlap each other, the default chat
- * strip ({@code x < 322, y in [H-40, H-31]}), or the hotbar:</p>
- *
- * <ul>
- *   <li>{@code coords} top-left (8, 8) — single sleek row</li>
- *   <li>{@code frame_time} / {@code clock} / {@code effects} continue the
- *       top-left column at y = 26 / 44 / 62 (4px gaps)</li>
- *   <li>{@code ping} (y 12) and {@code armor} (y 30) in the top-right
- *       column</li>
- *   <li>{@code fps} bottom-left: insetY 8 with the 14px pill lands at
- *       {@code y = H - 22} — cleanly below the chat box</li>
- *   <li>{@code keystrokes} bottom-right above {@code cps}; both clear the
- *       hotbar at every tested width</li>
- * </ul>
+ * <p>Fresh/migrated v2 defaults: <b>only FPS and Coordinates are visible</b>,
+ * stacked cleanly top-left at {@code (6, 6)} with {@code 11px} spacing. Every
+ * other widget (Frame Time, Clock, Direction, Status Effects, Ping, Armor,
+ * Keystrokes, CPS) starts hidden and can be toggled in the Jayver Menu / HUD
+ * Editor. All slots are pairwise-disjoint and clear of the chat strip and
+ * hotbar across every supported GUI scale.</p>
  */
 public final class HudDefaults {
 
-    /** Side inset for every column (px). */
-    public static final int EDGE_PX = 8;
-    /** Gap between stacked pills (px). */
-    public static final int GAP_PX = 4;
+    /** Side inset for top-left/top-right native HUD widgets (px). */
+    public static final int EDGE_PX = 6;
+    /** Vertical line spacing between stacked top-left native rows (px). */
+    public static final int ROW_STEP_PX = 11;
 
     private HudDefaults() {
     }
@@ -37,18 +26,18 @@ public final class HudDefaults {
     /** Fresh default widgets in canonical render order. */
     public static List<HudWidget> widgets() {
         return List.of(
-                // Top-left column.
-                new HudWidget("coords", "Coordinates", HudAnchor.TOP_LEFT, EDGE_PX, 8, 200, 14, true),
-                new HudWidget("frame_time", "Frame Time", HudAnchor.TOP_LEFT, EDGE_PX, 26, 80, 14, false),
-                new HudWidget("clock", "Clock", HudAnchor.TOP_LEFT, EDGE_PX, 44, 80, 14, false),
-                new HudWidget("effects", "Status Effects", HudAnchor.TOP_LEFT, EDGE_PX, 62, 150, 36, false),
+                // Top-left column: ONLY FPS + Coordinates visible by default.
+                new HudWidget("fps", "FPS", HudAnchor.TOP_LEFT, EDGE_PX, 6, 64, 10, true),
+                new HudWidget("coords", "Coordinates", HudAnchor.TOP_LEFT, EDGE_PX, 6 + ROW_STEP_PX, 140, 10, true),
+                new HudWidget("frame_time", "Frame Time", HudAnchor.TOP_LEFT, EDGE_PX, 30, 72, 10, false),
+                new HudWidget("clock", "Clock", HudAnchor.TOP_LEFT, EDGE_PX, 42, 64, 10, false),
+                new HudWidget("direction", "Direction", HudAnchor.TOP_LEFT, EDGE_PX, 54, 72, 10, false),
+                new HudWidget("effects", "Status Effects", HudAnchor.TOP_LEFT, EDGE_PX, 66, 140, 36, false),
                 // Top-right column.
-                new HudWidget("ping", "Ping", HudAnchor.TOP_RIGHT, EDGE_PX, 12, 80, 14, false),
-                new HudWidget("armor", "Armor & Tools", HudAnchor.TOP_RIGHT, EDGE_PX, 30, 150, 24, false),
-                // Bottom-left: FPS below chat (y = H - 22 at 14px tall).
-                new HudWidget("fps", "FPS", HudAnchor.BOTTOM_LEFT, EDGE_PX, EDGE_PX, 110, 14, true),
-                // Bottom-right: keystrokes stacked above CPS.
-                new HudWidget("keystrokes", "Keystrokes", HudAnchor.BOTTOM_RIGHT, EDGE_PX, 30, 72, 74, false),
-                new HudWidget("cps", "CPS", HudAnchor.BOTTOM_RIGHT, EDGE_PX, 6, 80, 14, false));
+                new HudWidget("ping", "Ping", HudAnchor.TOP_RIGHT, EDGE_PX, 6, 72, 10, false),
+                new HudWidget("armor", "Armor & Tools", HudAnchor.TOP_RIGHT, EDGE_PX, 20, 140, 24, false),
+                // Bottom-right: keystrokes stacked above CPS (clear of chat & hotbar).
+                new HudWidget("keystrokes", "Keystrokes", HudAnchor.BOTTOM_RIGHT, 8, 28, 72, 74, false),
+                new HudWidget("cps", "CPS", HudAnchor.BOTTOM_RIGHT, 8, 8, 72, 14, false));
     }
 }

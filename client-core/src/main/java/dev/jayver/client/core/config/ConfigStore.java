@@ -83,11 +83,27 @@ public final class ConfigStore {
             if (config.client == null) {
                 config.client = new JayverConfig.ClientSettings();
             }
+            if (config.client.hudStyle == null) {
+                config.client.hudStyle = JayverConfig.HudStyle.NATIVE;
+            }
             if (config.modules == null) {
                 config.modules = new java.util.LinkedHashMap<>();
             }
             if (config.hud == null) {
                 config.hud = new java.util.ArrayList<>();
+            }
+            if (config.version < JayverConfig.CURRENT_VERSION) {
+                // Migrate legacy v1 layouts to the minimal v2 NATIVE HUD defaults.
+                config.hud = new java.util.ArrayList<>();
+                config.client.hudStyle = JayverConfig.HudStyle.NATIVE;
+                config.client.showFpsLow = false;
+                config.client.showCoordsBiome = false;
+                config.version = JayverConfig.CURRENT_VERSION;
+                try {
+                    save(config);
+                } catch (IOException ex) {
+                    LOG.log(System.Logger.Level.WARNING, "Could not persist migrated config", ex);
+                }
             }
             return config;
         } catch (JsonParseException | IllegalStateException ex) {

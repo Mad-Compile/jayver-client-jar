@@ -111,22 +111,35 @@ public final class JayverSettingsScreen extends Screen {
                 "Custom Title Screen",
                 "Title Background Blur",
                 "Custom Splash Screen",
-                "Show 1% Low in FPS widget",
-                "Clock: " + (clock24 ? "24-hour" : "12-hour")
+                "HUD Glass Pills",
+                "Show 1% Low in FPS",
+                "Show Biome in Coords",
+                "Clock: " + (clock24 ? "24-hour" : "12-hour"),
+                "Dynamic FPS Limiter",
+                "Disable Terrain Fog",
+                "Reduce Rain Particles",
+                "Disable Entity Shadows"
         };
     }
 
     private boolean[] values() {
         JayverClientState state = state();
         if (state == null) {
-            return new boolean[]{false, false, false, false, false};
+            return new boolean[11];
         }
+        var c = state.config().client;
         return new boolean[]{
-                state.config().client.customTitleScreen,
-                state.config().client.titleBackgroundBlur,
-                state.config().client.customSplashScreen,
-                state.config().client.showFpsLow,
-                state.config().client.clock24h
+                c.customTitleScreen,
+                c.titleBackgroundBlur,
+                c.customSplashScreen,
+                c.hudStyle == dev.jayver.client.core.config.JayverConfig.HudStyle.PILL,
+                c.showFpsLow,
+                c.showCoordsBiome,
+                c.clock24h,
+                c.dynamicFpsLimiter,
+                c.disableTerrainFog,
+                c.reduceRainParticles,
+                c.disableEntityShadows
         };
     }
 
@@ -135,12 +148,21 @@ public final class JayverSettingsScreen extends Screen {
         if (state == null) {
             return;
         }
+        var c = state.config().client;
         switch (index) {
-            case 0 -> state.config().client.customTitleScreen = !state.config().client.customTitleScreen;
-            case 1 -> state.config().client.titleBackgroundBlur = !state.config().client.titleBackgroundBlur;
-            case 2 -> state.config().client.customSplashScreen = !state.config().client.customSplashScreen;
-            case 3 -> state.config().client.showFpsLow = !state.config().client.showFpsLow;
-            case 4 -> state.config().client.clock24h = !state.config().client.clock24h;
+            case 0 -> c.customTitleScreen = !c.customTitleScreen;
+            case 1 -> c.titleBackgroundBlur = !c.titleBackgroundBlur;
+            case 2 -> c.customSplashScreen = !c.customSplashScreen;
+            case 3 -> c.hudStyle = c.hudStyle == dev.jayver.client.core.config.JayverConfig.HudStyle.PILL
+                    ? dev.jayver.client.core.config.JayverConfig.HudStyle.NATIVE
+                    : dev.jayver.client.core.config.JayverConfig.HudStyle.PILL;
+            case 4 -> c.showFpsLow = !c.showFpsLow;
+            case 5 -> c.showCoordsBiome = !c.showCoordsBiome;
+            case 6 -> c.clock24h = !c.clock24h;
+            case 7 -> c.dynamicFpsLimiter = !c.dynamicFpsLimiter;
+            case 8 -> c.disableTerrainFog = !c.disableTerrainFog;
+            case 9 -> c.reduceRainParticles = !c.reduceRainParticles;
+            case 10 -> c.disableEntityShadows = !c.disableEntityShadows;
             default -> {
             }
         }

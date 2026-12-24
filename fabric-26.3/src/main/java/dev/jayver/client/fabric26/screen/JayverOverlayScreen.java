@@ -420,41 +420,64 @@ public final class JayverOverlayScreen extends Screen {
             return;
         }
 
+        var cfg = state.config().client;
         String[] labels = {
                 "Custom Title Screen",
                 "Title Background Blur",
                 "Obsidian Splash Screen",
+                "HUD Glass Pills",
                 "Show 1% Low FPS",
-                "24-hour Clock"
+                "Show Biome in Coords",
+                "24-hour Clock",
+                "Dynamic FPS Limiter",
+                "Disable Terrain Fog",
+                "Reduce Rain Particles",
+                "Disable Entity Shadows"
         };
-        int half = contentW;
         boolean[] values = {
-                state.config().client.customTitleScreen,
-                state.config().client.titleBackgroundBlur,
-                state.config().client.customSplashScreen,
-                state.config().client.showFpsLow,
-                state.config().client.clock24h
+                cfg.customTitleScreen,
+                cfg.titleBackgroundBlur,
+                cfg.customSplashScreen,
+                cfg.hudStyle == dev.jayver.client.core.config.JayverConfig.HudStyle.PILL,
+                cfg.showFpsLow,
+                cfg.showCoordsBiome,
+                cfg.clock24h,
+                cfg.dynamicFpsLimiter,
+                cfg.disableTerrainFog,
+                cfg.reduceRainParticles,
+                cfg.disableEntityShadows
         };
+        int rowStep = 24;
         for (int i = 0; i < labels.length; i++) {
             int x = contentX;
-            int y = contentY + 30 + i * ROW_H;
-            boolean hover = inside(mouseX, mouseY, x, y, half, ROW_H - 4);
-            Theme.pill(context, x, y, half, ROW_H - 4, hover);
-            Theme.ui(context, labels[i], x + 10, y + 6, Theme.TEXT_PRIMARY);
-            int toggleX = x + half - 48;
-            switchControl(context, "pref:" + i, values[i], toggleX, y + 5, 36, 16, now);
+            int y = contentY + 26 + i * rowStep;
+            int rowH = rowStep - 3;
+            boolean hover = inside(mouseX, mouseY, x, y, contentW, rowH);
+            Theme.pill(context, x, y, contentW, rowH, hover);
+            Theme.ui(context, labels[i], x + 10, y + (rowH - 8) / 2, Theme.TEXT_PRIMARY);
+            int toggleX = x + contentW - 46;
+            switchControl(context, "pref:" + i, values[i], toggleX, y + (rowH - 14) / 2, 34, 14, now);
             final int idx = i;
-            hits.add(new Hit(x, y, half, ROW_H - 4, false, click -> {
+            hits.add(new Hit(x, y, contentW, rowH, false, click -> {
                 JayverClientState s = JayverClient26Mod.state();
                 if (s == null) {
                     return;
                 }
+                var c = s.config().client;
                 switch (idx) {
-                    case 0 -> s.config().client.customTitleScreen = !s.config().client.customTitleScreen;
-                    case 1 -> s.config().client.titleBackgroundBlur = !s.config().client.titleBackgroundBlur;
-                    case 2 -> s.config().client.customSplashScreen = !s.config().client.customSplashScreen;
-                    case 3 -> s.config().client.showFpsLow = !s.config().client.showFpsLow;
-                    case 4 -> s.config().client.clock24h = !s.config().client.clock24h;
+                    case 0 -> c.customTitleScreen = !c.customTitleScreen;
+                    case 1 -> c.titleBackgroundBlur = !c.titleBackgroundBlur;
+                    case 2 -> c.customSplashScreen = !c.customSplashScreen;
+                    case 3 -> c.hudStyle = c.hudStyle == dev.jayver.client.core.config.JayverConfig.HudStyle.PILL
+                            ? dev.jayver.client.core.config.JayverConfig.HudStyle.NATIVE
+                            : dev.jayver.client.core.config.JayverConfig.HudStyle.PILL;
+                    case 4 -> c.showFpsLow = !c.showFpsLow;
+                    case 5 -> c.showCoordsBiome = !c.showCoordsBiome;
+                    case 6 -> c.clock24h = !c.clock24h;
+                    case 7 -> c.dynamicFpsLimiter = !c.dynamicFpsLimiter;
+                    case 8 -> c.disableTerrainFog = !c.disableTerrainFog;
+                    case 9 -> c.reduceRainParticles = !c.reduceRainParticles;
+                    case 10 -> c.disableEntityShadows = !c.disableEntityShadows;
                 }
                 s.save();
                 recreate();
