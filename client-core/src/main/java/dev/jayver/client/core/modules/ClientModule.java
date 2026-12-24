@@ -14,17 +14,23 @@ public abstract class ClientModule {
     private final String id;
     private final String name;
     private final String description;
+    private final ModuleCategory category;
     private final ModuleSettings settings = new ModuleSettings();
 
     private volatile boolean enabled;
 
     protected ClientModule(String id, String name, String description) {
+        this(id, name, description, ModuleCategory.QOL);
+    }
+
+    protected ClientModule(String id, String name, String description, ModuleCategory category) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("module id must not be blank");
         }
         this.id = id;
         this.name = name == null ? id : name;
         this.description = description == null ? "" : description;
+        this.category = category == null ? ModuleCategory.QOL : category;
     }
 
     /** Stable identifier used in config files and the JCIP protocol. */
@@ -38,6 +44,10 @@ public abstract class ClientModule {
 
     public final String description() {
         return description;
+    }
+
+    public final ModuleCategory category() {
+        return category;
     }
 
     public final ModuleSettings settings() {

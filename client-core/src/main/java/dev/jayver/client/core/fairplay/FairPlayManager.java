@@ -49,8 +49,8 @@ public final class FairPlayManager {
         FairPlayManager manager = new FairPlayManager(registry);
         manager.addRule(new ServerRule(
                 "hypixel.net",
-                Set.of("freelook"),
-                "Freelook is restricted on competitive servers"));
+                Set.of("freelook", "snaplook"),
+                "Freelook and Snaplook are restricted on competitive servers"));
         return manager;
     }
 

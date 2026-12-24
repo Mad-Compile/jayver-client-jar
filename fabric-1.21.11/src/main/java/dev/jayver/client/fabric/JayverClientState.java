@@ -12,19 +12,31 @@ import dev.jayver.client.core.ipc.IpcConfig;
 import dev.jayver.client.core.ipc.JayverIpcClient;
 import dev.jayver.client.core.ipc.JcipCodec;
 import dev.jayver.client.core.ipc.JcipException;
+import dev.jayver.client.core.keybinds.KeybindManager;
 import dev.jayver.client.core.modules.ClientModule;
 import dev.jayver.client.core.modules.ModuleRegistry;
+import dev.jayver.client.core.pvp.CombatTracker;
 import dev.jayver.client.core.telemetry.FrameTelemetryEngine;
 import dev.jayver.client.core.telemetry.TelemetrySnapshot;
 import dev.jayver.client.fabric.hud.HudRenderer;
-import dev.jayver.client.fabric.modules.FullbrightModule;
+import dev.jayver.client.fabric.modules.ChatTabQolModule;
+import dev.jayver.client.fabric.modules.CustomCrosshairModule;
+import dev.jayver.client.fabric.modules.CustomHitboxesModule;
+import dev.jayver.client.fabric.modules.DynamicFovModule;
 import dev.jayver.client.fabric.modules.FreelookModule;
+import dev.jayver.client.fabric.modules.FullbrightModule;
+import dev.jayver.client.fabric.modules.HitColorModule;
 import dev.jayver.client.fabric.modules.LowFireModule;
 import dev.jayver.client.fabric.modules.NoHurtCamModule;
+import dev.jayver.client.fabric.modules.ParticleMultiplierModule;
 import dev.jayver.client.fabric.modules.SmoothZoomModule;
+import dev.jayver.client.fabric.modules.SnaplookModule;
 import dev.jayver.client.fabric.modules.TimeChangerModule;
 import dev.jayver.client.fabric.modules.ToggleSneakModule;
 import dev.jayver.client.fabric.modules.ToggleSprintModule;
+import dev.jayver.client.fabric.modules.ViewmodelTweakModule;
+import dev.jayver.client.fabric.modules.VisualClarityModule;
+import dev.jayver.client.fabric.modules.WeatherChangerModule;
 import dev.jayver.client.fabric.screen.JayverHudEditorScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
@@ -41,9 +53,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Central runtime hub owned by {@link JayverClientMod}: configuration,
- * module registry, fair-play rules, HUD layout, frame telemetry and the
- * optional Jayver IPC link.
+ * Central runtime hub owned by {@link JayverClientMod} (Yarn 1.21.11).
  */
 public final class JayverClientState {
 
@@ -54,20 +64,33 @@ public final class JayverClientState {
     private final ConfigStore store;
     private final JayverConfig config;
     private final ModuleRegistry registry;
+    private final KeybindManager keybinds;
     private final FairPlayManager fairPlay;
     private final FrameTelemetryEngine telemetry = new FrameTelemetryEngine();
     private final HudLayout hud = new HudLayout();
     private final ClickTracker clicks = new ClickTracker();
+    private final CombatTracker combat = new CombatTracker();
+
+    private final HitColorModule hitColorModule;
+    private final ParticleMultiplierModule particleMultiplierModule;
+    private final CustomHitboxesModule customHitboxesModule;
+    private final CustomCrosshairModule customCrosshairModule;
+    private final ViewmodelTweakModule viewmodelTweakModule;
+    private final NoHurtCamModule noHurtCamModule;
+    private final LowFireModule lowFireModule;
+    private final DynamicFovModule dynamicFovModule;
+    private final SnaplookModule snaplookModule;
     private final SmoothZoomModule zoomModule;
-    private final FullbrightModule fullbrightModule;
     private final FreelookModule freelookModule;
     private final ToggleSprintModule toggleSprintModule;
     private final ToggleSneakModule toggleSneakModule;
+    private final FullbrightModule fullbrightModule;
     private final TimeChangerModule timeChangerModule;
-    private final LowFireModule lowFireModule;
-    private final NoHurtCamModule noHurtCamModule;
-    private final HudRenderer hudRenderer = new HudRenderer();
+    private final WeatherChangerModule weatherChangerModule;
+    private final VisualClarityModule visualClarityModule;
+    private final ChatTabQolModule chatTabQolModule;
 
+    private final HudRenderer hudRenderer = new HudRenderer();
     private JayverIpcClient ipc;
 
     private long lastFrameNanos;
@@ -75,53 +98,86 @@ public final class JayverClientState {
     private long noticeUntilMs;
     private String noticeText;
     private boolean hudNeedsReapply;
+    private float lastPlayerHealth = -1.0f;
 
     private JayverClientState(ConfigStore store, JayverConfig config, ModuleRegistry registry,
-                              SmoothZoomModule zoom, FullbrightModule fullbright, FreelookModule freelook,
-                              ToggleSprintModule toggleSprint, ToggleSneakModule toggleSneak,
-                              TimeChangerModule timeChanger, LowFireModule lowFire, NoHurtCamModule noHurtCam,
-                              FairPlayManager fairPlay) {
+                              KeybindManager keybinds, FairPlayManager fairPlay,
+                              HitColorModule hitColor, ParticleMultiplierModule particleMultiplier,
+                              CustomHitboxesModule customHitboxes, CustomCrosshairModule customCrosshair,
+                              ViewmodelTweakModule viewmodelTweak, NoHurtCamModule noHurtCam, LowFireModule lowFire,
+                              DynamicFovModule dynamicFov, SnaplookModule snaplook, SmoothZoomModule zoom,
+                              FreelookModule freelook, ToggleSprintModule toggleSprint, ToggleSneakModule toggleSneak,
+                              FullbrightModule fullbright, TimeChangerModule timeChanger,
+                              WeatherChangerModule weatherChanger, VisualClarityModule visualClarity,
+                              ChatTabQolModule chatTabQol) {
         this.store = store;
         this.config = config;
         this.registry = registry;
+        this.keybinds = keybinds;
+        this.fairPlay = fairPlay;
+        this.hitColorModule = hitColor;
+        this.particleMultiplierModule = particleMultiplier;
+        this.customHitboxesModule = customHitboxes;
+        this.customCrosshairModule = customCrosshair;
+        this.viewmodelTweakModule = viewmodelTweak;
+        this.noHurtCamModule = noHurtCam;
+        this.lowFireModule = lowFire;
+        this.dynamicFovModule = dynamicFov;
+        this.snaplookModule = snaplook;
         this.zoomModule = zoom;
-        this.fullbrightModule = fullbright;
         this.freelookModule = freelook;
         this.toggleSprintModule = toggleSprint;
         this.toggleSneakModule = toggleSneak;
+        this.fullbrightModule = fullbright;
         this.timeChangerModule = timeChanger;
-        this.lowFireModule = lowFire;
-        this.noHurtCamModule = noHurtCam;
-        this.fairPlay = fairPlay;
+        this.weatherChangerModule = weatherChanger;
+        this.visualClarityModule = visualClarity;
+        this.chatTabQolModule = chatTabQol;
     }
-
-    // ------------------------------------------------------------------
-    // Boot
-    // ------------------------------------------------------------------
 
     public static JayverClientState boot() {
         FabricLoader loader = FabricLoader.getInstance();
         ConfigStore store = new ConfigStore(loader.getGameDir());
         JayverConfig config = store.load();
 
+        HitColorModule hitColor = new HitColorModule();
+        ParticleMultiplierModule particleMultiplier = new ParticleMultiplierModule();
+        CustomHitboxesModule customHitboxes = new CustomHitboxesModule();
+        CustomCrosshairModule customCrosshair = new CustomCrosshairModule();
+        ViewmodelTweakModule viewmodelTweak = new ViewmodelTweakModule();
+        NoHurtCamModule noHurtCam = new NoHurtCamModule();
+        LowFireModule lowFire = new LowFireModule();
+        DynamicFovModule dynamicFov = new DynamicFovModule();
+        SnaplookModule snaplook = new SnaplookModule();
         SmoothZoomModule zoom = new SmoothZoomModule();
-        FullbrightModule fullbright = new FullbrightModule();
         FreelookModule freelook = new FreelookModule();
         ToggleSprintModule toggleSprint = new ToggleSprintModule();
         ToggleSneakModule toggleSneak = new ToggleSneakModule();
+        FullbrightModule fullbright = new FullbrightModule();
         TimeChangerModule timeChanger = new TimeChangerModule();
-        LowFireModule lowFire = new LowFireModule();
-        NoHurtCamModule noHurtCam = new NoHurtCamModule();
+        WeatherChangerModule weatherChanger = new WeatherChangerModule();
+        VisualClarityModule visualClarity = new VisualClarityModule();
+        ChatTabQolModule chatTabQol = new ChatTabQolModule();
 
         ModuleRegistry registry = new ModuleRegistry();
+        registry.register(hitColor);
+        registry.register(particleMultiplier);
+        registry.register(customHitboxes);
+        registry.register(customCrosshair);
+        registry.register(viewmodelTweak);
+        registry.register(noHurtCam);
+        registry.register(lowFire);
+        registry.register(dynamicFov);
+        registry.register(snaplook);
         registry.register(zoom);
-        registry.register(fullbright);
         registry.register(freelook);
         registry.register(toggleSprint);
         registry.register(toggleSneak);
+        registry.register(fullbright);
         registry.register(timeChanger);
-        registry.register(lowFire);
-        registry.register(noHurtCam);
+        registry.register(weatherChanger);
+        registry.register(visualClarity);
+        registry.register(chatTabQol);
 
         for (Map.Entry<String, JayverConfig.ModuleState> entry : config.modules.entrySet()) {
             registry.get(entry.getKey()).ifPresent(module -> {
@@ -131,22 +187,21 @@ public final class JayverClientState {
             });
         }
 
+        KeybindManager keybinds = new KeybindManager();
+        keybinds.registerModules(registry);
+        keybinds.loadFrom(config.keybinds);
+
         FairPlayManager fairPlay = FairPlayManager.withDefaults(registry);
 
-        JayverClientState state = new JayverClientState(store, config, registry,
-                zoom, fullbright, freelook, toggleSprint, toggleSneak, timeChanger, lowFire, noHurtCam, fairPlay);
+        JayverClientState state = new JayverClientState(store, config, registry, keybinds, fairPlay,
+                hitColor, particleMultiplier, customHitboxes, customCrosshair, viewmodelTweak,
+                noHurtCam, lowFire, dynamicFov, snaplook, zoom, freelook, toggleSprint, toggleSneak,
+                fullbright, timeChanger, weatherChanger, visualClarity, chatTabQol);
 
-        // HUD defaults, then persisted overrides (unknown ids are ignored).
-        // HUD defaults (client-core pixel stack — gap-stable at every GUI
-        // scale), then persisted overrides (unknown ids are ignored).
         for (HudWidget widget : HudDefaults.widgets()) {
             state.hud.register(widget);
         }
         state.hud.applyState(config.hud, guiWidth(), guiHeight());
-        // During onInitializeClient() the window does not exist yet, so the
-        // conversion above may have used the 854x480 fallback. Re-apply the
-        // saved layout on the first tick with a real window so positions
-        // match the actual GUI scale.
         state.hudNeedsReapply = !config.hud.isEmpty() && !windowReady();
 
         state.ipc = state.startIpc();
@@ -172,10 +227,6 @@ public final class JayverClientState {
         ).orElse(null);
     }
 
-    // ------------------------------------------------------------------
-    // Lifecycle hooks
-    // ------------------------------------------------------------------
-
     public void tick(MinecraftClient client) {
         if (hudNeedsReapply && windowReady()) {
             hudNeedsReapply = false;
@@ -186,10 +237,19 @@ public final class JayverClientState {
         toggleSprintModule.tick(client);
         toggleSneakModule.tick(client);
         timeChangerModule.tick(client);
+        if (client.player != null) {
+            float hp = client.player.getHealth();
+            if (lastPlayerHealth >= 0.0f && hp < lastPlayerHealth) {
+                combat.onLocalDamage(System.currentTimeMillis());
+            }
+            lastPlayerHealth = hp;
+        } else {
+            lastPlayerHealth = -1.0f;
+            combat.clear();
+        }
         sendFrameSample(client);
     }
 
-    /** Called once per rendered frame from the in-game HUD mixin. */
     public void frameTick() {
         long now = System.nanoTime();
         if (lastFrameNanos != 0L) {
@@ -204,10 +264,14 @@ public final class JayverClientState {
 
     public void onJoinServer(String serverAddress) {
         fairPlay.onJoin(serverAddress);
+        combat.clear();
+        chatTabQolModule.resetRepeats();
     }
 
     public void onDisconnect() {
         fairPlay.onDisconnect();
+        combat.clear();
+        chatTabQolModule.resetRepeats();
     }
 
     public void shutdown() {
@@ -216,10 +280,6 @@ public final class JayverClientState {
             ipc.close();
         }
     }
-
-    // ------------------------------------------------------------------
-    // IPC
-    // ------------------------------------------------------------------
 
     private void onIpcMessage(JsonObject message) {
         try {
@@ -238,7 +298,6 @@ public final class JayverClientState {
                 case JcipCodec.TYPE_HUD_OPEN_EDITOR -> MinecraftClient.getInstance().execute(() ->
                         MinecraftClient.getInstance().setScreen(new JayverHudEditorScreen(null)));
                 default -> {
-                    // Unknown or unsupported types are ignored silently.
                 }
             }
         } catch (JcipException | UnsupportedOperationException | IllegalStateException ex) {
@@ -246,12 +305,6 @@ public final class JayverClientState {
         }
     }
 
-    /**
-     * Applies a {@code module/set} request. Fair-play locks quietly reject
-     * re-enabling a restricted module.
-     *
-     * @param enabled {@code null} to leave the toggle untouched
-     */
     public void applyModuleSet(String id, Boolean enabled, JsonObject settings) {
         Optional<ClientModule> found = registry.get(id);
         if (found.isEmpty()) {
@@ -277,7 +330,7 @@ public final class JayverClientState {
         }
         if (enabled != null) {
             if (enabled && fairPlay.isLocked(id)) {
-                return; // quietly refused on a restricted server
+                return;
             }
             module.setEnabled(enabled);
         }
@@ -310,15 +363,9 @@ public final class JayverClientState {
                 dimension)));
     }
 
-    // ------------------------------------------------------------------
-    // Config persistence
-    // ------------------------------------------------------------------
-
-    /** Screen size used before the window exists (client init). */
     private static final int FALLBACK_WIDTH = 854;
     private static final int FALLBACK_HEIGHT = 480;
 
-    /** True once Minecraft and its window are both available. */
     private static boolean windowReady() {
         MinecraftClient mc = MinecraftClient.getInstance();
         return mc != null && mc.getWindow() != null;
@@ -340,7 +387,6 @@ public final class JayverClientState {
         return mc.getWindow().getScaledHeight();
     }
 
-    /** Writes modules + HUD layout back to {@code jayver-client.json}. */
     public void save() {
         config.hud.clear();
         config.hud.addAll(hud.toState(guiWidth(), guiHeight()));
@@ -352,6 +398,9 @@ public final class JayverClientState {
         config.modules.clear();
         config.modules.putAll(modules);
 
+        config.keybinds.clear();
+        config.keybinds.putAll(keybinds.toConfigMap());
+
         try {
             store.save(config);
         } catch (IOException ex) {
@@ -359,11 +408,6 @@ public final class JayverClientState {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Notices
-    // ------------------------------------------------------------------
-
-    /** Shows a quiet monochrome notice for three seconds. */
     public void showNotice(String text) {
         if (text == null || text.isBlank()) {
             return;
@@ -372,7 +416,6 @@ public final class JayverClientState {
         this.noticeUntilMs = System.currentTimeMillis() + 3_000L;
     }
 
-    /** @return the active notice text, or {@code null} when none is shown. */
     public String activeNotice() {
         if (noticeText == null || System.currentTimeMillis() > noticeUntilMs) {
             return null;
@@ -380,67 +423,31 @@ public final class JayverClientState {
         return noticeText;
     }
 
-    // ------------------------------------------------------------------
-    // Accessors
-    // ------------------------------------------------------------------
-
-    public ModuleRegistry registry() {
-        return registry;
-    }
-
-    public FairPlayManager fairPlay() {
-        return fairPlay;
-    }
-
-    public FrameTelemetryEngine telemetry() {
-        return telemetry;
-    }
-
-    public HudLayout hud() {
-        return hud;
-    }
-
-    public ClickTracker clicks() {
-        return clicks;
-    }
-
-    public JayverConfig config() {
-        return config;
-    }
-
-    public SmoothZoomModule zoomModule() {
-        return zoomModule;
-    }
-
-    public FullbrightModule fullbrightModule() {
-        return fullbrightModule;
-    }
-
-    public FreelookModule freelookModule() {
-        return freelookModule;
-    }
-
-    public ToggleSprintModule toggleSprintModule() {
-        return toggleSprintModule;
-    }
-
-    public ToggleSneakModule toggleSneakModule() {
-        return toggleSneakModule;
-    }
-
-    public TimeChangerModule timeChangerModule() {
-        return timeChangerModule;
-    }
-
-    public LowFireModule lowFireModule() {
-        return lowFireModule;
-    }
-
-    public NoHurtCamModule noHurtCamModule() {
-        return noHurtCamModule;
-    }
-
-    public JayverIpcClient ipc() {
-        return ipc;
-    }
+    public ModuleRegistry registry() { return registry; }
+    public KeybindManager keybinds() { return keybinds; }
+    public FairPlayManager fairPlay() { return fairPlay; }
+    public FrameTelemetryEngine telemetry() { return telemetry; }
+    public HudLayout hud() { return hud; }
+    public ClickTracker clicks() { return clicks; }
+    public CombatTracker combat() { return combat; }
+    public JayverConfig config() { return config; }
+    public HitColorModule hitColorModule() { return hitColorModule; }
+    public ParticleMultiplierModule particleMultiplierModule() { return particleMultiplierModule; }
+    public CustomHitboxesModule customHitboxesModule() { return customHitboxesModule; }
+    public CustomCrosshairModule customCrosshairModule() { return customCrosshairModule; }
+    public ViewmodelTweakModule viewmodelTweakModule() { return viewmodelTweakModule; }
+    public NoHurtCamModule noHurtCamModule() { return noHurtCamModule; }
+    public LowFireModule lowFireModule() { return lowFireModule; }
+    public DynamicFovModule dynamicFovModule() { return dynamicFovModule; }
+    public SnaplookModule snaplookModule() { return snaplookModule; }
+    public SmoothZoomModule zoomModule() { return zoomModule; }
+    public FreelookModule freelookModule() { return freelookModule; }
+    public ToggleSprintModule toggleSprintModule() { return toggleSprintModule; }
+    public ToggleSneakModule toggleSneakModule() { return toggleSneakModule; }
+    public FullbrightModule fullbrightModule() { return fullbrightModule; }
+    public TimeChangerModule timeChangerModule() { return timeChangerModule; }
+    public WeatherChangerModule weatherChangerModule() { return weatherChangerModule; }
+    public VisualClarityModule visualClarityModule() { return visualClarityModule; }
+    public ChatTabQolModule chatTabQolModule() { return chatTabQolModule; }
+    public JayverIpcClient ipc() { return ipc; }
 }

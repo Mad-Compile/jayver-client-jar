@@ -239,4 +239,64 @@ public final class Theme {
         context.text(fonts, value, x, y, color, false);
         return x;
     }
+
+    // ------------------------------------------------------------------
+    // Authentic Dark Minecraft-Native palette & beveled primitives
+    // ------------------------------------------------------------------
+
+    public static final int MC_OUTER_BORDER = 0xFF0B0C10;
+    public static final int MC_HIGHLIGHT = 0xFF3A3F4B;
+    public static final int MC_SHADOW = 0xFF14171E;
+    public static final int MC_BODY = 0xFF171A21;
+    public static final int MC_WELL = 0xFF101217;
+    public static final int MC_SLOT = 0xFF1E222B;
+    public static final int MC_SLOT_HOVER = 0xFF282E3B;
+    public static final int MC_SLOT_ACTIVE = 0xFF2B3548;
+    public static final int MC_ACCENT = 0xFF4ADE80;
+    public static final int MC_ACCENT_DARK = 0xFF1D4ED8;
+    public static final int MC_WARN = 0xFFFBBF24;
+    public static final int MC_DANGER = 0xFFF87171;
+    public static final int MC_TEXT = 0xFFFFFFFF;
+    public static final int MC_TEXT_LORE = 0xFFA8B0BF;
+    public static final int MC_TEXT_SUBTLE = 0xFF7C8596;
+
+    /** Crisp pixel-aligned beveled dark-MC frame (outer #0B0C10, inner highlight/shadow). */
+    public static void bevelPanel(GuiGraphicsExtractor ctx, int x, int y, int w, int h, int fill) {
+        ctx.fill(x, y, x + w, y + h, MC_OUTER_BORDER);
+        ctx.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
+        // Inner top/left highlight, bottom/right shadow.
+        ctx.fill(x + 1, y + 1, x + w - 1, y + 2, MC_HIGHLIGHT);
+        ctx.fill(x + 1, y + 1, x + 2, y + h - 1, MC_HIGHLIGHT);
+        ctx.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, MC_SHADOW);
+        ctx.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, MC_SHADOW);
+    }
+
+    /** Recessed dark-MC list well / input box (inverted bevel). */
+    public static void bevelWell(GuiGraphicsExtractor ctx, int x, int y, int w, int h, boolean focused) {
+        ctx.fill(x, y, x + w, y + h, focused ? MC_ACCENT : MC_OUTER_BORDER);
+        ctx.fill(x + 1, y + 1, x + w - 1, y + h - 1, MC_WELL);
+        // Inverted bevel: shadow top/left, subtle highlight bottom/right.
+        ctx.fill(x + 1, y + 1, x + w - 1, y + 2, 0xFF07080B);
+        ctx.fill(x + 1, y + 1, x + 2, y + h - 1, 0xFF07080B);
+        ctx.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, 0xFF232732);
+        ctx.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, 0xFF232732);
+    }
+
+    /** Dark-MC slot/card/button with crisp bevel and optional active 2px accent bar. */
+    public static void bevelSlot(GuiGraphicsExtractor ctx, int x, int y, int w, int h, boolean hover, boolean active) {
+        int fill = active ? MC_SLOT_ACTIVE : (hover ? MC_SLOT_HOVER : MC_SLOT);
+        bevelPanel(ctx, x, y, w, h, fill);
+        if (active) {
+            ctx.fill(x + 1, y + 2, x + 3, y + h - 2, MC_ACCENT);
+        }
+    }
+
+    /** Crisp native MC text with drop shadow. */
+    public static void mcText(GuiGraphicsExtractor ctx, String value, int x, int y, int color) {
+        ctx.text(textRenderer(), value, x, y, color, true);
+    }
+
+    public static int mcWidth(String value) {
+        return textRenderer().width(value);
+    }
 }

@@ -147,9 +147,14 @@ class HudDefaultsTest {
                     "cps must clear the hotbar at width " + w);
 
             HudWidget armor = layout.get("armor").orElseThrow();
+            assertEquals(HudAnchor.BOTTOM_RIGHT, armor.anchor(), "armor must anchor bottom-right");
+            assertTrue(armor.pixelX(w) >= CHAT_RIGHT, "armor must clear chat at width " + w);
             assertTrue(armor.pixelX(w) >= w / 2 + 91 || armor.pixelY(h) + 24 <= h - 22
                             || armor.pixelY(h) >= h - 22,
                     "armor must clear the hotbar at width " + w);
+
+            HudWidget target = layout.get("target_hud").orElseThrow();
+            assertTrue(target.pixelX(w) >= CHAT_RIGHT, "target_hud must clear chat at width " + w);
         }
     }
 
@@ -158,17 +163,23 @@ class HudDefaultsTest {
         HudLayout layout = layout();
         HudWidget fps = layout.get("fps").orElseThrow();
         HudWidget keystrokes = layout.get("keystrokes").orElseThrow();
+        HudWidget armor = layout.get("armor").orElseThrow();
 
         fps.setVisible(false);
         keystrokes.setVisible(true);
         keystrokes.setPixelPosition(100, 100, 960, 540);
+        armor.setVisible(true);
+        armor.setPixelPosition(100, 200, 960, 540);
 
         layout.resetToDefaults();
 
         assertTrue(fps.isVisible(), "fps visible after reset");
         assertFalse(keystrokes.isVisible(), "keystrokes hidden after reset");
+        assertFalse(armor.isVisible(), "armor hidden after reset");
         // BOTTOM_RIGHT: left edge = width - insetX - widgetWidth.
         assertEquals(960 - 8 - 72, keystrokes.pixelX(960), "keystrokes x restored");
-        assertEquals(540 - 28 - 74, keystrokes.pixelY(540), "keystrokes y restored");
+        assertEquals(540 - 56 - 74, keystrokes.pixelY(540), "keystrokes y restored");
+        assertEquals(960 - 8 - 110, armor.pixelX(960), "armor x restored");
+        assertEquals(540 - 8 - 24, armor.pixelY(540), "armor y restored");
     }
 }

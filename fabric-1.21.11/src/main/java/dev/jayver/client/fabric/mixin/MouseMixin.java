@@ -2,10 +2,12 @@ package dev.jayver.client.fabric.mixin;
 
 import dev.jayver.client.fabric.JayverClientMod;
 import dev.jayver.client.fabric.JayverClientState;
+import dev.jayver.client.fabric.JayverKeybinds;
 import dev.jayver.client.fabric.freelook.FreelookState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.Mouse;
 import net.minecraft.client.input.MouseInput;
+import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,14 +15,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * CPS sampling on button presses and freelook camera orbit: while freelook
- * is active the vanilla look update is cancelled, its cursor deltas are
- * consumed by the orbit instead, and the player never turns.
+ * Mouse hooks (Yarn 1.21.11): CPS sampling, per-module mouse binds (incl. M4/M5),
+ * scroll-wheel zoom adjustment, and Freelook cursor consumption.
  */
 @Mixin(Mouse.class)
 public abstract class MouseMixin {
-
-    private static final int GLFW_PRESS = 1;
 
     @Shadow
     private double cursorDeltaX;
@@ -30,12 +29,25 @@ public abstract class MouseMixin {
 
     @Inject(method = "onMouseButton", at = @At("HEAD"))
     private void jayver$sampleClick(long window, MouseInput input, int action, CallbackInfo ci) {
-        if (action != GLFW_PRESS) {
+        JayverClientState state = JayverClientMod.state();
+        if (state == null) {
             return;
         }
+        int btn = input.button();
+        if (action == GLFW.GLFW_PRESS) {
+            state.clicks().click(btn);
+            JayverKeybinds.onRawInput(MinecraftClient.getInstance(), state, btn, true, true);
+        } else if (action == GLFW.GLFW_RELEASE) {
+            JayverKeybinds.onRawInput(MinecraftClient.getInstance(), state, btn, true, false);
+        }
+    }
+
+    @Inject(method = "onMouseScroll", at = @At("HEAD"), cancellable = true, require = 0)
+    private void jayver$zoomScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
         JayverClientState state = JayverClientMod.state();
-        if (state != null) {
-            state.clicks().click(input.button());
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (state != null && client.currentScreen == null && state.zoomModule().handleScroll(vertical)) {
+            ci.cancel();
         }
     }
 

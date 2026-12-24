@@ -1,6 +1,7 @@
 package dev.jayver.client.fabric26.modules;
 
 import dev.jayver.client.core.modules.ClientModule;
+import dev.jayver.client.core.modules.ModuleCategory;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -13,7 +14,8 @@ public final class ToggleSprintModule extends ClientModule {
 
     public ToggleSprintModule() {
         super("toggle_sprint", "Toggle Sprint",
-                "Keeps you sprinting while moving forward — no need to hold Ctrl");
+                "Automatically sprints while moving forward without holding the sprint key.",
+                ModuleCategory.MOVEMENT);
     }
 
     /** Called once per client tick from {@code JayverClientState#tick}. */

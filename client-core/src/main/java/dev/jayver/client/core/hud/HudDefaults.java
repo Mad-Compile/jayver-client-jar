@@ -33,11 +33,17 @@ public final class HudDefaults {
                 new HudWidget("clock", "Clock", HudAnchor.TOP_LEFT, EDGE_PX, 42, 64, 10, false),
                 new HudWidget("direction", "Direction", HudAnchor.TOP_LEFT, EDGE_PX, 54, 72, 10, false),
                 new HudWidget("effects", "Status Effects", HudAnchor.TOP_LEFT, EDGE_PX, 66, 140, 36, false),
-                // Top-right column.
+                new HudWidget("combo", "Combo Counter", HudAnchor.TOP_LEFT, EDGE_PX, 104, 68, 10, false),
+                new HudWidget("reach", "Reach Display", HudAnchor.TOP_LEFT, EDGE_PX, 116, 78, 10, false),
+                new HudWidget("cooldowns", "Cooldowns", HudAnchor.TOP_LEFT, EDGE_PX, 128, 96, 28, false),
+                new HudWidget("pvp_items", "PvP Items", HudAnchor.TOP_LEFT, EDGE_PX, 158, 102, 18, false),
+                // Top-right column (kept compact and clear of the scoreboard sidebar).
                 new HudWidget("ping", "Ping", HudAnchor.TOP_RIGHT, EDGE_PX, 6, 72, 10, false),
-                new HudWidget("armor", "Armor & Tools", HudAnchor.TOP_RIGHT, EDGE_PX, 20, 140, 24, false),
-                // Bottom-right: keystrokes stacked above CPS (clear of chat & hotbar).
-                new HudWidget("keystrokes", "Keystrokes", HudAnchor.BOTTOM_RIGHT, 8, 28, 72, 74, false),
-                new HudWidget("cps", "CPS", HudAnchor.BOTTOM_RIGHT, 8, 8, 72, 14, false));
+                new HudWidget("target_hud", "Target HUD", HudAnchor.TOP_RIGHT, EDGE_PX, 22, 128, 36, false),
+                // Bottom-right: Armor beside the hotbar, clear of the right-side scoreboard,
+                // with CPS and Keystrokes stacked cleanly above it.
+                new HudWidget("keystrokes", "Keystrokes", HudAnchor.BOTTOM_RIGHT, 8, 56, 72, 74, false),
+                new HudWidget("cps", "CPS", HudAnchor.BOTTOM_RIGHT, 8, 36, 72, 14, false),
+                new HudWidget("armor", "Armor & Tools", HudAnchor.BOTTOM_RIGHT, 8, 8, 110, 24, false));
     }
 }

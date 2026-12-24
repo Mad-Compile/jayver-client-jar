@@ -1,16 +1,18 @@
 package dev.jayver.client.fabric.modules;
 
 import dev.jayver.client.core.modules.ClientModule;
+import dev.jayver.client.core.modules.ModuleCategory;
 
-/**
- * No Hurt Cam — disables the damage camera tilt (and the death tilt) so taking
- * a hit never swings the view. The {@code GameRendererMixin} cancels
- * {@code tiltViewWhenHurt} while this module is enabled.
- */
 public final class NoHurtCamModule extends ClientModule {
 
     public NoHurtCamModule() {
         super("no_hurt_cam", "No Hurt Cam",
-                "Disables the damage camera tilt");
+                "Scale down or completely remove the camera tilt when taking damage.",
+                ModuleCategory.COMBAT);
+        settings().defineInt("intensity", 0, 0, 100);
+    }
+
+    public float tiltScale() {
+        return isEnabled() ? settings().getInt("intensity") / 100.0f : 1.0f;
     }
 }

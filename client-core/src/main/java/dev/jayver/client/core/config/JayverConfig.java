@@ -17,7 +17,7 @@ import java.util.Map;
 public final class JayverConfig {
 
     /** Schema version — bumped when the on-disk shape changes incompatibly. */
-    public static final int CURRENT_VERSION = 2;
+    public static final int CURRENT_VERSION = 3;
 
     /** In-game HUD rendering style. */
     public enum HudStyle {
@@ -39,6 +39,9 @@ public final class JayverConfig {
     /** moduleId → persisted module state. */
     public Map<String, ModuleState> modules = new LinkedHashMap<>();
 
+    /** bindId → persisted keybind ({@code key:<glfw>}, {@code mouse:<btn>}, or {@code none}) + mode. */
+    public Map<String, KeybindState> keybinds = new LinkedHashMap<>();
+
     /** Persisted HUD layout, applied over the registered widget defaults. */
     public List<HudWidgetState> hud = new ArrayList<>();
 
@@ -58,6 +61,18 @@ public final class JayverConfig {
         public boolean showCoordsBiome = false;
         /** 24-hour clock instead of 12-hour. */
         public boolean clock24h = false;
+        /** Show subtle action-bar feedback when toggling a module via keybind. */
+        public boolean bindFeedback = true;
+        /** Show embedded CPS counts inside Keystrokes LMB/RMB keys. */
+        public boolean keystrokesShowCps = true;
+        /** Show numeric durability values under Armor HUD icons. */
+        public boolean armorNumericDurability = true;
+        /** PvP item counter toggles. */
+        public boolean pvpItemsTotems = true;
+        public boolean pvpItemsGapples = true;
+        public boolean pvpItemsPearls = true;
+        public boolean pvpItemsArrows = true;
+        public boolean pvpItemsCrystals = true;
 
         // Safe, Sodium-compatible performance toggles.
         /** Cap FPS when unfocused (15), minimized (1), or in menus (60). Auto-yields to Dynamic FPS. */
@@ -68,6 +83,20 @@ public final class JayverConfig {
         public boolean reduceRainParticles = false;
         /** Skip ground shadow decals under entities in crowded areas. */
         public boolean disableEntityShadows = false;
+    }
+
+    /** Persisted keybind entry. */
+    public static final class KeybindState {
+        public String bind = "none";
+        public String mode = "TOGGLE";
+
+        public KeybindState() {
+        }
+
+        public KeybindState(String bind, String mode) {
+            this.bind = bind == null ? "none" : bind;
+            this.mode = mode == null ? "TOGGLE" : mode;
+        }
     }
 
     /** Per-module persisted state. */

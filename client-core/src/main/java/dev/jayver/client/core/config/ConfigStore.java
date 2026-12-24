@@ -89,15 +89,38 @@ public final class ConfigStore {
             if (config.modules == null) {
                 config.modules = new java.util.LinkedHashMap<>();
             }
+            if (config.keybinds == null) {
+                config.keybinds = new java.util.LinkedHashMap<>();
+            }
             if (config.hud == null) {
                 config.hud = new java.util.ArrayList<>();
             }
             if (config.version < JayverConfig.CURRENT_VERSION) {
-                // Migrate legacy v1 layouts to the minimal v2 NATIVE HUD defaults.
-                config.hud = new java.util.ArrayList<>();
-                config.client.hudStyle = JayverConfig.HudStyle.NATIVE;
-                config.client.showFpsLow = false;
-                config.client.showCoordsBiome = false;
+                if (config.version < 2) {
+                    // Migrate legacy v1 layouts to the minimal v2+ NATIVE HUD defaults.
+                    config.hud = new java.util.ArrayList<>();
+                    config.client.hudStyle = JayverConfig.HudStyle.NATIVE;
+                    config.client.showFpsLow = false;
+                    config.client.showCoordsBiome = false;
+                }
+                if (config.version < 3) {
+                    // Seed default global keybinds while keeping any user-provided entries.
+                    for (var entry : dev.jayver.client.core.keybinds.KeybindManager.defaultGlobalConfigMap().entrySet()) {
+                        config.keybinds.putIfAbsent(entry.getKey(), entry.getValue());
+                    }
+                    // Older JSON documents lacked bindFeedback — default it on.
+                    try {
+                        JsonElement root = JsonParser.parseString(json);
+                        if (root != null && root.isJsonObject()
+                                && root.getAsJsonObject().has("client")
+                                && root.getAsJsonObject().get("client").isJsonObject()
+                                && !root.getAsJsonObject().getAsJsonObject("client").has("bindFeedback")) {
+                            config.client.bindFeedback = true;
+                        }
+                    } catch (JsonParseException | IllegalStateException ignored) {
+                        config.client.bindFeedback = true;
+                    }
+                }
                 config.version = JayverConfig.CURRENT_VERSION;
                 try {
                     save(config);

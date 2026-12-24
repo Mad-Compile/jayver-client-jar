@@ -209,6 +209,36 @@ class ConfigPersistenceTest {
     }
 
     @Test
+    void migratesV2ConfigToV3PreservingHudAndSeedingKeybinds() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String v2 = "{\"version\": 2, \"client\": {\"customTitleScreen\": true, \"hudStyle\": \"PILL\"},"
+                + " \"modules\": {}, \"hud\": [{\"id\": \"fps\", \"x\": 0.01, \"y\": 0.02, \"scale\": 1.0, \"visible\": true}]}";
+        Files.writeString(configFile(), v2, StandardCharsets.UTF_8);
+
+        JayverConfig migrated = store.load();
+
+        assertEquals(JayverConfig.CURRENT_VERSION, migrated.version);
+        assertEquals(JayverConfig.HudStyle.PILL, migrated.client.hudStyle, "v2 HUD style preserved");
+        assertEquals(1, migrated.hud.size(), "v2 HUD layout preserved");
+        assertTrue(migrated.client.bindFeedback, "bindFeedback defaults to true");
+        assertTrue(migrated.keybinds.containsKey("global.menu"), "default menu keybind seeded");
+        assertTrue(migrated.keybinds.containsKey("global.snaplook"), "default snaplook keybind seeded");
+    }
+
+    @Test
+    void roundTripsKeybindEntries() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        JayverConfig config = JayverConfig.defaults();
+        config.keybinds.put("global.freelook", new JayverConfig.KeybindState("mouse:3", "TOGGLE"));
+        store.save(config);
+
+        JayverConfig loaded = store.load();
+        assertEquals("mouse:3", loaded.keybinds.get("global.freelook").bind);
+        assertEquals("TOGGLE", loaded.keybinds.get("global.freelook").mode);
+    }
+
+    @Test
     void newerSchemaFileLoadsAsDefaultsWithoutBeingTouched() throws IOException {
         ConfigStore store = new ConfigStore(gameDir);
         Files.createDirectories(configFile().getParent());
