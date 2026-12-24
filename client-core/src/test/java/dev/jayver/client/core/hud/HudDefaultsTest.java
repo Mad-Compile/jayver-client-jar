@@ -172,7 +172,8 @@ class HudDefaultsTest {
 
         assertTrue(fps.isVisible(), "fps visible after reset");
         assertFalse(keystrokes.isVisible(), "keystrokes hidden after reset");
-        assertEquals(8, keystrokes.pixelX(960), "keystrokes x restored");
+        // BOTTOM_RIGHT: left edge = width - insetX - widgetWidth.
+        assertEquals(960 - 8 - 72, keystrokes.pixelX(960), "keystrokes x restored");
         assertEquals(540 - 30 - 74, keystrokes.pixelY(540), "keystrokes y restored");
     }
 }
