@@ -41,7 +41,7 @@ public final class JayverOverlayScreen extends Screen {
 
     private static final int MAX_PANEL_W = 780;
     private static final int MAX_PANEL_H = 470;
-    private static final int RAIL_W = 108;
+    private static final int RAIL_W = 116;
     private static final int FOOTER_H = 22;
     private static final int SETTING_H = 22;
     private static final int CARD_GAP = 6;
@@ -89,8 +89,8 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     protected void init() {
-        panelW = Math.min(MAX_PANEL_W, Math.max(320, width - 20));
-        panelH = Math.min(MAX_PANEL_H, Math.max(220, height - 20));
+        panelW = Math.min(MAX_PANEL_W, Math.max(260, width - 16));
+        panelH = Math.min(MAX_PANEL_H, Math.max(150, height - 16));
         panelX = (width - panelW) / 2;
         panelY = (height - panelH) / 2;
 
@@ -107,9 +107,15 @@ public final class JayverOverlayScreen extends Screen {
         searchW = contentW;
         searchH = 18;
         if (section == Section.MODULES) {
-            // Header title (14) + search (18 + 5) + category pills (18 + 6) = 61
+            int catRows = countCategoryRows();
             wellX = contentX;
-            wellY = searchY + searchH + 26;
+            wellY = searchY + searchH + 5 + catRows * 20 + 3;
+            wellW = contentW;
+            wellH = Math.max(40, footerY - 8 - wellY);
+        } else if (section == Section.KEYBINDS) {
+            // Two-line header: title + muted hint sub-line beneath it so zero overlap at any width.
+            wellX = contentX;
+            wellY = contentY + 26;
             wellW = contentW;
             wellH = Math.max(40, footerY - 8 - wellY);
         } else {
@@ -118,6 +124,20 @@ public final class JayverOverlayScreen extends Screen {
             wellW = contentW;
             wellH = Math.max(40, footerY - 8 - wellY);
         }
+    }
+
+    private int countCategoryRows() {
+        int rows = 1;
+        int cx = contentX + Theme.mcWidth("All") + 16;
+        for (ModuleCategory cat : ModuleCategory.values()) {
+            int pw = Theme.mcWidth(cat.label()) + 12;
+            if (cx > contentX && cx + pw > contentX + contentW) {
+                cx = contentX;
+                rows++;
+            }
+            cx += pw + 4;
+        }
+        return rows;
     }
 
     @Override
@@ -160,9 +180,9 @@ public final class JayverOverlayScreen extends Screen {
         ctx.fill(rx, ry, rx + rw, panelY + panelH - 2, Theme.MC_WELL);
         ctx.fill(rx + rw, ry, rx + rw + 1, panelY + panelH - 2, Theme.MC_OUTER_BORDER);
 
-        Theme.mcText(ctx, "JAYVER", rx + 10, ry + 10, Theme.MC_TEXT);
-        int dotX = rx + 10 + Theme.mcWidth("JAYVER") + 5;
-        ctx.fill(dotX, ry + 12, dotX + 4, ry + 16, Theme.MC_ACCENT);
+        Theme.mcText(ctx, "JAYVER CLIENT", rx + 8, ry + 10, Theme.MC_TEXT);
+        int dotX = Math.min(rx + rw - 8, rx + 8 + Theme.mcWidth("JAYVER CLIENT") + 4);
+        ctx.fill(dotX, ry + 12, dotX + 3, ry + 15, Theme.MC_ACCENT);
 
         String[] labels = {"Modules", "HUD", "Keybinds", "Settings"};
         Section[] sections = {Section.MODULES, Section.HUD, Section.KEYBINDS, Section.SETTINGS};
@@ -209,11 +229,17 @@ public final class JayverOverlayScreen extends Screen {
         // Unified dark-MC search box (strictly above wellY).
         drawSearchBar(ctx, mouseX, mouseY);
 
-        // Category filter bar (All, Combat, Movement, Visual, HUD, QoL).
+        // Category filter bar (wraps cleanly on narrow widths / high GUI scales).
         int catY = searchY + searchH + 5;
         int cx = contentX;
+        int allW = Theme.mcWidth("All") + 12;
         cx = drawCategoryPill(ctx, "All", null, cx, catY, mouseX, mouseY);
         for (ModuleCategory cat : ModuleCategory.values()) {
+            int pw = Theme.mcWidth(cat.label()) + 12;
+            if (cx > contentX && cx + pw > contentX + contentW) {
+                cx = contentX;
+                catY += 20;
+            }
             cx = drawCategoryPill(ctx, cat.label(), cat, cx, catY, mouseX, mouseY);
         }
 
@@ -516,8 +542,9 @@ public final class JayverOverlayScreen extends Screen {
 
     private void drawHudPane(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
         Theme.mcText(ctx, "HUD WIDGETS", contentX, contentY + 2, Theme.MC_TEXT);
-        String hint = "drag positions in HUD Editor";
-        Theme.mcText(ctx, hint, contentX + contentW - Theme.mcWidth(hint), contentY + 2, Theme.MC_TEXT_SUBTLE);
+        if (contentW >= Theme.mcWidth("HUD WIDGETS") + Theme.mcWidth("drag positions in HUD Editor") + 16) {
+            Theme.mcText(ctx, "drag positions in HUD Editor", contentX + contentW - Theme.mcWidth("drag positions in HUD Editor"), contentY + 2, Theme.MC_TEXT_SUBTLE);
+        }
 
         Theme.bevelWell(ctx, wellX, wellY, wellW, wellH, false);
         ctx.enableScissor(wellX + 2, wellY + 2, wellX + wellW - 2, wellY + wellH - 2);
@@ -561,9 +588,9 @@ public final class JayverOverlayScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void drawKeybindsPane(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        Theme.mcText(ctx, "KEYBINDS", contentX, contentY + 2, Theme.MC_TEXT);
-        String hint = "ESC cancels \u00b7 Backspace/Delete unbinds \u00b7 supports M4/M5";
-        Theme.mcText(ctx, hint, contentX + contentW - Theme.mcWidth(hint), contentY + 2, Theme.MC_TEXT_SUBTLE);
+        Theme.mcText(ctx, "KEYBINDS", contentX, contentY + 1, Theme.MC_TEXT);
+        String hint = Theme.textRenderer().plainSubstrByWidth("ESC cancels \u00b7 Backspace/Del unbinds \u00b7 M4/M5 supported", Math.max(40, contentW));
+        Theme.mcText(ctx, hint, contentX, contentY + 13, Theme.MC_TEXT_SUBTLE);
 
         JayverClientState state = JayverClient26Mod.state();
         if (state == null) {
@@ -582,7 +609,7 @@ public final class JayverOverlayScreen extends Screen {
         Set<String> conflicts = state.keybinds().conflicts();
 
         String[][] globals = {
-                {KeybindManager.GLOBAL_MENU, "Open Jayver Menu"},
+                {KeybindManager.GLOBAL_MENU, "Open Jayver Client Menu"},
                 {KeybindManager.GLOBAL_HUD_EDITOR, "Open HUD Editor"},
                 {KeybindManager.GLOBAL_ZOOM, "Smooth Zoom"},
                 {KeybindManager.GLOBAL_FREELOOK, "Freelook"},
@@ -628,15 +655,17 @@ public final class JayverOverlayScreen extends Screen {
         boolean capturing = bindId.equals(capturingBindId);
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
         Theme.bevelSlot(ctx, x, y, w, h, hover, capturing);
-        Theme.mcText(ctx, label, x + 8, y + 7, Theme.MC_TEXT);
-
+        int maxLabelW = Math.max(40, w - 156);
         if (conflict && !capturing) {
-            String warn = "\u26a0 Conflict";
-            Theme.mcText(ctx, warn, x + w - 160 - Theme.mcWidth(warn), y + 7, Theme.MC_WARN);
+            String warn = w >= 330 ? "\u26a0 Conflict" : "\u26a0";
+            int ww = Theme.mcWidth(warn);
+            Theme.mcText(ctx, warn, x + w - 152 - ww, y + 7, Theme.MC_WARN);
+            maxLabelW = Math.max(36, w - 160 - ww);
             if (hover) {
                 hoverTooltip = "Shares this key/button with another active bind.";
             }
         }
+        Theme.mcText(ctx, Theme.textRenderer().plainSubstrByWidth(label, maxLabelW), x + 8, y + 7, Theme.MC_TEXT);
 
         Keybind bind = state.keybinds().get(bindId);
         String modeTxt = bind.mode().name();
@@ -672,8 +701,9 @@ public final class JayverOverlayScreen extends Screen {
 
     private void drawSettingsPane(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
         Theme.mcText(ctx, "SETTINGS", contentX, contentY + 2, Theme.MC_TEXT);
-        String hint = "changes save instantly";
-        Theme.mcText(ctx, hint, contentX + contentW - Theme.mcWidth(hint), contentY + 2, Theme.MC_TEXT_SUBTLE);
+        if (contentW >= Theme.mcWidth("SETTINGS") + Theme.mcWidth("changes save instantly") + 16) {
+            Theme.mcText(ctx, "changes save instantly", contentX + contentW - Theme.mcWidth("changes save instantly"), contentY + 2, Theme.MC_TEXT_SUBTLE);
+        }
 
         JayverClientState state = JayverClient26Mod.state();
         if (state == null) {
@@ -706,6 +736,17 @@ public final class JayverOverlayScreen extends Screen {
         int rowH = 22;
         int y = wellY + pad - (int) scrollY;
         int totalH = pad;
+        if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
+            int w = wellW - pad * 2 - 4;
+            boolean hover = inside(mouseX, mouseY, wellX + pad, y, w, rowH);
+            Theme.bevelSlot(ctx, wellX + pad, y, w, rowH, hover, false);
+            Theme.mcText(ctx, "Background", wellX + pad + 8, y + 7, Theme.MC_TEXT);
+            String bgVal = dev.jayver.client.core.ui.BackgroundPool.displayName(c.backgroundMode) + " \u25b8";
+            Theme.mcText(ctx, bgVal, wellX + pad + w - Theme.mcWidth(bgVal) - 8, y + 7, Theme.MC_ACCENT);
+            hits.add(new Hit(wellX + pad, y, w, rowH, true, click -> JayverBackgrounds.cycleMode(minecraft)));
+        }
+        y += rowH + 3;
+        totalH += rowH + 3;
         for (int i = 0; i < labels.length; i++) {
             if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
                 int w = wellW - pad * 2 - 4;
@@ -788,7 +829,8 @@ public final class JayverOverlayScreen extends Screen {
                                   boolean warn, int mouseX, int mouseY, Consumer<MouseButtonEvent> action) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
         Theme.bevelPanel(ctx, x, y, w, h, warn ? 0xFF5A2020 : (hover ? Theme.MC_SLOT_HOVER : Theme.MC_SLOT));
-        Theme.mcText(ctx, label, x + (w - Theme.mcWidth(label)) / 2, y + (h - 8) / 2,
+        String shown = Theme.textRenderer().plainSubstrByWidth(label, Math.max(12, w - 6));
+        Theme.mcText(ctx, shown, x + (w - Theme.mcWidth(shown)) / 2, y + (h - 8) / 2,
                 warn ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
         hits.add(new Hit(x, y, w, h, false, action));
     }

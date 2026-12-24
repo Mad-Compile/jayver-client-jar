@@ -27,9 +27,9 @@ public abstract class PauseScreenMixin extends Screen {
 
     @Inject(method = "init", at = @At("TAIL"), require = 0)
     private void jayver$addJayverButton(CallbackInfo ci) {
-        this.addRenderableWidget(Button.builder(Component.literal("Jayver"), button ->
+        this.addRenderableWidget(Button.builder(Component.literal("Jayver Client"), button ->
                         Minecraft.getInstance().gui.setScreen(new JayverOverlayScreen()))
-                .bounds(12, 12, 86, 20)
+                .bounds(12, 12, 104, 20)
                 .build());
     }
 }

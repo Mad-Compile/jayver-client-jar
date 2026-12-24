@@ -19,6 +19,7 @@
     "InGameHudMixin",
     "InGameOverlayRendererMixin",
     "KeyboardMixin",
+    "LevelLoadingScreenMixin",
     "LightmapTextureManagerMixin",
     "LivingEntityRendererMixin",
     "MouseMixin",

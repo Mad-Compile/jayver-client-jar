@@ -1,21 +1,21 @@
 package dev.jayver.client.fabric.screen;
 
+import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.realms.gui.screen.RealmsMainScreen;
 import dev.jayver.client.core.ui.Ease;
-import dev.jayver.client.core.ui.HoverEase;
+import dev.jayver.client.core.ui.MotionState;
 import dev.jayver.client.fabric.JayverClientMod;
 import dev.jayver.client.fabric.JayverClientState;
-import dev.jayver.client.fabric.JayverIcons;
 import dev.jayver.client.fabric.Theme;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.Click;
+import dev.jayver.client.fabric.ui.JayverFx;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.gui.screen.option.LanguageOptionsScreen;
 import net.minecraft.client.gui.screen.option.OptionsScreen;
 import net.minecraft.client.gui.screen.world.SelectWorldScreen;
-import net.minecraft.client.realms.gui.screen.RealmsMainScreen;
-import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.gui.Click;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
@@ -23,50 +23,37 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Jayver's FastClient-grade matte obsidian title screen: plays the bundled
- * {@code title_bg.jvf} video (or {@code title_bg.png}) with live native GPU
- * blur (respecting {@code titleBackgroundBlur}) and zero cursor parallax,
- * framed by compact 20px matte obsidian chrome, crisp
- * 4x-supersampled thin-stroke icons ({@link JayverIcons}), an offline-aware
- * Realms/Mods button, and Material 3 eased hover transitions.
+ * Jayver Client title screen (Yarn 1.21.11): random/selected multi-background pool
+ * (or optional animated {@code title_bg.jvf}) with live native GPU blur and
+ * vignette, clean-room physical-pixel {@link JayverFx} tactile buttons,
+ * Material Symbols Rounded vector icons, and nanosecond exponential motion.
  */
 public final class JayverTitleScreen extends Screen {
 
-    private static final Identifier TITLE_BG_JVF = Identifier.of("jayver", "textures/ui/title_bg.jvf");
-    private static final Identifier TITLE_BG_JVF_TEX = Identifier.of("jayver", "dynamic/title_bg_jvf");
-    private static final Identifier TITLE_BG = Identifier.of("jayver", "textures/ui/title_bg.png");
-    private static final Identifier TITLE_VIGNETTE = Identifier.of("jayver", "textures/ui/title_vignette.png");
     private static final Identifier LOGO = Identifier.of("jayver", "textures/gui/logo_mark.png");
-
-    private static final int VIGNETTE_SRC = 256;
     private static final int MARK_SRC = 256;
 
-    // Palette.
     private static final int ACCOUNT_TEXT = 0xFFF4F4F6;
-    private static final int CAPTION = 0x70FFFFFF;
-    private static final int BTN_TEXT = 0xFFE5E7EB;
+    private static final int CAPTION = 0x80FFFFFF;
+    private static final int BTN_TEXT = 0xFFE8EBF0;
     private static final int BTN_TEXT_HOVER = 0xFFFFFFFF;
     private static final int ICON_IDLE = 0xB8FFFFFF;
     private static final int ICON_HOVER = 0xFFFFFFFF;
     private static final int QUIT_IDLE = 0xFFC5CBD4;
 
     private final List<Hit> hits = new ArrayList<>();
-    private final HoverEase ease = new HoverEase(Ease.STANDARD);
-
+    private final MotionState motion = new MotionState();
     private JvfBackgroundPlayer jvfPlayer;
-    private boolean bgChecked;
-    private boolean hasStaticBg;
-    private int staticBgW = 1920;
-    private int staticBgH = 1080;
+    private String pressedKey;
 
-    private record Hit(int x, int y, int w, int h, Runnable action) {
+    private record Hit(String key, int x, int y, int w, int h, Runnable action) {
         boolean contains(double mx, double my) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
     }
 
     public JayverTitleScreen() {
-        super(Text.literal("Jayver"));
+        super(Text.literal("Jayver Client"));
     }
 
     @Override
@@ -75,23 +62,24 @@ public final class JayverTitleScreen extends Screen {
         if (client == null) {
             return;
         }
-        if (jvfPlayer == null) {
-            jvfPlayer = JvfBackgroundPlayer.open(
-                    client.getResourceManager(), client.getTextureManager(),
-                    TITLE_BG_JVF, TITLE_BG_JVF_TEX);
+        JayverBackgrounds.ensureDiscovered(client.getResourceManager());
+        syncAnimatedPlayer();
+    }
+
+    private void syncAnimatedPlayer() {
+        if (client == null) {
+            return;
         }
-        if (!bgChecked) {
-            bgChecked = true;
-            var res = client.getResourceManager().getResource(TITLE_BG);
-            if (res.isPresent()) {
-                try (var in = res.get().getInputStream(); NativeImage img = NativeImage.read(in)) {
-                    staticBgW = Math.max(1, img.getWidth());
-                    staticBgH = Math.max(1, img.getHeight());
-                    hasStaticBg = true;
-                } catch (Exception ignored) {
-                    hasStaticBg = false;
-                }
-            }
+        boolean wantAnim = JayverBackgrounds.wantsAnimated(client);
+        if (wantAnim && jvfPlayer == null) {
+            jvfPlayer = JvfBackgroundPlayer.open(
+                    client.getResourceManager(),
+                    client.getTextureManager(),
+                    JayverBackgrounds.ANIMATED_JVF,
+                    JayverBackgrounds.ANIMATED_TEX);
+        } else if (!wantAnim && jvfPlayer != null) {
+            jvfPlayer.close();
+            jvfPlayer = null;
         }
     }
 
@@ -104,137 +92,105 @@ public final class JayverTitleScreen extends Screen {
         super.removed();
     }
 
-    // ------------------------------------------------------------------
-    // Background: title_bg.jvf -> title_bg.png -> vanilla panorama,
-    // with live native GPU blur (when titleBackgroundBlur is enabled) + vignette.
-    // ------------------------------------------------------------------
-
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-        boolean drewCustom = false;
+        syncAnimatedPlayer();
+        boolean drew = false;
         if (jvfPlayer != null) {
             boolean focused = client == null || client.isWindowFocused();
             jvfPlayer.setPaused(!focused);
             Identifier frameTex = jvfPlayer.updateAndGetTexture();
             if (frameTex != null) {
-                drawCover(context, frameTex, jvfPlayer.width(), jvfPlayer.height());
-                drewCustom = true;
+                JayverBackgrounds.drawCover(context, frameTex, jvfPlayer.width(), jvfPlayer.height(), width, height);
             } else {
                 context.fill(0, 0, width, height, 0xFF06070A);
-                drewCustom = true;
             }
+            drew = true;
         }
-        if (!drewCustom && hasStaticBg) {
-            drawCover(context, TITLE_BG, staticBgW, staticBgH);
-            drewCustom = true;
+        if (!drew && client != null) {
+            Identifier staticTex = JayverBackgrounds.activeStaticTexture(client);
+            int[] sz = JayverBackgrounds.textureSize(client, staticTex);
+            JayverBackgrounds.drawCover(context, staticTex, sz[0], sz[1], width, height);
+            drew = true;
         }
-        if (!drewCustom) {
+        if (!drew) {
             renderPanoramaBackground(context, delta);
         }
 
-        // Advance to a fresh root layer so Minecraft's native blur pass blurs the backdrop itself.
+        // Advance stratum so Minecraft's native GPU blur softens the background itself.
         context.createNewRootLayer();
         JayverClientState state = JayverClientMod.state();
         if (state == null || state.config().client.titleBackgroundBlur) {
             applyBlur(context);
         }
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, TITLE_VIGNETTE,
-                0, 0, 0F, 0F, width, height,
-                VIGNETTE_SRC, VIGNETTE_SRC, VIGNETTE_SRC, VIGNETTE_SRC);
-        drawSubtleEdgeScrim(context);
+        JayverBackgrounds.drawVignetteAndScrim(context, width, height);
     }
-
-    private void drawCover(DrawContext context, Identifier tex, int srcW, int srcH) {
-        float scale = Math.max((float) width / srcW, (float) height / srcH);
-        int drawW = Math.max(width, Math.round(srcW * scale));
-        int drawH = Math.max(height, Math.round(srcH * scale));
-        int drawX = (width - drawW) / 2;
-        int drawY = (height - drawH) / 2;
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, tex,
-                drawX, drawY, 0F, 0F, drawW, drawH,
-                srcW, srcH, srcW, srcH);
-    }
-
-    /** Whisper-light top & bottom edge scrim so corner chrome stays readable. */
-    private void drawSubtleEdgeScrim(DrawContext context) {
-        int band = Math.max(24, height / 6);
-        context.fillGradient(0, 0, width, band, 0x2A060709, 0x00060709);
-        context.fillGradient(0, height - band, width, height, 0x00060709, 0x36060709);
-    }
-
-    // ------------------------------------------------------------------
-    // Content
-    // ------------------------------------------------------------------
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         hits.clear();
-        long now = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
         super.render(context, mouseX, mouseY, delta);
 
-        int margin = Math.max(8, Math.min(14, width / 56));
-        int corner = 20;
+        boolean ultraTight = height < 210;
+        boolean tight = height < 280;
+        int margin = ultraTight ? 6 : Math.max(8, Math.min(14, width / 56));
+        int corner = ultraTight ? 18 : 20;
         int cornerGap = 4;
 
-        drawTopBar(context, mouseX, mouseY, now, margin, corner, cornerGap);
+        drawTopBar(context, mouseX, mouseY, nowNs, margin, corner, cornerGap);
 
-        boolean tight = height < 280;
-        int pillH = 20;
-        int pillGap = 4;
-        int stackW = Math.min(168, Math.max(144, width - 32));
-        int halfGap = 4;
+        int pillH = ultraTight ? 18 : 21;
+        int pillGap = ultraTight ? 3 : 5;
+        int stackW = Math.min(176, Math.max(140, width - 24));
+        int halfGap = ultraTight ? 3 : 5;
         int halfW = (stackW - halfGap) / 2;
 
-        int logoSize = tight ? 18 : 22;
-        int brandTextGap = 7;
-        float wordScale = tight ? 1.35F : 1.5F;
+        int logoSize = ultraTight ? 16 : (tight ? 18 : 22);
+        int brandTextGap = ultraTight ? 5 : 7;
+        float wordScale = ultraTight ? 1.05F : (tight ? 1.18F : 1.32F);
         int heroH = Math.max(logoSize, Math.round(9 * wordScale));
-        int heroToStack = tight ? 14 : 18;
+        int heroToStack = ultraTight ? 8 : (tight ? 12 : 18);
         int stackH = pillH * 3 + pillGap * 2;
         int groupH = heroH + heroToStack + stackH;
 
-        int topLimit = margin + corner + 12;
-        int quitH = 20;
-        int bottomCaptionH = 11;
-        int bottomLimit = height - margin - quitH - bottomCaptionH - 12;
+        int quitH = ultraTight ? 17 : 20;
+        int bottomCaptionH = 10;
+        int topLimit = margin + corner + (ultraTight ? 4 : 10);
+        int bottomLimit = height - margin - quitH - bottomCaptionH - (ultraTight ? 6 : 10);
         int groupTop = Math.max(topLimit, Math.min(bottomLimit - groupH, (height - groupH) / 2 - 4));
 
         drawBrandHero(context, groupTop, logoSize, brandTextGap, wordScale);
         drawMenuStack(context, groupTop + heroH + heroToStack, stackW, halfW, halfGap, pillH, pillGap,
-                mouseX, mouseY, now);
-        drawFooter(context, margin, quitH, mouseX, mouseY, now);
+                mouseX, mouseY, nowNs);
+        drawFooter(context, margin, quitH, ultraTight, mouseX, mouseY, nowNs);
     }
 
-    /** Top bar: left [Mods, HUD Editor]; right [Account, Language, Settings]. */
-    private void drawTopBar(DrawContext context, int mouseX, int mouseY, long now,
+    private void drawTopBar(DrawContext context, int mouseX, int mouseY, long nowNs,
                             int margin, int corner, int gap) {
         int y = margin;
-        int iconSize = 11;
-
-        // Top-left: Mods + HUD Editor.
-        iconSquare(context, "top:mods", JayverIcons.grid(), margin, y, corner, iconSize, mouseX, mouseY, now,
+        iconSquare(context, "top:mods", JayverFx.ICON_GRID, margin, y, corner, mouseX, mouseY, nowNs,
                 () -> client.setScreen(new JayverOverlayScreen()));
-        iconSquare(context, "top:hud", JayverIcons.layout(), margin + corner + gap, y, corner, iconSize,
-                mouseX, mouseY, now,
+        iconSquare(context, "top:hud", JayverFx.ICON_DASHBOARD, margin + corner + gap, y, corner,
+                mouseX, mouseY, nowNs,
                 () -> client.setScreen(new JayverHudEditorScreen(this)));
 
-        // Top-right: [Account] [Language] [Settings].
         int settingsX = width - margin - corner;
         int langX = settingsX - gap - corner;
 
-        iconSquare(context, "top:settings", JayverIcons.sliders(), settingsX, y, corner, iconSize,
-                mouseX, mouseY, now,
+        iconSquare(context, "top:settings", JayverFx.ICON_TUNE, settingsX, y, corner,
+                mouseX, mouseY, nowNs,
                 () -> client.setScreen(new JayverSettingsScreen(this)));
-        iconSquare(context, "top:lang", JayverIcons.globe(), langX, y, corner, iconSize,
-                mouseX, mouseY, now,
+        iconSquare(context, "top:lang", JayverFx.ICON_PUBLIC, langX, y, corner,
+                mouseX, mouseY, nowNs,
                 () -> client.setScreen(new LanguageOptionsScreen(this, client.options,
                         client.getLanguageManager())));
 
         String rawUser = client.getSession().getUsername();
         String user = rawUser == null || rawUser.isBlank() ? "Player" : rawUser;
-        int leftEnd = margin + (corner + gap) * 2 + 12;
-        int maxPillW = Math.max(56, langX - gap - leftEnd);
-        int headSize = 12;
+        int leftEnd = margin + (corner + gap) * 2 + 8;
+        int maxPillW = Math.max(52, langX - gap - leftEnd);
+        int headSize = corner >= 20 ? 12 : 10;
         int padL = 5;
         int headGap = 5;
         int padR = 7;
@@ -244,21 +200,21 @@ public final class JayverTitleScreen extends Screen {
         int pillX = langX - gap - pillW;
 
         boolean pillHover = inside(mouseX, mouseY, pillX, y, pillW, corner);
-        float pt = ease.progress("top:account", pillHover, now);
-        Theme.pillEased(context, pillX, y, pillW, corner, pt);
+        float ht = motion.hover("top:account", pillHover, nowNs);
+        float pt = motion.press("top:account", "top:account".equals(pressedKey), nowNs);
+        JayverFx.tactileButton(context, pillX, y, pillW, corner, 5.5f, ht, pt);
         PlayerAvatarCache.draw(context, client, pillX + padL, y + (corner - headSize) / 2, headSize);
-        int nameColor = Ease.lerpColor(ACCOUNT_TEXT, BTN_TEXT_HOVER, pt);
+        int nameColor = Ease.lerpColor(ACCOUNT_TEXT, BTN_TEXT_HOVER, ht);
         Theme.ui(context, shownUser, pillX + padL + headSize + headGap, y + (corner - 8) / 2, nameColor);
     }
 
-    /** Crisp inline hero: 22x22 white J emblem + 1.5x Inter SemiBold JAYVER. */
     private void drawBrandHero(DrawContext context, int topY, int logoSize, int gap, float wordScale) {
-        String word = "JAYVER";
+        String word = "JAYVER CLIENT";
         int wordW = Math.round(Theme.uiSemiWidth(word) * wordScale);
         int totalW = logoSize + gap + wordW;
         int startX = (width - totalW) / 2;
-
         int heroH = Math.max(logoSize, Math.round(9 * wordScale));
+
         int logoY = topY + (heroH - logoSize) / 2;
         context.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO,
                 startX, logoY, 0F, 0F, logoSize, logoSize,
@@ -274,57 +230,56 @@ public final class JayverTitleScreen extends Screen {
         matrices.popMatrix();
     }
 
-    /** Centered stack: Singleplayer, Multiplayer, [Options | Realms or Mods]. */
     private void drawMenuStack(DrawContext context, int startY, int stackW, int halfW, int halfGap,
-                               int pillH, int pillGap, int mouseX, int mouseY, long now) {
+                               int pillH, int pillGap, int mouseX, int mouseY, long nowNs) {
         int x = (width - stackW) / 2;
         int y = startY;
 
-        menuPill(context, "btn:sp", JayverIcons.person(), "Singleplayer", x, y, stackW, pillH,
-                mouseX, mouseY, now, () -> client.setScreen(new SelectWorldScreen(this)));
+        menuButton(context, "btn:sp", JayverFx.ICON_PERSON, "Singleplayer", x, y, stackW, pillH,
+                mouseX, mouseY, nowNs, () -> client.setScreen(new SelectWorldScreen(this)));
 
         y += pillH + pillGap;
-        menuPill(context, "btn:mp", JayverIcons.persons(), "Multiplayer", x, y, stackW, pillH,
-                mouseX, mouseY, now, () -> client.setScreen(new MultiplayerScreen(this)));
+        menuButton(context, "btn:mp", JayverFx.ICON_GROUP, "Multiplayer", x, y, stackW, pillH,
+                mouseX, mouseY, nowNs, () -> client.setScreen(new MultiplayerScreen(this)));
 
         y += pillH + pillGap;
-        menuPill(context, "btn:opt", JayverIcons.gear(), "Options", x, y, halfW, pillH,
-                mouseX, mouseY, now, () -> client.setScreen(new OptionsScreen(this, client.options)));
+        menuButton(context, "btn:opt", JayverFx.ICON_SETTINGS, "Options", x, y, halfW, pillH,
+                mouseX, mouseY, nowNs, () -> client.setScreen(new OptionsScreen(this, client.options)));
 
         if (isOfflineSession()) {
-            menuPill(context, "btn:mods", JayverIcons.grid(), "Mods", x + halfW + halfGap, y, halfW, pillH,
-                    mouseX, mouseY, now, () -> client.setScreen(new JayverOverlayScreen()));
+            menuButton(context, "btn:mods", JayverFx.ICON_GRID, "Modules", x + halfW + halfGap, y, halfW, pillH,
+                    mouseX, mouseY, nowNs, () -> client.setScreen(new JayverOverlayScreen()));
         } else {
-            menuPill(context, "btn:realms", JayverIcons.crown(), "Realms", x + halfW + halfGap, y, halfW, pillH,
-                    mouseX, mouseY, now, () -> client.setScreen(new RealmsMainScreen(this)));
+            menuButton(context, "btn:realms", JayverFx.ICON_CROWN, "Realms", x + halfW + halfGap, y, halfW, pillH,
+                    mouseX, mouseY, nowNs, () -> client.setScreen(new RealmsMainScreen(this)));
         }
     }
 
-    /** Compact centered Quit Game pill + subtle 0.75x version caption below. */
-    private void drawFooter(DrawContext context, int margin, int quitH,
-                            int mouseX, int mouseY, long now) {
-        String caption = "Jayver " + JayverClientState.CLIENT_VERSION + " · Fabric " + JayverClientState.MC_VERSION;
-        float capScale = 0.75F;
+    private void drawFooter(DrawContext context, int margin, int quitH, boolean ultraTight,
+                            int mouseX, int mouseY, long nowNs) {
+        String caption = "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric " + JayverClientState.MC_VERSION;
+        float capScale = ultraTight ? 0.72F : 0.78F;
         int capW = Math.round(Theme.uiWidth(caption) * capScale);
         int capY = height - margin - 6;
 
-        int quitW = 86;
+        int quitW = ultraTight ? 78 : 88;
         int quitX = (width - quitW) / 2;
-        int quitY = capY - quitH - 6;
+        int quitY = capY - quitH - (ultraTight ? 4 : 6);
         boolean hover = inside(mouseX, mouseY, quitX, quitY, quitW, quitH);
-        float t = ease.progress("btn:quit", hover, now);
-        Theme.pillEased(context, quitX, quitY, quitW, quitH, t);
+        float ht = motion.hover("btn:quit", hover, nowNs);
+        float pt = motion.press("btn:quit", "btn:quit".equals(pressedKey), nowNs);
+        JayverFx.tactileButton(context, quitX, quitY, quitW, quitH, 5.5f, ht, pt);
 
-        int iconSize = 10;
-        int labelGap = 5;
+        int iconW = 10;
+        int labelGap = 4;
         String label = "Quit Game";
-        int contentW = iconSize + labelGap + Theme.uiWidth(label);
+        int contentW = iconW + labelGap + Theme.uiWidth(label);
         int contentX = quitX + (quitW - contentW) / 2;
-        int iconColor = Ease.lerpColor(ICON_IDLE, ICON_HOVER, t);
-        int textColor = Ease.lerpColor(QUIT_IDLE, BTN_TEXT_HOVER, t);
-        drawIcon(context, JayverIcons.power(), contentX, quitY + (quitH - iconSize) / 2, iconSize, iconColor);
-        Theme.ui(context, label, contentX + iconSize + labelGap, quitY + (quitH - 8) / 2, textColor);
-        hits.add(new Hit(quitX, quitY, quitW, quitH, client::scheduleStop));
+        JayverFx.icon(context, JayverFx.ICON_POWER, contentX, quitY + (quitH - 8) / 2,
+                Ease.lerpColor(ICON_IDLE, ICON_HOVER, ht));
+        Theme.ui(context, label, contentX + iconW + labelGap, quitY + (quitH - 8) / 2,
+                Ease.lerpColor(QUIT_IDLE, BTN_TEXT_HOVER, ht));
+        hits.add(new Hit("btn:quit", quitX, quitY, quitW, quitH, () -> client.scheduleStop()));
 
         var matrices = context.getMatrices();
         matrices.pushMatrix();
@@ -334,44 +289,31 @@ public final class JayverTitleScreen extends Screen {
         matrices.popMatrix();
     }
 
-    // ------------------------------------------------------------------
-    // Drawing primitives
-    // ------------------------------------------------------------------
-
-    private void menuPill(DrawContext context, String key, Identifier icon, String label,
-                          int x, int y, int w, int h, int mouseX, int mouseY, long now, Runnable action) {
+    private void menuButton(DrawContext context, String key, String iconGlyph, String label,
+                            int x, int y, int w, int h, int mouseX, int mouseY, long nowNs, Runnable action) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        float t = ease.progress(key, hover, now);
-        Theme.pillEased(context, x, y, w, h, t);
+        float ht = motion.hover(key, hover, nowNs);
+        float pt = motion.press(key, key.equals(pressedKey), nowNs);
+        JayverFx.tactileButton(context, x, y, w, h, 5.5f, ht, pt);
 
-        int iconSize = 10;
+        int iconW = 10;
         int gap = 5;
         int lw = Theme.uiSemiWidth(label);
-        int totalW = iconSize + gap + lw;
-        int startX = x + (w - totalW) / 2;
-        int iconColor = Ease.lerpColor(ICON_IDLE, ICON_HOVER, t);
-        int textColor = Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, t);
-        drawIcon(context, icon, startX, y + (h - iconSize) / 2, iconSize, iconColor);
-        Theme.uiSemi(context, label, startX + iconSize + gap, y + (h - 8) / 2, textColor);
-        hits.add(new Hit(x, y, w, h, action));
+        int startX = x + (w - (iconW + gap + lw)) / 2;
+        int ty = y + (h - 8) / 2;
+        JayverFx.icon(context, iconGlyph, startX, ty, Ease.lerpColor(ICON_IDLE, ICON_HOVER, ht));
+        Theme.uiSemi(context, label, startX + iconW + gap, ty, Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, ht));
+        hits.add(new Hit(key, x, y, w, h, action));
     }
 
-    private void iconSquare(DrawContext context, String key, Identifier icon,
-                            int x, int y, int size, int iconSize,
-                            int mouseX, int mouseY, long now, Runnable action) {
+    private void iconSquare(DrawContext context, String key, String iconGlyph,
+                            int x, int y, int size, int mouseX, int mouseY, long nowNs, Runnable action) {
         boolean hover = inside(mouseX, mouseY, x, y, size, size);
-        float t = ease.progress(key, hover, now);
-        Theme.pillEased(context, x, y, size, size, t);
-        int color = Ease.lerpColor(ICON_IDLE, ICON_HOVER, t);
-        drawIcon(context, icon, x + (size - iconSize) / 2, y + (size - iconSize) / 2, iconSize, color);
-        hits.add(new Hit(x, y, size, size, action));
-    }
-
-    private static void drawIcon(DrawContext context, Identifier icon, int x, int y, int size, int argb) {
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, icon,
-                x, y, 0F, 0F, size, size,
-                JayverIcons.SRC_SIZE, JayverIcons.SRC_SIZE,
-                JayverIcons.SRC_SIZE, JayverIcons.SRC_SIZE, argb);
+        float ht = motion.hover(key, hover, nowNs);
+        float pt = motion.press(key, key.equals(pressedKey), nowNs);
+        JayverFx.tactileButton(context, x, y, size, size, 5.5f, ht, pt);
+        JayverFx.iconCentered(context, iconGlyph, x, y, size, size, Ease.lerpColor(ICON_IDLE, ICON_HOVER, ht));
+        hits.add(new Hit(key, x, y, size, size, action));
     }
 
     private boolean isOfflineSession() {
@@ -380,9 +322,7 @@ public final class JayverTitleScreen extends Screen {
         }
         String token = client.getSession().getAccessToken();
         return token == null || token.isBlank() || token.length() < 16
-                || "0".equals(token)
-                || "null".equalsIgnoreCase(token)
-                || "offline".equalsIgnoreCase(token);
+                || "0".equals(token) || "null".equalsIgnoreCase(token) || "offline".equalsIgnoreCase(token);
     }
 
     private static String trimUi(String text, int maxW) {
@@ -390,29 +330,32 @@ public final class JayverTitleScreen extends Screen {
             return text;
         }
         String out = text;
-        while (out.length() > 1 && Theme.uiWidth(out + "…") > maxW) {
+        while (out.length() > 1 && Theme.uiWidth(out + "\u2026") > maxW) {
             out = out.substring(0, out.length() - 1);
         }
-        return out + "…";
+        return out + "\u2026";
     }
 
-    // ------------------------------------------------------------------
-    // Input & lifecycle
-    // ------------------------------------------------------------------
-
     @Override
-    public boolean mouseClicked(Click click, boolean doubleClick) {
-        if (click.button() != 0) {
-            return super.mouseClicked(click, doubleClick);
+    public boolean mouseClicked(Click event, boolean doubleClick) {
+        if (event.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            return super.mouseClicked(event, doubleClick);
         }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hit = hits.get(i);
-            if (hit.contains(click.x(), click.y())) {
+            if (hit.contains(event.x(), event.y())) {
+                pressedKey = hit.key();
                 hit.action().run();
                 return true;
             }
         }
-        return super.mouseClicked(click, doubleClick);
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseReleased(Click event) {
+        pressedKey = null;
+        return super.mouseReleased(event);
     }
 
     @Override

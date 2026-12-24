@@ -17,6 +17,7 @@
     "GameRendererMixin",
     "HudMixin",
     "KeyboardHandlerMixin",
+    "LevelLoadingScreenMixin",
     "LevelWeatherMixin",
     "LightmapMixin",
     "LivingEntityRendererMixin",

@@ -51,6 +51,10 @@ public final class JayverConfig {
         public boolean customTitleScreen = true;
         /** Apply Minecraft's native soft blur over the title screen background. */
         public boolean titleBackgroundBlur = true;
+        /** Background mode: "Random", "Animated", or a specific static background key. */
+        public String backgroundMode = "Random";
+        /** Last randomly selected background key so consecutive launches avoid repeats. */
+        public String lastRandomBackground = "";
         /** Use the Jayver loading splash instead of vanilla. */
         public boolean customSplashScreen = true;
         /** In-game HUD style: NATIVE (vanilla text, no box) or PILL (glass). */

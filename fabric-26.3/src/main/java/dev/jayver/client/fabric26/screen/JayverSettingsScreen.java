@@ -2,11 +2,13 @@ package dev.jayver.client.fabric26.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.jayver.client.core.config.JayverConfig;
+import dev.jayver.client.core.ui.BackgroundPool;
 import dev.jayver.client.core.ui.Ease;
-import dev.jayver.client.core.ui.HoverEase;
+import dev.jayver.client.core.ui.MotionState;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
+import dev.jayver.client.fabric26.ui.JayverFx;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -17,31 +19,27 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Jayver Settings (MC 26.3): compact, clipped, scrollable 2-column matte
- * obsidian panel for all client and performance preferences. Every toggle
- * persists instantly.
+ * Jayver Client Settings (MC 26.3): elevated matte obsidian {@link JayverFx}
+ * panel with clipped scrollable 2-column preferences including the live
+ * multi-background selector ({@code Random} / {@code Animated Duel} / scenes).
  */
 public final class JayverSettingsScreen extends Screen {
 
-    private static final int MAX_PANEL_W = 540;
-    private static final int MAX_PANEL_H = 340;
+    private static final int MAX_PANEL_W = 548;
+    private static final int MAX_PANEL_H = 356;
     private static final int ROW_H = 22;
     private static final int ROW_STEP = 26;
     private static final int FOOTER_H = 22;
 
     private final Screen parent;
     private final List<ClickRegion> clickRegions = new ArrayList<>();
-    private final HoverEase ease = new HoverEase(Ease.STANDARD);
+    private final MotionState motion = new MotionState();
 
-    private int listX;
-    private int listY;
-    private int listW;
-    private int listH;
-    private double scrollY;
-    private double maxScroll;
+    private int listX, listY, listW, listH;
+    private double scrollY, maxScroll;
 
     public JayverSettingsScreen(Screen parent) {
-        super(Component.literal("Jayver Settings"));
+        super(Component.literal("Jayver Client Settings"));
         this.parent = parent;
     }
 
@@ -55,64 +53,73 @@ public final class JayverSettingsScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Rendering
-    // ------------------------------------------------------------------
-
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         clickRegions.clear();
-        long now = System.currentTimeMillis();
+        long nowNs = System.nanoTime();
         JayverClientState state = state();
         Theme.canvas(context, width, height, 0xA8);
 
-        int panelW = Math.min(MAX_PANEL_W, Math.max(280, width - 32));
-        int panelH = Math.min(MAX_PANEL_H, Math.max(200, height - 32));
+        int panelW = Math.min(MAX_PANEL_W, Math.max(280, width - 24));
+        int panelH = Math.min(MAX_PANEL_H, Math.max(170, height - 20));
         int x = (width - panelW) / 2;
         int y = (height - panelH) / 2;
 
-        Theme.card(context, x, y, panelW, panelH, false);
+        JayverFx.tactilePanel(context, x, y, panelW, panelH, 8.0f);
 
         // Header.
-        Theme.uiSemi(context, "JAYVER", x + 16, y + 13, Theme.TEXT_PRIMARY);
-        int dotX = x + 16 + Theme.uiSemiWidth("JAYVER") + 6;
-        context.fill(dotX, y + 15, dotX + 4, y + 19, Theme.ACCENT_LIVE);
-        Theme.ui(context, "SETTINGS", dotX + 9, y + 13, Theme.TEXT_MUTED);
+        Theme.uiSemi(context, "JAYVER CLIENT", x + 16, y + 12, Theme.TEXT_PRIMARY);
+        int dotX = x + 16 + Theme.uiSemiWidth("JAYVER CLIENT") + 6;
+        context.fill(dotX, y + 14, dotX + 4, y + 18, Theme.ACCENT_LIVE);
+        Theme.ui(context, "SETTINGS", dotX + 9, y + 12, Theme.TEXT_MUTED);
 
         listX = x + 16;
-        listY = y + 34;
+        listY = y + 32;
         listW = panelW - 32;
-        listH = Math.max(40, panelH - 34 - FOOTER_H - 18);
+        listH = Math.max(40, panelH - 32 - FOOTER_H - 18);
 
-        int half = (listW - 8) / 2;
-        int right = listX + half + 8;
+        int half = listW >= 340 ? (listW - 8) / 2 : listW;
+        int right = listW >= 340 ? listX + half + 8 : listX;
 
         if (state != null) {
-            String[] labels = labels();
-            boolean[] values = values();
-
             context.enableScissor(listX, listY, listX + listW, listY + listH);
             int curY = listY - (int) scrollY;
             int contentH = 0;
 
-            // General & HUD (indices 0..6 in 2 columns).
-            int genRows = (7 + 1) / 2;
-            for (int r = 0; r < genRows; r++) {
-                int leftIdx = r * 2;
-                int rightIdx = leftIdx + 1;
-                if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
-                    drawToggle(context, leftIdx, labels[leftIdx], values[leftIdx],
-                            listX, curY, half, mouseX, mouseY, now);
-                    if (rightIdx < 7) {
-                        drawToggle(context, rightIdx, labels[rightIdx], values[rightIdx],
-                                right, curY, half, mouseX, mouseY, now);
+            // Full-width Background selector row.
+            if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
+                drawBackgroundCycleRow(context, state, listX, curY, listW, mouseX, mouseY, nowNs);
+            }
+            curY += ROW_STEP;
+            contentH += ROW_STEP;
+
+            String[] labels = labels();
+            boolean[] values = values();
+            int genCount = 7;
+            if (listW >= 340) {
+                int genRows = (genCount + 1) / 2;
+                for (int r = 0; r < genRows; r++) {
+                    int li = r * 2;
+                    int ri = li + 1;
+                    if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
+                        drawToggle(context, li, labels[li], values[li], listX, curY, half, mouseX, mouseY, nowNs);
+                        if (ri < genCount) {
+                            drawToggle(context, ri, labels[ri], values[ri], right, curY, half, mouseX, mouseY, nowNs);
+                        }
                     }
+                    curY += ROW_STEP;
+                    contentH += ROW_STEP;
                 }
-                curY += ROW_STEP;
-                contentH += ROW_STEP;
+            } else {
+                for (int i = 0; i < genCount; i++) {
+                    if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
+                        drawToggle(context, i, labels[i], values[i], listX, curY, listW, mouseX, mouseY, nowNs);
+                    }
+                    curY += ROW_STEP;
+                    contentH += ROW_STEP;
+                }
             }
 
-            // Performance section header.
             int perfHeaderH = 18;
             if (curY + perfHeaderH >= listY - 20 && curY <= listY + listH + 20) {
                 Theme.uiSemi(context, "PERFORMANCE", listX + 2, curY + 5, Theme.TEXT_MUTED);
@@ -120,43 +127,58 @@ public final class JayverSettingsScreen extends Screen {
             curY += perfHeaderH;
             contentH += perfHeaderH;
 
-            // Performance toggles (indices 7..10 in 2 columns).
-            int perfCount = labels.length - 7;
-            int perfRows = (perfCount + 1) / 2;
-            for (int r = 0; r < perfRows; r++) {
-                int leftIdx = 7 + r * 2;
-                int rightIdx = leftIdx + 1;
-                if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
-                    drawToggle(context, leftIdx, labels[leftIdx], values[leftIdx],
-                            listX, curY, half, mouseX, mouseY, now);
-                    if (rightIdx < labels.length) {
-                        drawToggle(context, rightIdx, labels[rightIdx], values[rightIdx],
-                                right, curY, half, mouseX, mouseY, now);
+            if (listW >= 340) {
+                int perfCount = labels.length - genCount;
+                int perfRows = (perfCount + 1) / 2;
+                for (int r = 0; r < perfRows; r++) {
+                    int li = genCount + r * 2;
+                    int ri = li + 1;
+                    if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
+                        drawToggle(context, li, labels[li], values[li], listX, curY, half, mouseX, mouseY, nowNs);
+                        if (ri < labels.length) {
+                            drawToggle(context, ri, labels[ri], values[ri], right, curY, half, mouseX, mouseY, nowNs);
+                        }
                     }
+                    curY += ROW_STEP;
+                    contentH += ROW_STEP;
                 }
-                curY += ROW_STEP;
-                contentH += ROW_STEP;
+            } else {
+                for (int i = genCount; i < labels.length; i++) {
+                    if (curY + ROW_H >= listY - 24 && curY <= listY + listH + 24) {
+                        drawToggle(context, i, labels[i], values[i], listX, curY, listW, mouseX, mouseY, nowNs);
+                    }
+                    curY += ROW_STEP;
+                    contentH += ROW_STEP;
+                }
             }
 
             maxScroll = Math.max(0, contentH - listH);
             scrollY = Math.max(0, Math.min(scrollY, maxScroll));
             context.disableScissor();
         } else {
-            String msg = "Jayver state not initialised";
+            String msg = "Jayver Client state not initialised";
             Theme.ui(context, msg, x + (panelW - Theme.uiWidth(msg)) / 2, listY + 12, Theme.TEXT_MUTED);
         }
 
-        // Footer.
         int footerY = y + panelH - FOOTER_H - 12;
-        button(context, "ftr:hud", "Edit HUD", listX, footerY, half, FOOTER_H, mouseX, mouseY, now,
+        int fHalf = (listW - 8) / 2;
+        button(context, "ftr:hud", "Edit HUD", listX, footerY, fHalf, FOOTER_H, mouseX, mouseY, nowNs,
                 () -> minecraft.gui.setScreen(new JayverHudEditorScreen(this)));
-        button(context, "ftr:done", "Done", right, footerY, half, FOOTER_H, mouseX, mouseY, now,
+        button(context, "ftr:done", "Done", listX + fHalf + 8, footerY, fHalf, FOOTER_H, mouseX, mouseY, nowNs,
                 this::onClose);
     }
 
-    // ------------------------------------------------------------------
-    // Data & controls
-    // ------------------------------------------------------------------
+    private void drawBackgroundCycleRow(GuiGraphicsExtractor context, JayverClientState state,
+                                        int x, int y, int w, int mouseX, int mouseY, long nowNs) {
+        boolean hover = inside(mouseX, mouseY, x, y, w, ROW_H);
+        float ht = motion.hover("bg:mode", hover, nowNs);
+        JayverFx.tactileButton(context, x, y, w, ROW_H, 5.0f, ht, 0.0f);
+        JayverFx.icon(context, JayverFx.ICON_IMAGE, x + 8, y + (ROW_H - 8) / 2, Theme.TEXT_MUTED);
+        Theme.ui(context, "Background", x + 22, y + (ROW_H - 8) / 2, Theme.TEXT_PRIMARY);
+        String val = BackgroundPool.displayName(state.config().client.backgroundMode) + "  \u25b8";
+        Theme.uiSemi(context, val, x + w - Theme.uiSemiWidth(val) - 10, y + (ROW_H - 8) / 2, Theme.ACCENT_LIVE);
+        clickRegions.add(new ClickRegion(x, y, w, ROW_H, true, () -> JayverBackgrounds.cycleMode(minecraft)));
+    }
 
     private String[] labels() {
         JayverClientState state = state();
@@ -208,8 +230,7 @@ public final class JayverSettingsScreen extends Screen {
             case 1 -> c.titleBackgroundBlur = !c.titleBackgroundBlur;
             case 2 -> c.customSplashScreen = !c.customSplashScreen;
             case 3 -> c.hudStyle = c.hudStyle == JayverConfig.HudStyle.PILL
-                    ? JayverConfig.HudStyle.NATIVE
-                    : JayverConfig.HudStyle.PILL;
+                    ? JayverConfig.HudStyle.NATIVE : JayverConfig.HudStyle.PILL;
             case 4 -> c.showFpsLow = !c.showFpsLow;
             case 5 -> c.showCoordsBiome = !c.showCoordsBiome;
             case 6 -> c.clock24h = !c.clock24h;
@@ -224,10 +245,10 @@ public final class JayverSettingsScreen extends Screen {
     }
 
     private void drawToggle(GuiGraphicsExtractor context, int index, String label, boolean value,
-                            int x, int y, int w, int mouseX, int mouseY, long now) {
+                            int x, int y, int w, int mouseX, int mouseY, long nowNs) {
         boolean hover = inside(mouseX, mouseY, x, y, w, ROW_H);
-        float ht = ease.progress("row:" + index, hover, now);
-        Theme.pillEased(context, x, y, w, ROW_H, ht);
+        float ht = motion.hover("row:" + index, hover, nowNs);
+        JayverFx.tactileButton(context, x, y, w, ROW_H, 5.0f, ht, 0.0f);
 
         int tw = 30;
         int th = 12;
@@ -237,32 +258,26 @@ public final class JayverSettingsScreen extends Screen {
         String shown = trimUi(label, Math.max(24, toggleX - x - 14));
         Theme.ui(context, shown, x + 8, y + (ROW_H - 8) / 2, Theme.TEXT_PRIMARY);
 
-        float t = ease.progress("sw:" + index, value, now);
-        int track = Ease.lerpColor(0xFF20252E, 0xFF1A4A3A, t);
-        int border = Ease.lerpColor(0x24FFFFFF, 0x7034D399, t);
-        context.fill(toggleX, toggleY, toggleX + tw, toggleY + th, track);
-        context.fill(toggleX, toggleY, toggleX + tw, toggleY + 1, border);
-        context.fill(toggleX, toggleY + th - 1, toggleX + tw, toggleY + th, border);
-        context.fill(toggleX, toggleY, toggleX + 1, toggleY + th, border);
-        context.fill(toggleX + tw - 1, toggleY, toggleX + tw, toggleY + th, border);
-
+        float t = motion.smooth("sw:" + index, value ? 1.0f : 0.0f, MotionState.HOVER_TAU_SEC, nowNs);
+        int track = Ease.lerpColor(0xFF1F242D, 0xFF184A39, t);
+        JayverFx.roundedFill(context, toggleX, toggleY, tw, th, 4.0f, track);
         int knobSize = th - 4;
         int travel = tw - knobSize - 4;
         int knobX = toggleX + 2 + Math.round(travel * t);
-        int knob = Ease.lerpColor(0xFFA0A8B4, Theme.ACCENT_LIVE, t);
-        context.fill(knobX, toggleY + 2, knobX + knobSize, toggleY + 2 + knobSize, knob);
+        JayverFx.roundedFill(context, knobX, toggleY + 2, knobSize, knobSize, 2.5f,
+                Ease.lerpColor(0xFFA0A8B4, Theme.ACCENT_LIVE, t));
 
         clickRegions.add(new ClickRegion(x, y, w, ROW_H, true, () -> toggle(index)));
     }
 
     private void button(GuiGraphicsExtractor context, String key, String label, int x, int y, int w, int h,
-                        int mouseX, int mouseY, long now, Runnable action) {
+                        int mouseX, int mouseY, long nowNs, Runnable action) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        float t = ease.progress(key, hover, now);
-        Theme.pillEased(context, x, y, w, h, t);
+        float ht = motion.hover(key, hover, nowNs);
+        JayverFx.tactileButton(context, x, y, w, h, 5.0f, ht, 0.0f);
         int tw = Theme.uiSemiWidth(label);
-        int textColor = Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, t);
-        Theme.uiSemi(context, label, x + (w - tw) / 2, y + (h - 8) / 2, textColor);
+        Theme.uiSemi(context, label, x + (w - tw) / 2, y + (h - 8) / 2,
+                Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, ht));
         clickRegions.add(new ClickRegion(x, y, w, h, false, action));
     }
 
@@ -271,15 +286,11 @@ public final class JayverSettingsScreen extends Screen {
             return text;
         }
         String out = text;
-        while (out.length() > 1 && Theme.uiWidth(out + "…") > maxW) {
+        while (out.length() > 1 && Theme.uiWidth(out + "\u2026") > maxW) {
             out = out.substring(0, out.length() - 1);
         }
-        return out + "…";
+        return out + "\u2026";
     }
-
-    // ------------------------------------------------------------------
-    // Input
-    // ------------------------------------------------------------------
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
@@ -288,12 +299,10 @@ public final class JayverSettingsScreen extends Screen {
         }
         boolean overList = inside(event.x(), event.y(), listX, listY, listW, listH);
         for (int i = clickRegions.size() - 1; i >= 0; i--) {
-            ClickRegion region = clickRegions.get(i);
-            if (region.inList() && !overList) {
-                continue;
-            }
-            if (region.contains(event.x(), event.y())) {
-                region.action().run();
+            ClickRegion r = clickRegions.get(i);
+            if (r.inList() && !overList) continue;
+            if (r.contains(event.x(), event.y())) {
+                r.action().run();
                 return true;
             }
         }
