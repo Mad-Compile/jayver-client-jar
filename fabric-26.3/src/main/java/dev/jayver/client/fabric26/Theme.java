@@ -45,11 +45,14 @@ public final class Theme {
     private static final Identifier CARD_10_HOVER = Identifier.fromNamespaceAndPath("jayver", "textures/ui/card_10_hover.png");
     private static final Identifier HUD_PILL_6 = Identifier.fromNamespaceAndPath("jayver", "textures/ui/hud_pill_6.png");
 
-    private static final int PILL_TEX = 32;
+    private static final int PILL_TEX = 128;
+    private static final int PILL_TEX_R = 32;
     private static final int PILL_R = 8;
-    private static final int CARD_TEX = 32;
+    private static final int CARD_TEX = 128;
+    private static final int CARD_TEX_R = 40;
     private static final int CARD_R = 10;
-    private static final int HUD_TEX = 24;
+    private static final int HUD_TEX = 96;
+    private static final int HUD_TEX_R = 24;
     private static final int HUD_R = 6;
 
     private Theme() {
@@ -69,48 +72,66 @@ public final class Theme {
     /** As {@link #rounded} but tinted by {@code argb} (alpha cross-fades). */
     public static void rounded(GuiGraphicsExtractor context, Identifier tex, int texSize, int r,
                                int x, int y, int w, int h, int argb) {
-        if (w <= 0 || h <= 0) {
+        rounded(context, tex, texSize, r, r, x, y, w, h, argb);
+    }
+
+    /**
+     * Draws a supersampled 9-slice rounded rectangle: {@code tex} is
+     * {@code texSize}×{@code texSize} with {@code texR}-texel corners,
+     * rendered on screen with {@code dstR}-pixel corners.
+     */
+    public static void rounded(GuiGraphicsExtractor context, Identifier tex, int texSize,
+                               int texR, int dstR, int x, int y, int w, int h, int argb) {
+        if (w <= 0 || h <= 0 || texSize <= 0) {
             return;
         }
-        int c = Math.min(r, w / 2);
-        c = Math.min(c, h / 2);
-        if (c <= 0) {
+        int c = Math.min(dstR, Math.min(w / 2, h / 2));
+        if (c <= 0 || texR <= 0 || dstR <= 0) {
             context.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 0F, 0F, w, h,
                     texSize, texSize, texSize, texSize, argb);
             return;
         }
-        int e = texSize - 2 * r; // source edge length
-        int ex = w - 2 * c;      // dest edge length
-        int ey = h - 2 * c;
-        // Corners.
-        blit(context, tex, x, y, 0, 0, c, c, texSize, argb);
-        blit(context, tex, x + w - c, y, texSize - c, 0, c, c, texSize, argb);
-        blit(context, tex, x, y + h - c, 0, texSize - c, c, c, texSize, argb);
-        blit(context, tex, x + w - c, y + h - c, texSize - c, texSize - c, c, c, texSize, argb);
-        // Edges.
+        // Shrink source corner proportionally when the destination is smaller than 2*dstR.
+        int sc = (c < dstR) ? Math.max(1, Math.round((float) texR * c / dstR)) : texR;
+        int e = texSize - 2 * sc; // source edge length
+        if (e <= 0) {
+            context.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 0F, 0F, w, h,
+                    texSize, texSize, texSize, texSize, argb);
+            return;
+        }
+        int ex = w - 2 * c;       // dest horizontal edge length
+        int ey = h - 2 * c;       // dest vertical edge length
+        // Corners: (sc, sc).
+        blit(context, tex, x, y, 0, 0, c, c, sc, sc, texSize, argb);
+        blit(context, tex, x + w - c, y, texSize - sc, 0, c, c, sc, sc, texSize, argb);
+        blit(context, tex, x, y + h - c, 0, texSize - sc, c, c, sc, sc, texSize, argb);
+        blit(context, tex, x + w - c, y + h - c, texSize - sc, texSize - sc, c, c, sc, sc, texSize, argb);
+        // Top / bottom edges: (e, sc).
         if (ex > 0) {
-            blit(context, tex, x + c, y, r, 0, ex, c, texSize, argb);
-            blit(context, tex, x + c, y + h - c, r, texSize - c, ex, c, texSize, argb);
+            blit(context, tex, x + c, y, sc, 0, ex, c, e, sc, texSize, argb);
+            blit(context, tex, x + c, y + h - c, sc, texSize - sc, ex, c, e, sc, texSize, argb);
         }
+        // Left / right edges: (sc, e).
         if (ey > 0) {
-            blit(context, tex, x, y + c, 0, r, c, ey, texSize, argb);
-            blit(context, tex, x + w - c, y + c, texSize - c, r, c, ey, texSize, argb);
+            blit(context, tex, x, y + c, 0, sc, c, ey, sc, e, texSize, argb);
+            blit(context, tex, x + w - c, y + c, texSize - sc, sc, c, ey, sc, e, texSize, argb);
         }
-        // Centre.
+        // Centre: (e, e).
         if (ex > 0 && ey > 0) {
-            blit(context, tex, x + c, y + c, r, r, ex, ey, texSize, argb);
+            blit(context, tex, x + c, y + c, sc, sc, ex, ey, e, e, texSize, argb);
         }
     }
 
     private static void blit(GuiGraphicsExtractor context, Identifier tex,
-                             int x, int y, int u, int v, int w, int h, int texSize, int argb) {
-        context.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, (float) u, (float) v, w, h,
-                texSize, texSize, texSize, texSize, argb);
+                             int x, int y, int u, int v, int w, int h,
+                             int regionW, int regionH, int texSize, int argb) {
+        context.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, (float) u, (float) v,
+                w, h, regionW, regionH, texSize, texSize, argb);
     }
 
     /** Draws a smoked-glass pill (8px corners, 9-slice). */
     public static void pill(GuiGraphicsExtractor context, int x, int y, int width, int height, boolean hover) {
-        rounded(context, hover ? PILL_8_HOVER : PILL_8, PILL_TEX, PILL_R, x, y, width, height);
+        rounded(context, hover ? PILL_8_HOVER : PILL_8, PILL_TEX, PILL_TEX_R, PILL_R, x, y, width, height, 0xFFFFFFFF);
     }
 
     /**
@@ -118,30 +139,30 @@ public final class Theme {
      * {@code t} (0 = idle, 1 = hover) — the HoverEase-driven variant.
      */
     public static void pillEased(GuiGraphicsExtractor context, int x, int y, int width, int height, float t) {
-        rounded(context, PILL_8, PILL_TEX, PILL_R, x, y, width, height);
-        if (t > 0.0F) {
-            rounded(context, PILL_8_HOVER, PILL_TEX, PILL_R, x, y, width, height,
+        rounded(context, PILL_8, PILL_TEX, PILL_TEX_R, PILL_R, x, y, width, height, 0xFFFFFFFF);
+        if (t > 0.004F) {
+            rounded(context, PILL_8_HOVER, PILL_TEX, PILL_TEX_R, PILL_R, x, y, width, height,
                     withAlpha(0xFFFFFFFF, Math.round(t * 255.0F)));
         }
     }
 
     /** Draws a larger card surface (10px corners, 9-slice) for panels. */
     public static void card(GuiGraphicsExtractor context, int x, int y, int width, int height, boolean hover) {
-        rounded(context, hover ? CARD_10_HOVER : CARD_10, CARD_TEX, CARD_R, x, y, width, height);
+        rounded(context, hover ? CARD_10_HOVER : CARD_10, CARD_TEX, CARD_TEX_R, CARD_R, x, y, width, height, 0xFFFFFFFF);
     }
 
     /** Cross-fading card surface (see {@link #pillEased}). */
     public static void cardEased(GuiGraphicsExtractor context, int x, int y, int width, int height, float t) {
-        rounded(context, CARD_10, CARD_TEX, CARD_R, x, y, width, height);
-        if (t > 0.0F) {
-            rounded(context, CARD_10_HOVER, CARD_TEX, CARD_R, x, y, width, height,
+        rounded(context, CARD_10, CARD_TEX, CARD_TEX_R, CARD_R, x, y, width, height, 0xFFFFFFFF);
+        if (t > 0.004F) {
+            rounded(context, CARD_10_HOVER, CARD_TEX, CARD_TEX_R, CARD_R, x, y, width, height,
                     withAlpha(0xFFFFFFFF, Math.round(t * 255.0F)));
         }
     }
 
     /** Draws a compact HUD pill (6px corners, 9-slice). */
     public static void hudPill(GuiGraphicsExtractor context, int x, int y, int width, int height) {
-        rounded(context, HUD_PILL_6, HUD_TEX, HUD_R, x, y, width, height);
+        rounded(context, HUD_PILL_6, HUD_TEX, HUD_TEX_R, HUD_R, x, y, width, height, 0xFFFFFFFF);
     }
 
     /** Solid obsidian backdrop. */

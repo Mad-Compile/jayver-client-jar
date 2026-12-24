@@ -3,7 +3,12 @@
     {
       "type": "ttf",
       "file": "jayver:geometric-sans-semibold.ttf",
-      "size": 11.0
+      "shift": [
+        0.0,
+        0.5
+      ],
+      "size": 10.5,
+      "oversample": 6.0
     },
     {
       "type": "reference",
