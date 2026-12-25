@@ -135,6 +135,8 @@ public final class JayverTitleScreen extends Screen {
     private float heroWordY, heroWordScale;
     private int capX, capY;
     private float capScale;
+    private int railWidth;
+    private boolean railLayout;
 
     // Motion & async video state.
     private JvfBackgroundPlayer jvfPlayer;
@@ -250,6 +252,13 @@ public final class JayverTitleScreen extends Screen {
 
         float fade = openFade;
         int fadeTextOffsetY = Math.round((1.0f - fade) * 4.0f);
+
+        // A restrained left rail gives the title screen a deliberate hierarchy
+        // while keeping the world artwork open on the right.
+        if (railLayout) {
+            context.fill(0, 0, railWidth, height, scaleAlpha(0xE0090B0F, fade));
+            context.fill(railWidth - 1, 0, railWidth, height, scaleAlpha(0x30FFFFFF, fade));
+        }
 
         // Top bar (Modules, HUD Editor | Account, Language, Settings).
         drawButton(context, slotMods, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
@@ -440,36 +449,44 @@ public final class JayverTitleScreen extends Screen {
         configure(slotAccount, Action.ACCOUNT, null, 0, shownUserComp, 0, false,
                 langX - topGap - accW, margin, accW, corner);
 
-        // Confident FastClient-style centered brand hero + wider action stack.
-        int pillH = ultraTight ? 20 : 23;
-        int pillGap = ultraTight ? 4 : 6;
-        int stackW = Math.min(208, Math.max(156, width - 28));
-        int halfGap = ultraTight ? 4 : 6;
+        // Desktop composition: a compact left rail carries the brand and
+        // primary navigation; the right side remains dedicated to the world art.
+        railLayout = width >= 600 && height >= 300;
+        railWidth = railLayout ? Math.min(width - 220, Math.max(300, Math.round(width * 0.405))) : 0;
+
+        int pillH = railLayout ? 36 : (ultraTight ? 20 : 23);
+        int pillGap = railLayout ? 8 : (ultraTight ? 4 : 6);
+        int stackW = railLayout
+                ? Math.min(286, Math.max(210, railWidth - (margin + 24) - 24))
+                : Math.min(208, Math.max(156, width - 28));
+        int halfGap = railLayout ? 8 : (ultraTight ? 4 : 6);
         int halfW = (stackW - halfGap) / 2;
 
-        heroLogoSize = ultraTight ? 18 : (tight ? 21 : 25);
-        int brandTextGap = ultraTight ? 6 : 8;
-        heroWordScale = ultraTight ? 1.12F : (tight ? 1.26F : 1.42F);
+        heroLogoSize = railLayout ? 30 : (ultraTight ? 18 : (tight ? 21 : 25));
+        int brandTextGap = railLayout ? 10 : (ultraTight ? 6 : 8);
+        heroWordScale = railLayout ? 1.58F : (ultraTight ? 1.12F : (tight ? 1.26F : 1.42F));
         int heroH = Math.max(heroLogoSize, Math.round(9 * heroWordScale));
-        int heroToStack = ultraTight ? 10 : (tight ? 16 : 22);
-        int stackH = pillH * 3 + pillGap * 2;
+        int heroToStack = railLayout ? 27 : (ultraTight ? 10 : (tight ? 16 : 22));
+        int stackH = pillH * 2 + pillGap * 2 + (railLayout ? pillH : pillH);
         int groupH = heroH + heroToStack + stackH;
 
-        int quitH = ultraTight ? 18 : 21;
-        capScale = ultraTight ? 0.72F : 0.78F;
+        int quitH = railLayout ? 30 : (ultraTight ? 18 : 21);
+        capScale = railLayout ? 0.82F : (ultraTight ? 0.72F : 0.78F);
         int bottomCaptionH = 11;
         int topLimit = margin + corner + (ultraTight ? 6 : 14);
         int bottomLimit = height - margin - quitH - bottomCaptionH - (ultraTight ? 8 : 14);
-        int groupTop = Math.max(topLimit, Math.min(bottomLimit - groupH, (height - groupH) / 2 - 4));
+        int groupTop = railLayout
+                ? Math.max(topLimit + 42, Math.min(bottomLimit - groupH, (height - groupH) / 2 - 2))
+                : Math.max(topLimit, Math.min(bottomLimit - groupH, (height - groupH) / 2 - 4));
 
         int wordW = Math.round(wBrand * heroWordScale);
         int heroTotalW = heroLogoSize + brandTextGap + wordW;
-        heroLogoX = (width - heroTotalW) / 2;
+        heroLogoX = railLayout ? margin + 24 : (width - heroTotalW) / 2;
         heroLogoY = groupTop + (heroH - heroLogoSize) / 2;
         heroWordX = heroLogoX + heroLogoSize + brandTextGap;
         heroWordY = groupTop + (heroH - 8 * heroWordScale) / 2.0F;
 
-        int stackX = (width - stackW) / 2;
+        int stackX = railLayout ? margin + 24 : (width - stackW) / 2;
         int stackY = groupTop + heroH + heroToStack;
         configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
                 stackX, stackY, stackW, pillH);
@@ -486,13 +503,15 @@ public final class JayverTitleScreen extends Screen {
                     stackX + halfW + halfGap, row3Y, halfW, pillH);
         }
 
-        // Minimal bottom footer.
+        // Keep secondary exit/version details anchored to the same rail.
         int capW = Math.round(wCaption * capScale);
-        capX = (width - capW) / 2;
+        capX = railLayout ? stackX : (width - capW) / 2;
         capY = height - margin - 6;
-        int quitW = ultraTight ? 82 : 96;
-        int quitX = (width - quitW) / 2;
-        int quitY = capY - quitH - (ultraTight ? 5 : 7);
+        int quitW = railLayout ? Math.min(112, stackW) : (ultraTight ? 82 : 96);
+        int quitX = railLayout ? stackX : (width - quitW) / 2;
+        int quitY = railLayout
+                ? capY - quitH - 14
+                : capY - quitH - (ultraTight ? 5 : 7);
         configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
                 quitX, quitY, quitW, quitH);
     }
