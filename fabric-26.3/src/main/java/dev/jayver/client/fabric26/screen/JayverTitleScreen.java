@@ -56,7 +56,7 @@ public final class JayverTitleScreen extends Screen {
     private static final Component LBL_PLAY = Theme.uiSmall("PLAY");
     private static final Component LBL_CLIENT_VERSION = Theme.uiSmall(
             "JAYVER CLIENT  " + JayverClientState.CLIENT_VERSION + "  /  FABRIC " + JayverClientState.MC_VERSION);
-    private static final Component LBL_ACCOUNT_SIGNED_IN = Theme.uiSmall("Signed in");
+    private static final Component LBL_ACCOUNT_SIGNED_IN = Theme.uiSmall("Current profile");
     private static final Component LBL_ACCOUNT_NOTE = Theme.uiSmall("Manage accounts in Launcher.");
 
     private static final Component IC_PERSON = JayverFx.iconComponent(JayverFx.ICON_PERSON);
