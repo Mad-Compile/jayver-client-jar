@@ -54,11 +54,13 @@ public final class JayverOverlayScreen extends Screen {
 
     private static final int RAIL_W = 60;
     private static final int HEADER_H = 32;
-    private static final int TILE_H = 76;
-    private static final int TILE_FOOTER_H = 22;
-    private static final int TILE_GAP = 7;
+    private static final int TILE_H = 112;
+    private static final int TILE_FOOTER_H = 26;
+    private static final int TILE_GAP = 10;
     private static final int DOCK_H = 26;
-    private static final int SETTING_ROW_H = 28;
+    private static final int SETTING_ROW_H = 34;
+    private static final int KEYBIND_ROW_H = 34;
+    private static final int KEYBIND_ROW_STEP = 40;
     private static final double HOVER_TAU_SEC = 0.050;
 
     // Enabled states use restrained silver rather than a non-monochrome accent.
@@ -542,7 +544,9 @@ public final class JayverOverlayScreen extends Screen {
 
         ctx.enableScissor(viewX - 2, viewY - 2, viewX + viewW + 2, clipBottom + 2);
 
-        int cols = viewW < 480 ? 3 : 4;
+        // Match the reference's deliberate card proportions while adapting to the actual viewport.
+        // Keep cards near 190px wide where possible; narrow windows fall back to two or one column.
+        int cols = Math.max(1, Math.min(4, (viewW + TILE_GAP) / (190 + TILE_GAP)));
         int tileW = (viewW - (cols - 1) * TILE_GAP) / cols;
         int contentH = 0;
 
@@ -602,63 +606,55 @@ public final class JayverOverlayScreen extends Screen {
                 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht);
         JayverFx.card(ctx, x, y, w, h, 8.0f, bg, border);
 
-        // Bottom 24px footer strip.
-        int footerY = y + h - TILE_FOOTER_H;
-        int footerFill = enabled ? ACTIVE_FOOTER : Theme.SURFACE_FOOTER;
-        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
-        // Square off top edge of footer strip for clean seam.
-        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
-        ctx.fill(x + 1, footerY, x + w - 1, footerY + 1, Theme.DIVIDER);
-
-        // Top-left keybind pill ONLY if bound.
-        String bindId = KeybindManager.moduleBindId(mod.id());
-        Keybind bind = state.keybinds().get(bindId);
-        if (bind.isBound()) {
-            String keyLabel = bind.displayName();
-            Component kc = cachedSmall(keyLabel);
-            int kw = cachedWidth(kc) + 8;
-            JayverFx.fillRoundedRect(ctx, x + 6, y + 6, kw, 13, 4.0f, 0x26FFFFFF);
-            Theme.uiSmall(ctx, kc, x + 10, y + 9, Theme.TEXT_SECONDARY);
+        // A restrained silver top rule communicates the enabled state without a bright status colour.
+        if (enabled) {
+            ctx.fill(x + 10, y + 1, x + w - 10, y + 2, scaleAlpha(ACTIVE_ACCENT, 0.78f));
         }
 
-        // Top-right gear button (18x18) ONLY if module has configurable options.
+        // Module identity has its own line; the icon and action no longer compete with the title.
+        Component nameComp = cachedUi(mod.name());
+        Theme.ui(ctx, nameComp, x + 12, y + 9, locked ? Theme.WARN : Theme.TEXT_PRIMARY);
+
         boolean hasOptions = !mod.settings().descriptors().isEmpty();
-        int gx = x + w - 22;
-        int gy = y + 4;
+        int gx = x + w - 24;
+        int gy = y + 5;
         if (hasOptions) {
-            boolean gHover = inside(mouseX, mouseY, gx, gy, 18, 18);
+            boolean gHover = inside(mouseX, mouseY, gx, gy, 19, 19);
             if (gHover) {
-                JayverFx.fillRoundedRect(ctx, gx, gy, 18, 18, 5.0f, 0x24FFFFFF);
+                JayverFx.fillRoundedRect(ctx, gx, gy, 19, 19, 5.0f, 0x24FFFFFF);
             }
-            JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 18, 18,
+            JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 19, 19,
                     gHover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
         }
 
-        // Center large Material icon (ICON_LG_STYLE).
+        // Keep the key hint secondary and out of the title's reading line.
+        String bindId = KeybindManager.moduleBindId(mod.id());
+        Keybind bind = state.keybinds().get(bindId);
+        if (bind.isBound() && !locked) {
+            Component keyComp = cachedSmall(bind.displayName());
+            int kw = Math.min(Math.max(34, cachedWidth(keyComp) + 10), Math.max(34, w - 48));
+            JayverFx.fillRoundedRect(ctx, x + 10, y + 25, kw, 14, 4.0f, 0x242B3038);
+            Theme.uiSmall(ctx, keyComp, x + 15, y + 29, Theme.TEXT_SECONDARY);
+        }
+
         Component lgIcon = moduleIcon(mod.id());
         int icW = cachedWidth(lgIcon);
-        int icColor = enabled ? 0xFFFFFFFF : Ease.lerpColor(0xFF6D7480, 0xFFD0D5DF, ht);
-        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 6, w, h - TILE_FOOTER_H - 6, icColor);
+        int iconColor = enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF707783, 0xFFD0D5DF, ht);
+        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 25, w, h - TILE_FOOTER_H - 25, iconColor);
 
-        // Centered module name in footer strip (+ tiny 5px emerald dot when enabled).
-        Component nameComp = cachedUi(mod.name());
-        int nw = cachedWidth(nameComp);
-        int dotSpace = enabled ? 9 : 0;
-        int startX = x + (w - (nw + dotSpace)) / 2;
-        if (enabled) {
-            JayverFx.fillRoundedRect(ctx, startX, footerY + (TILE_FOOTER_H - 5) / 2, 5, 5, 2.5f, ACTIVE_ACCENT);
-        }
-        int txtColor = locked ? Theme.WARN : (enabled ? 0xFFFFFFFF : Ease.lerpColor(0xFFA0A7B4, Theme.TEXT_PRIMARY, ht));
-        Theme.ui(ctx, nameComp, startX + dotSpace, footerY + (TILE_FOOTER_H - 9) / 2, txtColor);
+        int footerY = y + h - TILE_FOOTER_H;
+        int footerFill = enabled ? 0xFF252A32 : Theme.SURFACE_FOOTER;
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
+        ctx.fill(x + 10, footerY, x + w - 10, footerY + 1, Theme.DIVIDER);
 
-        // Server-lock badge if FairPlay restricted.
-        if (locked) {
-            int lw = wServerLock + 8;
-            JayverFx.fillRoundedRect(ctx, x + 6, y + 6, lw, 13, 4.0f, 0x33FBBF24);
-            Theme.uiSmall(ctx, LBL_SERVER_LOCK, x + 10, y + 9, Theme.WARN);
-        }
+        String status = locked ? "Server locked" : (enabled ? "Enabled" : "Enable");
+        Component statusComp = cachedSmall(status);
+        int statusW = cachedWidth(statusComp);
+        int statusColor = locked ? Theme.WARN : (enabled ? ACTIVE_ACCENT : Theme.TEXT_SECONDARY);
+        Theme.uiSmall(ctx, statusComp, x + (w - statusW) / 2, footerY + (TILE_FOOTER_H - 7) / 2, statusColor);
 
-        // Register tile body hit BEFORE gear hit so reverse hit-testing gives gear priority.
+        // The card remains a single, predictable toggle target; settings retain priority above it.
         addHit(x, y, w, h, true, c -> {
             if (!locked) {
                 mod.toggle();
@@ -666,7 +662,7 @@ public final class JayverOverlayScreen extends Screen {
             }
         });
         if (hasOptions) {
-            addHit(gx, gy, 18, 18, true, c -> {
+            addHit(gx, gy, 19, 19, true, c -> {
                 setSearchFocused(false);
                 activeModule = mod;
                 scrollY = 0;
@@ -688,26 +684,30 @@ public final class JayverOverlayScreen extends Screen {
                 ? Ease.lerpColor(ACTIVE_BORDER, ACTIVE_BORDER_HOVER, ht)
                 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht);
         JayverFx.card(ctx, x, y, w, h, 8.0f, bg, border);
-
-        int footerY = y + h - TILE_FOOTER_H;
-        int footerFill = enabled ? ACTIVE_FOOTER : Theme.SURFACE_FOOTER;
-        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
-        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
-        ctx.fill(x + 1, footerY, x + w - 1, footerY + 1, Theme.DIVIDER);
-
-        Component icon = hudIcon(widget.id());
-        JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 6, w, h - TILE_FOOTER_H - 6,
-                enabled ? 0xFFFFFFFF : Ease.lerpColor(0xFF6D7480, 0xFFD0D5DF, ht));
+        if (enabled) {
+            ctx.fill(x + 10, y + 1, x + w - 10, y + 2, scaleAlpha(ACTIVE_ACCENT, 0.78f));
+        }
 
         Component name = cachedUi(widget.label());
-        int nw = cachedWidth(name);
-        int dotSpace = enabled ? 9 : 0;
-        int startX = x + (w - (nw + dotSpace)) / 2;
-        if (enabled) {
-            JayverFx.fillRoundedRect(ctx, startX, footerY + (TILE_FOOTER_H - 5) / 2, 5, 5, 2.5f, ACTIVE_ACCENT);
-        }
-        Theme.ui(ctx, name, startX + dotSpace, footerY + (TILE_FOOTER_H - 9) / 2,
-                enabled ? 0xFFFFFFFF : Theme.TEXT_SECONDARY);
+        Theme.ui(ctx, name, x + 12, y + 9, Theme.TEXT_PRIMARY);
+
+        Component icon = hudIcon(widget.id());
+        JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 24, w,
+                h - TILE_FOOTER_H - 24,
+                enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF707783, 0xFFD0D5DF, ht));
+
+        int footerY = y + h - TILE_FOOTER_H;
+        int footerFill = enabled ? 0xFF252A32 : Theme.SURFACE_FOOTER;
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
+        ctx.fill(x + 10, footerY, x + w - 10, footerY + 1, Theme.DIVIDER);
+
+        String status = enabled ? "Visible" : "Hidden";
+        Component statusComp = cachedSmall(status);
+        int statusW = cachedWidth(statusComp);
+        Theme.uiSmall(ctx, statusComp, x + (w - statusW) / 2,
+                footerY + (TILE_FOOTER_H - 7) / 2,
+                enabled ? ACTIVE_ACCENT : Theme.TEXT_SECONDARY);
 
         addHit(x, y, w, h, true, c -> {
             widget.setVisible(!widget.isVisible());
@@ -861,8 +861,8 @@ public final class JayverOverlayScreen extends Screen {
             if (y + SETTING_ROW_H >= listY - 8 && y <= listY + listH + 8) {
                 drawSettingRow(ctx, state, mod, desc, viewX, y, viewW, SETTING_ROW_H, mouseX, mouseY);
             }
-            y += SETTING_ROW_H + 4;
-            totalH += SETTING_ROW_H + 4;
+            y += SETTING_ROW_H + 6;
+            totalH += SETTING_ROW_H + 6;
         }
 
         maxScroll = Math.max(0, totalH - listH);
@@ -982,12 +982,12 @@ public final class JayverOverlayScreen extends Screen {
         y += 14;
         totalH += 14;
         for (String[] row : GLOBAL_BINDS) {
-            if (y + 28 >= listY - 12 && y <= listY + listH + 12) {
-                drawBindRow(ctx, state, row[0], row[1], viewX, y, viewW, 28,
+            if (y + KEYBIND_ROW_H >= listY - 12 && y <= listY + listH + 12) {
+                drawBindRow(ctx, state, row[0], row[1], viewX, y, viewW, KEYBIND_ROW_H,
                         conflicts.contains(row[0]), mouseX, mouseY);
             }
-            y += 32;
-            totalH += 32;
+            y += KEYBIND_ROW_STEP;
+            totalH += KEYBIND_ROW_STEP;
         }
 
         y += 8;
@@ -1004,12 +1004,12 @@ public final class JayverOverlayScreen extends Screen {
                 continue;
             }
             String id = KeybindManager.moduleBindId(mod.id());
-            if (y + 28 >= listY - 12 && y <= listY + listH + 12) {
-                drawBindRow(ctx, state, id, mod.name(), viewX, y, viewW, 28,
+            if (y + KEYBIND_ROW_H >= listY - 12 && y <= listY + listH + 12) {
+                drawBindRow(ctx, state, id, mod.name(), viewX, y, viewW, KEYBIND_ROW_H,
                         conflicts.contains(id), mouseX, mouseY);
             }
-            y += 32;
-            totalH += 32;
+            y += KEYBIND_ROW_STEP;
+            totalH += KEYBIND_ROW_STEP;
         }
 
         maxScroll = Math.max(0, totalH - listH);
