@@ -284,7 +284,7 @@ public final class JayverTitleScreen extends Screen {
         // Minimal bottom footer.
         drawButton(context, slotQuit, mouseX, mouseY, dt, fade, fadeTextOffsetY, true);
         int capColor = scaleAlpha(CAPTION_COLOR, fade);
-        if ((capColor >>> 24) > 2) {
+        if (!railLayout && (capColor >>> 24) > 2) {
             var matrices = context.pose();
             matrices.pushMatrix();
             matrices.translate((float) capX, (float) (capY + fadeTextOffsetY));
@@ -503,7 +503,6 @@ public final class JayverTitleScreen extends Screen {
 
             int quitH = 28;
             int quitW = stackW;
-            int capW = Math.round(wCaption * 0.60F);
             capScale = 0.60F;
             capX = panelX + 22;
             capY = height - margin - 6;

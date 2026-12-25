@@ -54,9 +54,9 @@ public final class JayverOverlayScreen extends Screen {
 
     private static final int RAIL_W = 60;
     private static final int HEADER_H = 32;
-    private static final int TILE_H = 112;
-    private static final int TILE_FOOTER_H = 26;
-    private static final int TILE_GAP = 10;
+    private static final int TILE_H = 148;
+    private static final int TILE_FOOTER_H = 30;
+    private static final int TILE_GAP = 12;
     private static final int DOCK_H = 26;
     private static final int SETTING_ROW_H = 34;
     private static final int KEYBIND_ROW_H = 34;
@@ -544,9 +544,9 @@ public final class JayverOverlayScreen extends Screen {
 
         ctx.enableScissor(viewX - 2, viewY - 2, viewX + viewW + 2, clipBottom + 2);
 
-        // Match the reference's deliberate card proportions while adapting to the actual viewport.
-        // Keep cards near 190px wide where possible; narrow windows fall back to two or one column.
-        int cols = Math.max(1, Math.min(4, (viewW + TILE_GAP) / (190 + TILE_GAP)));
+        // Match FastClient's wider module-card rhythm: three columns at the
+        // normal Jayver window size, four only when the viewport genuinely fits.
+        int cols = viewW >= 870 ? 4 : (viewW >= 630 ? 3 : (viewW >= 410 ? 2 : 1));
         int tileW = (viewW - (cols - 1) * TILE_GAP) / cols;
         int contentH = 0;
 
