@@ -44,31 +44,31 @@ public final class JayverFx {
     public static final String ICON_GROUP = "\uE7EF";
     public static final String ICON_VISIBILITY = "\uE8F4";
     public static final String ICON_SPEED = "\uE9E4";
-    public static final String ICON_COMPASS = "\uE87A";
-    public static final String ICON_CLOCK = "\uE8B5";
-    public static final String ICON_CHAT = "\uE0B7";
-    public static final String ICON_KEYBOARD = "\uE312";
+    public static final String ICON_COMPASS = "\uE577";
+    public static final String ICON_CLOCK = "\uE042";
+    public static final String ICON_CHAT = "\uE0BF";
+    public static final String ICON_KEYBOARD = "\uEA28";
     public static final String ICON_GAMEPAD = "\uEA28";
     public static final String ICON_TUNE = "\uE429";
-    public static final String ICON_FOLDER = "\uE2C7";
+    public static final String ICON_FOLDER = "\uE2C8";
     public static final String ICON_CHART = "\uE26B";
     public static final String ICON_TROPHY = "\uEA23";
     public static final String ICON_SPRINT = "\uE566";
     public static final String ICON_SHIELD = "\uE9E0";
-    public static final String ICON_CROSSHAIR = "\uE55C";
-    public static final String ICON_SUN = "\uE430";
-    public static final String ICON_ZOOM = "\uE8FF";
-    public static final String ICON_CPU = "\uE322";
-    public static final String ICON_WIFI = "\uE63E";
+    public static final String ICON_CROSSHAIR = "\uE577";
+    public static final String ICON_SUN = "\uE3B0";
+    public static final String ICON_ZOOM = "\uE8B6";
+    public static final String ICON_CPU = "\uE30C";
+    public static final String ICON_WIFI = "\uE9E4";
     public static final String ICON_LAYERS = "\uE53B";
-    public static final String ICON_REFRESH = "\uE5D5";
+    public static final String ICON_REFRESH = "\uE866";
 
     // Compatibility aliases used by existing Title Screen / Settings Screen.
     public static final String ICON_PERSON = "\uF0D3";
     public static final String ICON_PUBLIC = "\uE80B";
     public static final String ICON_DASHBOARD = ICON_GRID;
     public static final String ICON_POWER = "\uF8C7";
-    public static final String ICON_CROWN = "\uE7AF";
+    public static final String ICON_CROWN = "\uEA23";
     public static final String ICON_IMAGE = "\uE3F4";
     public static final String ICON_CHEVRON_RIGHT = "\uE5CC";
     public static final String ICON_EXPAND_MORE = "\uE5CF";
@@ -137,7 +137,7 @@ public final class JayverFx {
             return;
         }
         ctx.text(Minecraft.getInstance().font, cachedGlyph,
-                boxX + (boxW - cachedWidth) / 2, boxY + (boxH - 18) / 2, color, false);
+                boxX + (boxW - cachedWidth) / 2, boxY + boxH / 2 + 3, color, false);
     }
 
     public static float guiScale() {
@@ -385,7 +385,7 @@ public final class JayverFx {
             return;
         }
         ctx.text(Minecraft.getInstance().font, cachedGlyph,
-                boxX + (boxW - cachedWidth) / 2, boxY + (boxH - 8) / 2, color, false);
+                boxX + (boxW - cachedWidth) / 2, boxY + (boxH - 4) / 2, color, false);
     }
 
     /** Draws a Material Symbols Rounded icon centered inside a logical square of {@code size}. */
@@ -393,7 +393,7 @@ public final class JayverFx {
         Font font = Minecraft.getInstance().font;
         Component comp = Component.literal(glyph).withStyle(ICONS_STYLE);
         int gw = font.width(comp);
-        ctx.text(font, comp, boxX + (boxW - gw) / 2, boxY + (boxH - 8) / 2, color, false);
+        ctx.text(font, comp, boxX + (boxW - gw) / 2, boxY + (boxH - 4) / 2, color, false);
     }
 
     // ------------------------------------------------------------------

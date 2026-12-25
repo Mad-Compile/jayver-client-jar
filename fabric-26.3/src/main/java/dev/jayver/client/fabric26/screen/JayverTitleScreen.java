@@ -313,7 +313,7 @@ public final class JayverTitleScreen extends Screen {
                 dt, MotionState.PRESS_TAU_SEC);
         int y = slotAccount.y + yOff;
         JayverFx.tactileButton(context, slotAccount.x, y, slotAccount.w, slotAccount.h,
-                5.5f, slotAccount.hoverT, slotAccount.pressT, fade);
+                4.5f, slotAccount.hoverT, slotAccount.pressT, fade);
         if (fade > 0.15f) {
             PlayerAvatarCache.draw(context, minecraft,
                     slotAccount.x + accountPadL, y + (slotAccount.h - headSize) / 2, headSize);
@@ -391,7 +391,7 @@ public final class JayverTitleScreen extends Screen {
 
         int y = slot.y + yOff;
         JayverFx.tactileButton(context, slot.x, y, slot.w, slot.h,
-                5.5f, slot.hoverT, slot.pressT, fade);
+                4.5f, slot.hoverT, slot.pressT, fade);
 
         int iconColor = scaleAlpha(Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), fade);
         if ((iconColor >>> 24) <= 2) {
@@ -402,10 +402,10 @@ public final class JayverTitleScreen extends Screen {
             JayverFx.iconCentered(context, slot.icon, slot.iconW, slot.x, y, slot.w, slot.h, iconColor);
             return;
         }
-        int gap = slot.h >= 22 ? 6 : 5;
+        int gap = 5;
         int contentW = slot.iconW + gap + slot.labelW;
-        int startX = slot.x + (slot.w - contentW) / 2;
-        JayverFx.icon(context, slot.icon, startX, ty, iconColor);
+        int startX = slot.x + Math.max(6, (slot.w - contentW) / 2);
+        JayverFx.icon(context, slot.icon, startX, ty + 2, iconColor);
         int textColor = scaleAlpha(Ease.lerpColor(mutedQuit ? QUIT_IDLE : BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), fade);
         if (slot.semi) {
             Theme.uiSemi(context, slot.label, startX + slot.iconW + gap, ty, textColor);
@@ -460,11 +460,11 @@ public final class JayverTitleScreen extends Screen {
         lastOffline = offline;
         lastUser = user;
 
-        boolean ultraTight = height < 250;
-        compactLayout = width >= 520 && height >= 360;
-        int margin = Math.max(12, Math.min(22, width / 64));
-        int corner = compactLayout ? 18 : 16;
-        int topGap = 8;
+        boolean ultraTight = height < 240;
+        compactLayout = width >= 520 && height >= 340;
+        int margin = Math.max(10, Math.min(20, width / 56));
+        int corner = compactLayout ? 20 : 18;
+        int topGap = 6;
 
         // FastClient-inspired utility strip: icon-only shortcuts, compact account pill.
         configure(slotMods, Action.MODS, IC_GRID, wiGrid, null, 0, false,
@@ -502,7 +502,8 @@ public final class JayverTitleScreen extends Screen {
         }
         accountPopupY = Math.max(8, Math.min(Math.max(8, height - accountPopupH - 8), accountPopupY));
 
-        railLayout = width >= 700 && height >= 380;
+        // Keep the clean centered FastClient composition across all viewports.
+        railLayout = false;
         if (railLayout) {
             // Desktop: a restrained, fixed-width action rail leaves most of the
             // animated Minecraft artwork unobstructed.
@@ -548,26 +549,32 @@ public final class JayverTitleScreen extends Screen {
             configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
                     stackX, panelY + panelH - 58, quitW, quitH);
         } else {
-            // Compact fallback for small windows and high GUI scales.
-            heroLogoSize = compactLayout ? 26 : (ultraTight ? 20 : 24);
-            heroWordScale = compactLayout ? 1.02F : (ultraTight ? 0.92F : 1.0F);
-            int brandGap = compactLayout ? 5 : 4;
+            // Crisp, FastClient-proportioned centered layout that never clips button labels.
+            heroLogoSize = compactLayout ? 26 : (ultraTight ? 18 : 22);
+            heroWordScale = compactLayout ? 1.0F : (ultraTight ? 0.88F : 0.94F);
+            int brandGap = compactLayout ? 6 : 4;
             int brandHeight = Math.round(8 * heroWordScale);
             int heroH = heroLogoSize + brandGap + brandHeight;
-            int stackW = Math.min(compactLayout ? 132 : 112,
-                    Math.max(compactLayout ? 100 : 88, Math.round(width * 0.16F)));
-            int buttonH = compactLayout ? 22 : (ultraTight ? 14 : 18);
-            int buttonGap = compactLayout ? 7 : (ultraTight ? 4 : 5);
+            int buttonGap = compactLayout ? 6 : 5;
+            int minHalfW = Math.max(wiSettings + 5 + wOpt,
+                    Math.max(wiCrown + 5 + wRealms, wiGrid + 5 + wMods)) + 16;
+            int minFullW = Math.max(wiPerson + 5 + wSp, wiGroup + 5 + wMp) + 24;
+            int preferredW = Math.min(184, Math.max(152, Math.round(width * 0.28F)));
+            int stackW = Math.min(Math.max(120, width - margin * 2),
+                    Math.max(preferredW, Math.max(minFullW, minHalfW * 2 + buttonGap)));
+            int buttonH = compactLayout ? 22 : (ultraTight ? 16 : 19);
             int halfW = (stackW - buttonGap) / 2;
+            int rightHalfW = stackW - halfW - buttonGap;
             int stackH = buttonH * 3 + buttonGap * 2;
-            int quitH = compactLayout ? 20 : (ultraTight ? 13 : 16);
-            int quitW = compactLayout ? 90 : (ultraTight ? 72 : 80);
-            capScale = compactLayout ? 0.62F : (ultraTight ? 0.52F : 0.56F);
-            int topReserve = margin + corner + (compactLayout ? 24 : 10);
-            int bottomReserve = margin + quitH + 16;
-            int groupH = heroH + (compactLayout ? 16 : 10) + stackH;
+            int quitH = compactLayout ? 19 : (ultraTight ? 15 : 17);
+            int quitW = Math.min(stackW, Math.max(wiPower + 5 + wQuit + 24, Math.round(stackW * 0.62F)));
+            capScale = compactLayout ? 0.62F : (ultraTight ? 0.54F : 0.58F);
+            int topReserve = margin + corner + (compactLayout ? 18 : 8);
+            int bottomReserve = margin + quitH + 18;
+            int groupGap = compactLayout ? 14 : 9;
+            int groupH = heroH + groupGap + stackH;
             int availableBottom = Math.max(topReserve, height - bottomReserve);
-            int preferredTop = compactLayout ? Math.round(height * 0.22F) : (height - groupH) / 2;
+            int preferredTop = (height - groupH - quitH - 12) / 2;
             int groupTop = Math.max(topReserve, Math.min(availableBottom - groupH, preferredTop));
             if (availableBottom - groupH < topReserve) groupTop = topReserve;
 
@@ -577,7 +584,7 @@ public final class JayverTitleScreen extends Screen {
             heroWordX = (width - wordW) / 2;
             heroWordY = groupTop + heroLogoSize + brandGap;
             int stackX = (width - stackW) / 2;
-            int stackY = groupTop + heroH + (compactLayout ? 16 : 10);
+            int stackY = groupTop + heroH + groupGap;
             configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
                     stackX, stackY, stackW, buttonH);
             configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
@@ -587,16 +594,17 @@ public final class JayverTitleScreen extends Screen {
                     stackX, row3Y, halfW, buttonH);
             if (offline) {
                 configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
-                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
+                        stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
             } else {
                 configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
-                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
+                        stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
             }
             int capW = Math.round(wCaption * capScale);
             capX = (width - capW) / 2;
             capY = height - margin - 4;
+            int quitY = Math.min(capY - quitH - 10, row3Y + buttonH + (compactLayout ? 14 : 10));
             configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
-                    (width - quitW) / 2, capY - quitH - 12, quitW, quitH);
+                    (width - quitW) / 2, quitY, quitW, quitH);
         }
     }
 
