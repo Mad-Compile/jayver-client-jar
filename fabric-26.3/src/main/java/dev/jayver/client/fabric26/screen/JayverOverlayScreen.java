@@ -272,6 +272,7 @@ public final class JayverOverlayScreen extends Screen {
     protected void init() {
         winW = Math.min(780, Math.max(420, Math.round(width * 0.68f)));
         winW = Math.min(winW, Math.max(240, width - 24));
+        winW = Math.min(winW, width); // Never let the minimum window width push the frame off-screen.
         winH = Math.min(500, Math.max(280, Math.round(height * 0.76f)));
         winH = Math.min(winH, Math.max(160, height - 24));
         winX = (width - winW) / 2;
