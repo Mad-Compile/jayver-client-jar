@@ -50,6 +50,20 @@ MODULE_IDS = [
     "chat_tab_qol",
     "particle_multiplier",
     "visual_clarity",
+    "fps_boost",
+    "entity_culling",
+    "render_optimizer",
+    "fps_stabilizer",
+    "block_overlay",
+    "damage_vignette",
+    "bow_indicator",
+    "motion_blur",
+    "chunk_overlay",
+    "clean_screen",
+    "auto_gg",
+    "quick_chat_macros",
+    "waypoints",
+    "screenshot_plus",
 ]
 
 HUD_IDS = [
@@ -319,8 +333,9 @@ def verify_outputs() -> None:
     extra = sorted(actual_files - expected_files)
     if extra:
         failures.append(f"unexpected extra files in {OUT_DIR}: {extra}")
-    if len(actual_files) != 132:
-        failures.append(f"expected 132 files in {OUT_DIR}, found {len(actual_files)}")
+    expected_count = len(ALL_IDS) * 4
+    if len(actual_files) != expected_count:
+        failures.append(f"expected {expected_count} files in {OUT_DIR}, found {len(actual_files)}")
 
     if failures:
         for f in failures:

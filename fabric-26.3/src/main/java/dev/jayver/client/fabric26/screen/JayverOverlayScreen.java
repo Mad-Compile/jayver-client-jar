@@ -138,6 +138,7 @@ public final class JayverOverlayScreen extends Screen {
     private static final Component IC_CHART = JayverFx.iconComponent(JayverFx.ICON_CHART);
     private static final Component IC_TUNE = JayverFx.iconComponent(JayverFx.ICON_TUNE);
     private static final Component IC_REFRESH = JayverFx.iconComponent(JayverFx.ICON_REFRESH);
+    private static final Component IC_SPEED = JayverFx.iconComponent(JayverFx.ICON_SPEED);
 
     // Fallback large (20px) module/HUD icons (only used if a custom PNG is absent).
     private static final Component LG_SPEED = JayverFx.iconLgComponent(JayverFx.ICON_SPEED);
@@ -156,6 +157,7 @@ public final class JayverOverlayScreen extends Screen {
 
     private static final Component[] CAT_LABELS = {
             Theme.uiSmall("All"),
+            Theme.uiSmall("Performance"),
             Theme.uiSmall("Combat"),
             Theme.uiSmall("Movement"),
             Theme.uiSmall("Visual"),
@@ -163,10 +165,10 @@ public final class JayverOverlayScreen extends Screen {
             Theme.uiSmall("QoL")
     };
     private static final Component[] CAT_ICONS = {
-            IC_GRID, IC_GAMEPAD, IC_SPRINT, IC_SPARKLES, IC_CHART, IC_TUNE
+            IC_GRID, IC_SPEED, IC_GAMEPAD, IC_SPRINT, IC_SPARKLES, IC_CHART, IC_TUNE
     };
     private static final ModuleCategory[] CAT_VALUES = {
-            null, ModuleCategory.COMBAT, ModuleCategory.MOVEMENT,
+            null, ModuleCategory.PERFORMANCE, ModuleCategory.COMBAT, ModuleCategory.MOVEMENT,
             ModuleCategory.VISUAL, ModuleCategory.HUD, ModuleCategory.QOL
     };
 
@@ -227,7 +229,7 @@ public final class JayverOverlayScreen extends Screen {
     private final float[] clientSwitchAnim = new float[SETTINGS_LABELS.length];
     private final float[] clientRowHover = new float[SETTINGS_LABELS.length];
     private boolean clientAnimInit;
-    private final float[] catHover = new float[6];
+    private final float[] catHover = new float[7];
     private final float[] railHover = new float[4];
 
     // Smooth motion state.
@@ -264,8 +266,8 @@ public final class JayverOverlayScreen extends Screen {
     private int wiGrid, wiLayout, wiSettings, wiSearch, wiClose, wiBack, wiRefresh;
     private int wBackMods, wBackHud, wEmpty, wConflict, wResetAll, wConfirmReset, wBgLabel;
     private int wHudEditor, wResetWidget, wNoSettings;
-    private final int[] catLabelW = new int[6];
-    private final int[] catIconW = new int[6];
+    private final int[] catLabelW = new int[7];
+    private final int[] catIconW = new int[7];
 
     // Layout geometry.
     private int winX, winY, winW, winH;
@@ -1952,7 +1954,14 @@ public final class JayverOverlayScreen extends Screen {
             case "hit_color", "viewmodel_tweak" -> LG_GAMEPAD;
             case "no_hurt_cam", "low_fire" -> LG_SHIELD;
             case "dynamic_fov" -> LG_SPEED;
-            case "chat_tab_qol" -> LG_CHAT;
+            case "chat_tab_qol", "auto_gg", "quick_chat_macros" -> LG_CHAT;
+            case "fps_boost", "fps_stabilizer" -> LG_SPEED;
+            case "entity_culling", "render_optimizer" -> LG_MONITOR;
+            case "block_overlay", "bow_indicator" -> LG_GAMEPAD;
+            case "damage_vignette", "clean_screen" -> LG_SHIELD;
+            case "motion_blur", "chunk_overlay" -> LG_EYE;
+            case "waypoints" -> LG_ORBIT;
+            case "screenshot_plus" -> LG_MONITOR;
             default -> LG_LAYERS;
         };
     }

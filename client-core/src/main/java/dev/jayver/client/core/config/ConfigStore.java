@@ -95,6 +95,9 @@ public final class ConfigStore {
             if (config.hud == null) {
                 config.hud = new java.util.ArrayList<>();
             }
+            if (config.waypoints == null) {
+                config.waypoints = new java.util.ArrayList<>();
+            }
             if (config.version < JayverConfig.CURRENT_VERSION) {
                 if (config.version < 2) {
                     // Migrate legacy v1 layouts to the minimal v2+ NATIVE HUD defaults.

@@ -46,16 +46,23 @@ public abstract class ParticleEngineMixin {
         if (options == null) {
             return;
         }
+        JayverClientState state = JayverClient26Mod.state();
         var type = options.getType();
+        int softCap = state != null ? state.perf().activeParticleCap : JAYVER_SOFT_QUEUE_CAP;
+        int hardCap = Math.max(softCap + 512, JAYVER_HARD_QUEUE_CAP);
         int queued = this.particlesToAdd.size();
-        if (queued >= JAYVER_HARD_QUEUE_CAP) {
+        if (queued >= hardCap) {
+            cir.setReturnValue(null);
+            return;
+        }
+
+        if (state != null && state.perf().blockBreakParticleCull && type == ParticleTypes.BLOCK) {
             cir.setReturnValue(null);
             return;
         }
 
         boolean isRain = type == ParticleTypes.RAIN || type == ParticleTypes.SPLASH;
         if (isRain) {
-            JayverClientState state = JayverClient26Mod.state();
             if (state != null && state.config().client.reduceRainParticles && type == ParticleTypes.RAIN) {
                 cir.setReturnValue(null);
                 return;
@@ -73,8 +80,24 @@ public abstract class ParticleEngineMixin {
             }
         }
 
-        if (queued >= JAYVER_SOFT_QUEUE_CAP && !jayver$isCombatEssential(type)) {
-            cir.setReturnValue(null);
+        boolean combatEssential = jayver$isCombatEssential(type);
+        if (!combatEssential) {
+            if (queued >= softCap) {
+                cir.setReturnValue(null);
+                return;
+            }
+            if (state != null && softCap <= 1000) {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null && mc.gameRenderer != null) {
+                    Vec3 cam = mc.gameRenderer.mainCamera().position();
+                    double dx = x - cam.x;
+                    double dy = y - cam.y;
+                    double dz = z - cam.z;
+                    if (dx * dx + dy * dy + dz * dz > 36.0 * 36.0) {
+                        cir.setReturnValue(null);
+                    }
+                }
+            }
         }
     }
 

@@ -18,7 +18,12 @@ public abstract class ChatComponentMixin {
     @ModifyVariable(method = "addMessage", at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 0)
     private Component jayver$formatChat(Component original) {
         JayverClientState state = JayverClient26Mod.state();
-        if (state == null || original == null || !state.chatTabQolModule().isEnabled()) {
+        if (state == null || original == null) {
+            return original;
+        }
+        String plain = original.getString();
+        state.autoGgModule().onChatMessage(plain);
+        if (!state.chatTabQolModule().isEnabled()) {
             return original;
         }
         var mod = state.chatTabQolModule();
@@ -27,7 +32,6 @@ public abstract class ChatComponentMixin {
         if (!addTime && !stack) {
             return original;
         }
-        String plain = original.getString();
         var out = Component.empty();
         if (addTime) {
             out.append(Component.literal("\u00a78" + mod.timestampPrefix() + "\u00a7r"));

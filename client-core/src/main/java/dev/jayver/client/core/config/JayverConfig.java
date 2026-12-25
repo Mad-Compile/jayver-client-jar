@@ -45,6 +45,9 @@ public final class JayverConfig {
     /** Persisted HUD layout, applied over the registered widget defaults. */
     public List<HudWidgetState> hud = new ArrayList<>();
 
+    /** Persisted per-server / per-dimension world waypoints. */
+    public List<WaypointEntry> waypoints = new ArrayList<>();
+
     /** Client-wide (non-module) settings. */
     public static final class ClientSettings {
         /** Use the Jayver title screen instead of vanilla. */
@@ -118,6 +121,35 @@ public final class JayverConfig {
             if (settings != null) {
                 this.settings = new LinkedHashMap<>(settings);
             }
+        }
+    }
+
+    /** Persisted per-server / per-dimension waypoint entry. */
+    public static final class WaypointEntry {
+        public String name = "Waypoint";
+        public String server = "local";
+        public String dimension = "minecraft:overworld";
+        public int x;
+        public int y;
+        public int z;
+        public int color = 0xFF34D399;
+        public boolean visible = true;
+        public boolean death;
+
+        public WaypointEntry() {
+        }
+
+        public WaypointEntry(String name, String server, String dimension,
+                             int x, int y, int z, int color, boolean visible, boolean death) {
+            this.name = name == null || name.isBlank() ? "Waypoint" : name;
+            this.server = server == null || server.isBlank() ? "local" : server;
+            this.dimension = dimension == null || dimension.isBlank() ? "minecraft:overworld" : dimension;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.color = color;
+            this.visible = visible;
+            this.death = death;
         }
     }
 

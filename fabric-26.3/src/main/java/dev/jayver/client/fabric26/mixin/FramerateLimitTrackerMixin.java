@@ -39,7 +39,12 @@ public abstract class FramerateLimitTrackerMixin {
             return;
         }
         JayverClientState state = JayverClient26Mod.state();
-        if (state == null || !state.config().client.dynamicFpsLimiter) {
+        if (state == null) {
+            jayver$wasThrottled = false;
+            return;
+        }
+        boolean capEnabled = state.config().client.dynamicFpsLimiter || state.fpsStabilizerModule().isEnabled();
+        if (!capEnabled) {
             jayver$wasThrottled = false;
             return;
         }
@@ -60,7 +65,7 @@ public abstract class FramerateLimitTrackerMixin {
         if (original <= 0) {
             return;
         }
-        int cap = iconified ? 1 : 15;
+        int cap = iconified ? state.perf().minimizedFpsCap : state.perf().unfocusedFpsCap;
         if (cap < original) {
             jayver$wasThrottled = true;
             cir.setReturnValue(cap);

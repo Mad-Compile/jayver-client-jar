@@ -45,7 +45,98 @@ public abstract class HudMixin {
         if (client.player == null || this.isHidden()) {
             return;
         }
+        jayver$renderScreenOverlays(graphics, client, state);
         state.renderHud(graphics, client);
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static void jayver$renderScreenOverlays(GuiGraphicsExtractor g, Minecraft client, JayverClientState state) {
+        if (client.gui.screen() != null) {
+            return;
+        }
+        int sw = g.guiWidth();
+        int sh = g.guiHeight();
+
+        // Low Health Vignette
+        var dmg = state.damageVignetteModule();
+        if (dmg.isEnabled() && client.player != null) {
+            float hp = client.player.getHealth();
+            int thresh = dmg.thresholdHp();
+            if (hp > 0.0f && hp <= thresh) {
+                float severity = 1.0f - (hp / Math.max(1.0f, thresh));
+                float pulseMul = dmg.pulse()
+                        ? 0.65f + 0.35f * (float) Math.sin(System.currentTimeMillis() / 220.0)
+                        : 1.0f;
+                int alpha = Math.min(180, Math.round(severity * dmg.intensity() * pulseMul * 165.0f));
+                if (alpha > 2) {
+                    int col = (alpha << 24) | dmg.colorRgb();
+                    int thick = Math.max(12, Math.min(sw, sh) / 10);
+                    g.fill(0, 0, sw, thick, col);
+                    g.fill(0, sh - thick, sw, sh, col);
+                    g.fill(0, thick, thick, sh - thick, col);
+                    g.fill(sw - thick, thick, sw, sh - thick, col);
+                }
+            }
+        }
+
+        // Totem Pop Flash
+        var bow = state.bowIndicatorModule();
+        float totemAlpha = bow.totemFlashAlpha();
+        if (totemAlpha > 0.01f) {
+            int a = Math.round(totemAlpha * 90.0f);
+            g.fill(0, 0, sw, sh, (a << 24) | 0xFCD34D);
+        }
+
+        // Motion Blur (Vulkan-safe velocity veil; auto-disabled under low FPS)
+        var blur = state.motionBlurModule();
+        if (blur.isEnabled() && client.player != null) {
+            double fps = state.telemetry().snapshot().fps();
+            if (fps <= 0.0 || fps >= blur.minFps()) {
+                float vel = blur.updateVelocity(client.player.getYRot(), client.player.getXRot(), 0.016f);
+                if (vel > 0.14f) {
+                    int a = Math.min(64, (int) Math.round((vel - 0.14f) * blur.strength() * 92.0));
+                    if (a > 1) {
+                        int edge = Math.max(10, sw / 16);
+                        int col = (a << 24) | 0x0A0C12;
+                        g.fill(0, 0, edge, sh, col);
+                        g.fill(sw - edge, 0, sw, sh, col);
+                    }
+                }
+            }
+        } else {
+            blur.reset();
+        }
+
+        // Combat Indicators near crosshair (bow charge bar + arrow count + shield cooldown)
+        if (bow.isEnabled() && client.player != null && client.options.getCameraType().isFirstPerson()) {
+            int cx = sw / 2;
+            int cy = sh / 2;
+            int accent = bow.accentColor();
+            if (bow.bowChargeArc() && client.player.isUsingItem()
+                    && client.player.getUseItem().is(net.minecraft.world.item.Items.BOW)) {
+                int used = client.player.getTicksUsingItem();
+                float charge = Math.min(1.0f, used / 20.0f);
+                int bw = 24;
+                int bx = cx - bw / 2;
+                int by = cy + 16;
+                g.fill(bx - 1, by - 1, bx + bw + 1, by + 3, 0xAA000000);
+                int fw = Math.round(bw * charge);
+                g.fill(bx, by, bx + fw, by + 2, charge >= 1.0f ? accent : 0xFFFACC15);
+                if (bow.arrowCount()) {
+                    String txt = state.hudRenderer().cachedArrowText();
+                    var font = client.font;
+                    g.text(font, txt, cx - font.width(txt) / 2, by + 5, 0xFFFFFFFF, true);
+                }
+            }
+            float shieldPct = state.hudRenderer().cachedShieldCooldownPct();
+            if (bow.shieldCooldown() && shieldPct > 0.0f) {
+                int bw = 24;
+                int bx = cx - bw / 2;
+                int by = cy + 28;
+                g.fill(bx - 1, by - 1, bx + bw + 1, by + 3, 0xAA000000);
+                g.fill(bx, by, bx + Math.round(bw * (1.0f - shieldPct)), by + 2, 0xFFF87171);
+            }
+        }
     }
 
     @Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true, require = 0)
@@ -136,7 +227,8 @@ public abstract class HudMixin {
     @Inject(method = "extractPortalOverlay", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$hidePortal(GuiGraphicsExtractor g, float alpha, CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
-        if (state != null && state.visualClarityModule().hideNauseaPortal()) {
+        if (state != null && (state.visualClarityModule().hideNauseaPortal()
+                || state.cleanScreenModule().hidePortalNausea())) {
             ci.cancel();
         }
     }
@@ -144,7 +236,8 @@ public abstract class HudMixin {
     @Inject(method = "extractConfusionOverlay", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$hideConfusion(GuiGraphicsExtractor g, float strength, CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
-        if (state != null && state.visualClarityModule().hideNauseaPortal()) {
+        if (state != null && (state.visualClarityModule().hideNauseaPortal()
+                || state.cleanScreenModule().hidePortalNausea())) {
             ci.cancel();
         }
     }
@@ -152,9 +245,33 @@ public abstract class HudMixin {
     @Inject(method = "extractTextureOverlay", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$hidePumpkin(GuiGraphicsExtractor g, Identifier texture, float alpha, CallbackInfo ci) {
         JayverClientState state = JayverClient26Mod.state();
-        if (state != null && state.visualClarityModule().hidePumpkin()
+        if (state != null && (state.visualClarityModule().hidePumpkin()
+                || state.cleanScreenModule().hidePumpkin())
                 && texture != null && texture.getPath().contains("pumpkinblur")) {
             ci.cancel();
         }
+    }
+
+    @Inject(method = "extractSpyglassOverlay", at = @At("HEAD"), cancellable = true, require = 0)
+    private void jayver$hideSpyglass(GuiGraphicsExtractor g, float scale, CallbackInfo ci) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state != null && state.cleanScreenModule().hideSpyglass()) {
+            ci.cancel();
+        }
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(
+            method = "displayScoreboardSidebar",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/world/scores/Objective;numberFormatOrDefault(Lnet/minecraft/network/chat/numbers/NumberFormat;)Lnet/minecraft/network/chat/numbers/NumberFormat;"),
+            require = 0)
+    private net.minecraft.network.chat.numbers.NumberFormat jayver$hideScoreboardNumbers(
+            net.minecraft.world.scores.Objective objective,
+            net.minecraft.network.chat.numbers.NumberFormat fallback) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state != null && state.cleanScreenModule().hideScoreboardNumbers()) {
+            return net.minecraft.network.chat.numbers.BlankFormat.INSTANCE;
+        }
+        return objective.numberFormatOrDefault(fallback);
     }
 }

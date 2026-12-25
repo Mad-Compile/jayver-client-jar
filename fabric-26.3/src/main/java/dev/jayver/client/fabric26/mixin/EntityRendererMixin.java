@@ -22,7 +22,7 @@ public abstract class EntityRendererMixin {
     private void jayver$disableEntityShadows(EntityRenderState state, Minecraft minecraft,
                                              Level level, CallbackInfo ci) {
         JayverClientState clientState = JayverClient26Mod.state();
-        if (clientState != null && clientState.config().client.disableEntityShadows) {
+        if (clientState != null && clientState.perf().disableEntityShadows) {
             ci.cancel();
         }
     }

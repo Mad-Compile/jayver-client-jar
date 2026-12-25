@@ -4,6 +4,7 @@ package dev.jayver.client.core.modules;
  * Display categories used by the Jayver overlay filter bar.
  */
 public enum ModuleCategory {
+    PERFORMANCE("Performance"),
     COMBAT("Combat"),
     MOVEMENT("Movement"),
     VISUAL("Visual"),

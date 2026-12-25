@@ -19,16 +19,29 @@ import dev.jayver.client.core.pvp.CombatTracker;
 import dev.jayver.client.core.telemetry.FrameTelemetryEngine;
 import dev.jayver.client.core.telemetry.TelemetrySnapshot;
 import dev.jayver.client.fabric26.hud.HudRenderer;
+import dev.jayver.client.fabric26.modules.AutoGgModule;
+import dev.jayver.client.fabric26.modules.BlockOverlayModule;
+import dev.jayver.client.fabric26.modules.BowIndicatorModule;
 import dev.jayver.client.fabric26.modules.ChatTabQolModule;
+import dev.jayver.client.fabric26.modules.ChunkOverlayModule;
+import dev.jayver.client.fabric26.modules.CleanScreenModule;
 import dev.jayver.client.fabric26.modules.CustomCrosshairModule;
 import dev.jayver.client.fabric26.modules.CustomHitboxesModule;
+import dev.jayver.client.fabric26.modules.DamageVignetteModule;
 import dev.jayver.client.fabric26.modules.DynamicFovModule;
+import dev.jayver.client.fabric26.modules.EntityCullingModule;
+import dev.jayver.client.fabric26.modules.FpsBoostModule;
+import dev.jayver.client.fabric26.modules.FpsStabilizerModule;
 import dev.jayver.client.fabric26.modules.FreelookModule;
 import dev.jayver.client.fabric26.modules.FullbrightModule;
 import dev.jayver.client.fabric26.modules.HitColorModule;
 import dev.jayver.client.fabric26.modules.LowFireModule;
+import dev.jayver.client.fabric26.modules.MotionBlurModule;
 import dev.jayver.client.fabric26.modules.NoHurtCamModule;
 import dev.jayver.client.fabric26.modules.ParticleMultiplierModule;
+import dev.jayver.client.fabric26.modules.QuickChatMacrosModule;
+import dev.jayver.client.fabric26.modules.RenderOptimizerModule;
+import dev.jayver.client.fabric26.modules.ScreenshotPlusModule;
 import dev.jayver.client.fabric26.modules.SmoothZoomModule;
 import dev.jayver.client.fabric26.modules.SnaplookModule;
 import dev.jayver.client.fabric26.modules.TimeChangerModule;
@@ -36,7 +49,9 @@ import dev.jayver.client.fabric26.modules.ToggleSneakModule;
 import dev.jayver.client.fabric26.modules.ToggleSprintModule;
 import dev.jayver.client.fabric26.modules.ViewmodelTweakModule;
 import dev.jayver.client.fabric26.modules.VisualClarityModule;
+import dev.jayver.client.fabric26.modules.WaypointsModule;
 import dev.jayver.client.fabric26.modules.WeatherChangerModule;
+import dev.jayver.client.fabric26.perf.RenderPerfState;
 import dev.jayver.client.fabric26.screen.JayverHudEditorScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -89,7 +104,22 @@ public final class JayverClientState {
     private final WeatherChangerModule weatherChangerModule;
     private final VisualClarityModule visualClarityModule;
     private final ChatTabQolModule chatTabQolModule;
+    private final FpsBoostModule fpsBoostModule;
+    private final EntityCullingModule entityCullingModule;
+    private final RenderOptimizerModule renderOptimizerModule;
+    private final FpsStabilizerModule fpsStabilizerModule;
+    private final BlockOverlayModule blockOverlayModule;
+    private final DamageVignetteModule damageVignetteModule;
+    private final BowIndicatorModule bowIndicatorModule;
+    private final MotionBlurModule motionBlurModule;
+    private final ChunkOverlayModule chunkOverlayModule;
+    private final CleanScreenModule cleanScreenModule;
+    private final AutoGgModule autoGgModule;
+    private final QuickChatMacrosModule quickChatMacrosModule;
+    private final WaypointsModule waypointsModule;
+    private final ScreenshotPlusModule screenshotPlusModule;
 
+    private final RenderPerfState perf = new RenderPerfState();
     private final HudRenderer hudRenderer = new HudRenderer();
     private JayverIpcClient ipc;
 
@@ -109,7 +139,14 @@ public final class JayverClientState {
                               FreelookModule freelook, ToggleSprintModule toggleSprint, ToggleSneakModule toggleSneak,
                               FullbrightModule fullbright, TimeChangerModule timeChanger,
                               WeatherChangerModule weatherChanger, VisualClarityModule visualClarity,
-                              ChatTabQolModule chatTabQol) {
+                              ChatTabQolModule chatTabQol,
+                              FpsBoostModule fpsBoost, EntityCullingModule entityCulling,
+                              RenderOptimizerModule renderOptimizer, FpsStabilizerModule fpsStabilizer,
+                              BlockOverlayModule blockOverlay, DamageVignetteModule damageVignette,
+                              BowIndicatorModule bowIndicator, MotionBlurModule motionBlur,
+                              ChunkOverlayModule chunkOverlay, CleanScreenModule cleanScreen,
+                              AutoGgModule autoGg, QuickChatMacrosModule quickChatMacros,
+                              WaypointsModule waypoints, ScreenshotPlusModule screenshotPlus) {
         this.store = store;
         this.config = config;
         this.registry = registry;
@@ -133,6 +170,20 @@ public final class JayverClientState {
         this.weatherChangerModule = weatherChanger;
         this.visualClarityModule = visualClarity;
         this.chatTabQolModule = chatTabQol;
+        this.fpsBoostModule = fpsBoost;
+        this.entityCullingModule = entityCulling;
+        this.renderOptimizerModule = renderOptimizer;
+        this.fpsStabilizerModule = fpsStabilizer;
+        this.blockOverlayModule = blockOverlay;
+        this.damageVignetteModule = damageVignette;
+        this.bowIndicatorModule = bowIndicator;
+        this.motionBlurModule = motionBlur;
+        this.chunkOverlayModule = chunkOverlay;
+        this.cleanScreenModule = cleanScreen;
+        this.autoGgModule = autoGg;
+        this.quickChatMacrosModule = quickChatMacros;
+        this.waypointsModule = waypoints;
+        this.screenshotPlusModule = screenshotPlus;
     }
 
     public static JayverClientState boot() {
@@ -158,8 +209,26 @@ public final class JayverClientState {
         WeatherChangerModule weatherChanger = new WeatherChangerModule();
         VisualClarityModule visualClarity = new VisualClarityModule();
         ChatTabQolModule chatTabQol = new ChatTabQolModule();
+        FpsBoostModule fpsBoost = new FpsBoostModule();
+        EntityCullingModule entityCulling = new EntityCullingModule();
+        RenderOptimizerModule renderOptimizer = new RenderOptimizerModule();
+        FpsStabilizerModule fpsStabilizer = new FpsStabilizerModule();
+        BlockOverlayModule blockOverlay = new BlockOverlayModule();
+        DamageVignetteModule damageVignette = new DamageVignetteModule();
+        BowIndicatorModule bowIndicator = new BowIndicatorModule();
+        MotionBlurModule motionBlur = new MotionBlurModule();
+        ChunkOverlayModule chunkOverlay = new ChunkOverlayModule();
+        CleanScreenModule cleanScreen = new CleanScreenModule();
+        AutoGgModule autoGg = new AutoGgModule();
+        QuickChatMacrosModule quickChatMacros = new QuickChatMacrosModule();
+        WaypointsModule waypoints = new WaypointsModule();
+        ScreenshotPlusModule screenshotPlus = new ScreenshotPlusModule();
 
         ModuleRegistry registry = new ModuleRegistry();
+        registry.register(fpsBoost);
+        registry.register(entityCulling);
+        registry.register(renderOptimizer);
+        registry.register(fpsStabilizer);
         registry.register(hitColor);
         registry.register(particleMultiplier);
         registry.register(customHitboxes);
@@ -167,6 +236,9 @@ public final class JayverClientState {
         registry.register(viewmodelTweak);
         registry.register(noHurtCam);
         registry.register(lowFire);
+        registry.register(blockOverlay);
+        registry.register(damageVignette);
+        registry.register(bowIndicator);
         registry.register(dynamicFov);
         registry.register(snaplook);
         registry.register(zoom);
@@ -177,7 +249,14 @@ public final class JayverClientState {
         registry.register(timeChanger);
         registry.register(weatherChanger);
         registry.register(visualClarity);
+        registry.register(motionBlur);
+        registry.register(chunkOverlay);
+        registry.register(cleanScreen);
         registry.register(chatTabQol);
+        registry.register(autoGg);
+        registry.register(quickChatMacros);
+        registry.register(waypoints);
+        registry.register(screenshotPlus);
 
         for (Map.Entry<String, JayverConfig.ModuleState> entry : config.modules.entrySet()) {
             registry.get(entry.getKey()).ifPresent(module -> {
@@ -196,7 +275,10 @@ public final class JayverClientState {
         JayverClientState state = new JayverClientState(store, config, registry, keybinds, fairPlay,
                 hitColor, particleMultiplier, customHitboxes, customCrosshair, viewmodelTweak,
                 noHurtCam, lowFire, dynamicFov, snaplook, zoom, freelook, toggleSprint, toggleSneak,
-                fullbright, timeChanger, weatherChanger, visualClarity, chatTabQol);
+                fullbright, timeChanger, weatherChanger, visualClarity, chatTabQol,
+                fpsBoost, entityCulling, renderOptimizer, fpsStabilizer,
+                blockOverlay, damageVignette, bowIndicator, motionBlur,
+                chunkOverlay, cleanScreen, autoGg, quickChatMacros, waypoints, screenshotPlus);
 
         for (HudWidget widget : HudDefaults.widgets()) {
             state.hud.register(widget);
@@ -246,6 +328,11 @@ public final class JayverClientState {
             lastPlayerHealth = -1.0f;
             combat.clear();
         }
+        perf.update(client, this);
+        autoGgModule.tick(client);
+        if (waypointsModule.tickDeathCheck(client, config)) {
+            save();
+        }
         hudRenderer.tick(client, this);
         sendFrameSample(client);
     }
@@ -256,6 +343,7 @@ public final class JayverClientState {
             telemetry.recordFrame(now - lastFrameNanos);
         }
         lastFrameNanos = now;
+        perf.beginFrame();
     }
 
     public void renderHud(GuiGraphicsExtractor context, Minecraft client) {
@@ -274,15 +362,22 @@ public final class JayverClientState {
         fairPlay.onJoin(serverAddress);
         combat.clear();
         chatTabQolModule.resetRepeats();
+        autoGgModule.reset();
+        motionBlurModule.reset();
     }
 
     public void onDisconnect() {
         fairPlay.onDisconnect();
         combat.clear();
         chatTabQolModule.resetRepeats();
+        autoGgModule.reset();
+        waypointsModule.reset();
+        motionBlurModule.reset();
+        perf.reset();
     }
 
     public void shutdown() {
+        perf.reset();
         save();
         if (ipc != null) {
             ipc.close();
@@ -457,5 +552,20 @@ public final class JayverClientState {
     public WeatherChangerModule weatherChangerModule() { return weatherChangerModule; }
     public VisualClarityModule visualClarityModule() { return visualClarityModule; }
     public ChatTabQolModule chatTabQolModule() { return chatTabQolModule; }
+    public FpsBoostModule fpsBoostModule() { return fpsBoostModule; }
+    public EntityCullingModule entityCullingModule() { return entityCullingModule; }
+    public RenderOptimizerModule renderOptimizerModule() { return renderOptimizerModule; }
+    public FpsStabilizerModule fpsStabilizerModule() { return fpsStabilizerModule; }
+    public BlockOverlayModule blockOverlayModule() { return blockOverlayModule; }
+    public DamageVignetteModule damageVignetteModule() { return damageVignetteModule; }
+    public BowIndicatorModule bowIndicatorModule() { return bowIndicatorModule; }
+    public MotionBlurModule motionBlurModule() { return motionBlurModule; }
+    public ChunkOverlayModule chunkOverlayModule() { return chunkOverlayModule; }
+    public CleanScreenModule cleanScreenModule() { return cleanScreenModule; }
+    public AutoGgModule autoGgModule() { return autoGgModule; }
+    public QuickChatMacrosModule quickChatMacrosModule() { return quickChatMacrosModule; }
+    public WaypointsModule waypointsModule() { return waypointsModule; }
+    public ScreenshotPlusModule screenshotPlusModule() { return screenshotPlusModule; }
+    public RenderPerfState perf() { return perf; }
     public JayverIpcClient ipc() { return ipc; }
 }

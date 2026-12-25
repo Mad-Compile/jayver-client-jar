@@ -140,6 +140,18 @@ public final class HudRenderer {
         cache.update(client, state);
     }
 
+    public int cachedArrowCount() {
+        return cache.pvpCounts[3];
+    }
+
+    public String cachedArrowText() {
+        return cache.pvpCountStrings[3] == null ? "0" : cache.pvpCountStrings[3];
+    }
+
+    public float cachedShieldCooldownPct() {
+        return cache.cooldownPcts[1];
+    }
+
     public void render(GuiGraphicsExtractor context, Minecraft client, JayverClientState state) {
         if (client.player == null) {
             return;

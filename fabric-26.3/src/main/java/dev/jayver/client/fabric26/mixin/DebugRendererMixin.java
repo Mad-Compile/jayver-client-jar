@@ -48,6 +48,8 @@ public abstract class DebugRendererMixin {
         if (mc.debugEntries.getCurrentlyEnabledVersion() == this.lastDebugEntriesVersion
                 && this.renderers.isEmpty()) {
             jayver$emitCustomHitboxes(mc, frustum, partialTicks);
+            jayver$emitChunkOverlay(mc);
+            jayver$emitWaypoints(mc);
             ci.cancel();
         }
     }
@@ -58,6 +60,8 @@ public abstract class DebugRendererMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null) {
             jayver$emitCustomHitboxes(mc, frustum, partialTicks);
+            jayver$emitChunkOverlay(mc);
+            jayver$emitWaypoints(mc);
         }
     }
 
@@ -122,6 +126,118 @@ public abstract class DebugRendererMixin {
                 Vec3 dir = entity.getViewVector(partialTicks).scale(2.0);
                 Gizmos.line(eye, eye.add(dir), 0xFF38BDF8);
             }
+        }
+    }
+
+    @Unique
+    private static void jayver$emitChunkOverlay(Minecraft mc) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null || !state.chunkOverlayModule().isEnabled()
+                || mc.level == null || mc.player == null) {
+            return;
+        }
+        var mod = state.chunkOverlayModule();
+        if (mod.showChunkBorders()) {
+            int cx = mc.player.getBlockX() >> 4;
+            int cz = mc.player.getBlockZ() >> 4;
+            double x0 = cx << 4;
+            double z0 = cz << 4;
+            double x1 = x0 + 16.0;
+            double z1 = z0 + 16.0;
+            double minY = mc.level.getMinY();
+            double maxY = Math.min(mc.level.getMaxY(), mc.player.getY() + 48.0);
+            int cornerCol = mod.borderColor();
+            int subCol = mod.subBorderColor();
+
+            // Vertical corners
+            Gizmos.line(new Vec3(x0, minY, z0), new Vec3(x0, maxY, z0), cornerCol);
+            Gizmos.line(new Vec3(x1, minY, z0), new Vec3(x1, maxY, z0), cornerCol);
+            Gizmos.line(new Vec3(x0, minY, z1), new Vec3(x0, maxY, z1), cornerCol);
+            Gizmos.line(new Vec3(x1, minY, z1), new Vec3(x1, maxY, z1), cornerCol);
+
+            // Horizontal rings around player height
+            int baseY = (mc.player.getBlockY() >> 4) << 4;
+            for (int y = Math.max(mc.level.getMinY(), baseY - 16); y <= Math.min(mc.level.getMaxY(), baseY + 32); y += 16) {
+                Gizmos.line(new Vec3(x0, y, z0), new Vec3(x1, y, z0), subCol);
+                Gizmos.line(new Vec3(x1, y, z0), new Vec3(x1, y, z1), subCol);
+                Gizmos.line(new Vec3(x1, y, z1), new Vec3(x0, y, z1), subCol);
+                Gizmos.line(new Vec3(x0, y, z1), new Vec3(x0, y, z0), subCol);
+            }
+        }
+
+        if (mod.showLightOverlay()) {
+            int r = Math.min(12, mod.lightRadius());
+            int px = mc.player.getBlockX();
+            int py = mc.player.getBlockY();
+            int pz = mc.player.getBlockZ();
+            net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    for (int dy = -2; dy <= 2; dy++) {
+                        mpos.set(px + dx, py + dy, pz + dz);
+                        if (!mc.level.getBlockState(mpos).isAir()) {
+                            continue;
+                        }
+                        int blockLight = mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, mpos);
+                        if (blockLight > 0) {
+                            continue;
+                        }
+                        mpos.setY(py + dy - 1);
+                        if (!mc.level.getBlockState(mpos).isSolidRender()) {
+                            continue;
+                        }
+                        double bx = px + dx;
+                        double by = py + dy + 0.04;
+                        double bz = pz + dz;
+                        mpos.setY(py + dy);
+                        int skyLight = mc.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, mpos);
+                        int markCol = skyLight == 0 ? 0xCCF87171 : 0xAAFACC15;
+                        Gizmos.line(new Vec3(bx + 0.25, by, bz + 0.25), new Vec3(bx + 0.75, by, bz + 0.75), markCol);
+                        Gizmos.line(new Vec3(bx + 0.75, by, bz + 0.25), new Vec3(bx + 0.25, by, bz + 0.75), markCol);
+                    }
+                }
+            }
+        }
+    }
+
+    @Unique
+    private static void jayver$emitWaypoints(Minecraft mc) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null || !state.waypointsModule().isEnabled()
+                || state.fairPlay().isLocked("waypoints")
+                || mc.level == null || mc.player == null) {
+            return;
+        }
+        var waypoints = state.config().waypoints;
+        if (waypoints.isEmpty()) {
+            return;
+        }
+        String server = dev.jayver.client.fabric26.modules.WaypointsModule.currentServerKey(mc);
+        String dim = dev.jayver.client.fabric26.modules.WaypointsModule.currentDimensionKey(mc);
+        double maxDist = state.waypointsModule().maxDistance();
+        double maxDistSq = maxDist * maxDist;
+        double px = mc.player.getX();
+        double py = mc.player.getY();
+        double pz = mc.player.getZ();
+
+        for (int i = 0; i < waypoints.size(); i++) {
+            var wp = waypoints.get(i);
+            if (wp == null || !wp.visible || !server.equals(wp.server) || !dim.equals(wp.dimension)) {
+                continue;
+            }
+            double wx = wp.x + 0.5;
+            double wy = wp.y + 0.5;
+            double wz = wp.z + 0.5;
+            double dsq = (wx - px) * (wx - px) + (wy - py) * (wy - py) + (wz - pz) * (wz - pz);
+            if (dsq > maxDistSq) {
+                continue;
+            }
+            int col = wp.color;
+            int fillCol = (0x38 << 24) | (col & 0x00FFFFFF);
+            AABB marker = new AABB(wp.x + 0.25, wp.y + 0.1, wp.z + 0.25, wp.x + 0.75, wp.y + 0.9, wp.z + 0.75);
+            Gizmos.cuboid(marker, GizmoStyle.strokeAndFill(col, 2.0f, fillCol));
+            Gizmos.line(new Vec3(wx, wp.y, wz), new Vec3(wx, Math.min(mc.level.getMaxY(), wp.y + 64.0), wz),
+                    (0x88 << 24) | (col & 0x00FFFFFF));
         }
     }
 }

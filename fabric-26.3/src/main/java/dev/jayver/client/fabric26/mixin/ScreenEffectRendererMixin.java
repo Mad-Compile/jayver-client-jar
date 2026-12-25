@@ -41,4 +41,14 @@ public abstract class ScreenEffectRendererMixin {
         }
         poseStack.translate(0.0f, -0.55f * (offset / 100.0f), 0.0f);
     }
+
+    @Inject(method = "submitWater", at = @At("HEAD"), cancellable = true, require = 0)
+    private static void jayver$hideUnderwater(
+            net.minecraft.client.renderer.state.level.PlayerRenderState.WaterOverlay overlay,
+            PoseStack poseStack, SubmitNodeCollector collector, CallbackInfo ci) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state != null && state.cleanScreenModule().hideUnderwater()) {
+            ci.cancel();
+        }
+    }
 }

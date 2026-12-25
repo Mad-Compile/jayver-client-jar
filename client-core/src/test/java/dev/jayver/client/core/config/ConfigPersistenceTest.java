@@ -270,4 +270,36 @@ class ConfigPersistenceTest {
         assertFalse(Files.exists(configFile().resolveSibling("jayver-client.json.tmp")),
                 "no temp file may be left behind by a skipped save");
     }
+
+    @Test
+    void roundTripsWaypointsAndMigratesLegacyConfigWithoutWaypoints() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String legacy = "{\"version\": 3, \"client\": {}, \"modules\": {}, \"hud\": []}";
+        Files.writeString(configFile(), legacy, StandardCharsets.UTF_8);
+
+        JayverConfig migrated = store.load();
+        assertNotNull(migrated.waypoints, "legacy config without waypoints must initialize list");
+        assertTrue(migrated.waypoints.isEmpty());
+
+        migrated.waypoints.add(new JayverConfig.WaypointEntry(
+                "Base", "hypixel.net", "minecraft:overworld", 12, 64, -30, 0xFF34D399, true, false));
+        store.save(migrated);
+
+        JayverConfig reloaded = store.load();
+        assertEquals(1, reloaded.waypoints.size());
+        assertEquals("Base", reloaded.waypoints.get(0).name);
+        assertEquals("hypixel.net", reloaded.waypoints.get(0).server);
+        assertEquals(12, reloaded.waypoints.get(0).x);
+        assertEquals(64, reloaded.waypoints.get(0).y);
+        assertEquals(-30, reloaded.waypoints.get(0).z);
+        assertEquals(0xFF34D399, reloaded.waypoints.get(0).color);
+        assertTrue(reloaded.waypoints.get(0).visible);
+        assertFalse(reloaded.waypoints.get(0).death);
+    }
+
+    @Test
+    void performanceCategoryExistsWithExpectedLabel() {
+        assertEquals("Performance", dev.jayver.client.core.modules.ModuleCategory.PERFORMANCE.label());
+    }
 }
