@@ -259,6 +259,10 @@ public final class JayverClientState {
     }
 
     public void renderHud(GuiGraphicsExtractor context, Minecraft client) {
+        if (client.gui.screen() instanceof dev.jayver.client.fabric26.screen.JayverPauseScreen
+                || client.gui.screen() instanceof dev.jayver.client.fabric26.screen.JayverOverlayScreen) {
+            return;
+        }
         hudRenderer.render(context, client, this);
     }
 

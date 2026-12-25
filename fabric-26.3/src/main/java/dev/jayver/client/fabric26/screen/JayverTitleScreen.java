@@ -403,8 +403,8 @@ public final class JayverTitleScreen extends Screen {
         float labelDrawW = slot.labelW * UI_TEXT_SCALE;
         float contentW = iconDrawW + gap + labelDrawW;
         float startX = slot.x + Math.max(12.0f, (slot.w - contentW) * 0.5f);
-        float iconY = y + (slot.h - 4.0f * UI_ICON_SCALE) * 0.5f;
-        float textY = y + (slot.h - 8.0f * UI_TEXT_SCALE) * 0.5f;
+        float iconY = JayverFx.iconCenterY(y, slot.h, UI_ICON_SCALE);
+        float textY = JayverFx.uiCenterY(y, slot.h, UI_TEXT_SCALE);
         JayverFx.text(context, Theme.textRenderer(), slot.icon, startX, iconY, UI_ICON_SCALE, iconColor);
         int textColor = scaleAlpha(Ease.lerpColor(mutedQuit ? QUIT_IDLE : BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), fade);
         JayverFx.text(context, Theme.textRenderer(), slot.label, startX + iconDrawW + gap, textY,
@@ -567,12 +567,12 @@ public final class JayverTitleScreen extends Screen {
             return;
         }
         switch (action) {
-            case MODS -> minecraft.gui.setScreen(new JayverOverlayScreen());
+            case MODS -> minecraft.gui.setScreen(new JayverOverlayScreen(JayverOverlayScreen.Section.MODS, this));
             case HUD -> minecraft.gui.setScreen(new JayverHudEditorScreen(this));
             case ACCOUNT -> accountOpen = !accountOpen;
             case LANG -> minecraft.gui.setScreen(
                     new LanguageSelectScreen(this, minecraft.options, minecraft.getLanguageManager()));
-            case SETTINGS -> minecraft.gui.setScreen(new JayverSettingsScreen(this));
+            case SETTINGS -> minecraft.gui.setScreen(new JayverOverlayScreen(JayverOverlayScreen.Section.SETTINGS, this));
             case SINGLEPLAYER -> minecraft.gui.setScreen(new SelectWorldScreen(this));
             case MULTIPLAYER -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
             case OPTIONS -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options));

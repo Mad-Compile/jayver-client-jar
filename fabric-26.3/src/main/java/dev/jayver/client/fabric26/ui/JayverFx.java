@@ -34,49 +34,74 @@ public final class JayverFx {
     public static final Style ICONS_STYLE = Theme.ICON_STYLE;
     public static final Style ICONS_LG_STYLE = Theme.ICON_LG_STYLE;
 
-    // Verified Material Symbols Rounded codepoints bundled in material-symbols-rounded.ttf.
-    public static final String ICON_SETTINGS = "\uE8B8";
-    public static final String ICON_SEARCH = "\uE8B6";
-    public static final String ICON_CLOSE = "\uE5CD";
-    public static final String ICON_BACK = "\uE5C4";
-    public static final String ICON_GRID = "\uE9B0";
-    public static final String ICON_EDIT = "\uE3C9";
-    public static final String ICON_LOGOUT = "\uE9BA";
-    public static final String ICON_GROUP = "\uE7EF";
-    public static final String ICON_VISIBILITY = "\uE8F4";
-    public static final String ICON_SPEED = "\uE9E4";
-    public static final String ICON_COMPASS = "\uE577";
-    public static final String ICON_CLOCK = "\uE042";
-    public static final String ICON_CHAT = "\uE0BF";
-    public static final String ICON_KEYBOARD = "\uEA28";
-    public static final String ICON_GAMEPAD = "\uEA28";
-    public static final String ICON_TUNE = "\uE429";
-    public static final String ICON_FOLDER = "\uE2C8";
-    public static final String ICON_CHART = "\uE26B";
-    public static final String ICON_TROPHY = "\uEA23";
-    public static final String ICON_SPRINT = "\uE566";
-    public static final String ICON_SHIELD = "\uE9E0";
-    public static final String ICON_CROSSHAIR = "\uE577";
-    public static final String ICON_SUN = "\uE3B0";
-    public static final String ICON_ZOOM = "\uE8B6";
-    public static final String ICON_CPU = "\uE30C";
-    public static final String ICON_WIFI = "\uE9E4";
-    public static final String ICON_LAYERS = "\uE53B";
-    public static final String ICON_REFRESH = "\uE866";
+    // Verified DISTINCT non-empty Material Symbols Rounded codepoints (audited from 101-glyph TTF subset).
+    public static final Identifier ICON_KEYBOARD_TEX =
+            Identifier.fromNamespaceAndPath("jayver", "textures/gui/icon_keyboard.png");
+    public static final int ICON_KEYBOARD_TEX_PX = 120;
 
-    // Compatibility aliases used by existing Title Screen / Settings Screen.
-    public static final String ICON_PERSON = "\uF0D3";
-    public static final String ICON_PUBLIC = "\uE80B";
-    public static final String ICON_DASHBOARD = ICON_GRID;
-    public static final String ICON_POWER = "\uF8C7";
-    public static final String ICON_CROWN = "\uEA23";
-    public static final String ICON_IMAGE = "\uE3F4";
+    public static final String ICON_SETTINGS = "\uE8B8";     // gear
+    public static final String ICON_SEARCH = "\uE8B6";       // magnifying glass
+    public static final String ICON_CLOSE = "\uE5CD";        // X
+    public static final String ICON_BACK = "\uE5C4";         // left arrow
+    public static final String ICON_GRID = "\uE9B0";         // 4-square grid
+    public static final String ICON_DASHBOARD = "\uE871";    // bento dashboard
+    public static final String ICON_LAYOUT = "\uE66B";       // split layout / HUD editor
+    public static final String ICON_EDIT = "\uE3C9";         // pencil
+    public static final String ICON_LOGOUT = "\uE9BA";       // logout door
+    public static final String ICON_GROUP = "\uE7EF";        // multiplayer users
+    public static final String ICON_VISIBILITY = "\uE8F4";   // eye
+    public static final String ICON_SPEED = "\uE9E4";        // speedometer gauge
+    public static final String ICON_REPLAY = "\uE042";       // circular replay arrow
+    public static final String ICON_CHAT = "\uE0BF";         // chat bubbles
+    public static final String ICON_GAMEPAD = "\uEA28";      // controller / combat
+    public static final String ICON_TUNE = "\uE429";         // sliders / tune
+    public static final String ICON_FOLDER = "\uE2C8";       // folder
+    public static final String ICON_CHART = "\uE26B";        // bar chart / HUD
+    public static final String ICON_TROPHY = "\uEA23";       // trophy / advancements
+    public static final String ICON_SPRINT = "\uE566";       // runner / movement
+    public static final String ICON_SHIELD = "\uE9E0";       // shield / armor
+    public static final String ICON_ORBIT = "\uE577";        // 360 orbit arrow
+    public static final String ICON_MONITOR = "\uE30C";      // display monitor
+    public static final String ICON_SPARKLES = "\uE65F";     // sparkles / visual
+    public static final String ICON_LAYERS = "\uE53B";       // layers
+    public static final String ICON_REFRESH = "\uF053";      // circular reset arrow
+    public static final String ICON_TRASH = "\uE872";        // trash / delete
+    public static final String ICON_TOOLS = "\uF10B";        // crossed wrench + hammer
+    public static final String ICON_PERSON = "\uE7FD";       // person silhouette
+    public static final String ICON_PUBLIC = "\uE80B";       // globe
+    public static final String ICON_POWER = "\uE8AC";        // power
+    public static final String ICON_CROWN = "\uECB3";        // crown / realms
+    public static final String ICON_CHECK = "\uE5CA";        // checkmark
+    public static final String ICON_WARNING = "\uE002";      // warning triangle
+    public static final String ICON_PLUS = "\uE145";         // plus
+    public static final String ICON_MINUS = "\uE15B";        // minus
     public static final String ICON_CHEVRON_RIGHT = "\uE5CC";
-    public static final String ICON_EXPAND_MORE = "\uE5CF";
-    public static final String ICON_WARNING = "\uF083";
-    public static final String ICON_CHECK = "\uE668";
+    public static final String ICON_CHEVRON_LEFT = "\uE5CB";
+    public static final String ICON_EXTERNAL = "\uF8CE";
+
+    // Compatibility aliases mapped strictly to verified non-empty glyphs.
+    public static final String ICON_KEYBOARD = ICON_TOOLS;   // prefer drawKeyboardIcon() for crisp keyboard PNG
+    public static final String ICON_COMPASS = ICON_ORBIT;
+    public static final String ICON_CROSSHAIR = ICON_ORBIT;
+    public static final String ICON_CLOCK = ICON_REPLAY;
+    public static final String ICON_SUN = ICON_SPARKLES;
+    public static final String ICON_ZOOM = ICON_SEARCH;
+    public static final String ICON_CPU = ICON_MONITOR;
+    public static final String ICON_WIFI = ICON_SPEED;
+    public static final String ICON_IMAGE = ICON_MONITOR;
+    public static final String ICON_EXPAND_MORE = ICON_CHEVRON_RIGHT;
     public static final String ICON_RESTART = ICON_REFRESH;
-    public static final String ICON_PALETTE = "\uE40A";
+    public static final String ICON_PALETTE = ICON_SPARKLES;
+
+    // Single mathematically calibrated vertical optical baselines (derived from TTF outlines + MC 7.0 baseline):
+    //   icons.json (11px, center=0.500): drawY = boxY + (boxH - 3.0f) * 0.5f
+    //   icons_lg.json (20px, center=0.500): drawY = boxY + (boxH + 6.0f) * 0.5f
+    //   ui.json (9px, cap-center=0.364): drawY = boxY + (boxH - 7.5f) * 0.5f
+    //   ui_small.json (7.5px, cap-center=0.364): drawY = boxY + (boxH - 8.5f) * 0.5f
+    private static final float ICON_H_SPAN = 3.0f;
+    private static final float ICON_LG_H_SPAN = -6.0f;
+    private static final float UI_H_SPAN = 7.5f;
+    private static final float UI_SMALL_H_SPAN = 8.5f;
 
     private static final float BUTTON_SHADOW_SPREAD_LOGICAL = 4.0f;
     private static final float PANEL_SHADOW_SPREAD_LOGICAL = 8.0f;
@@ -140,19 +165,81 @@ public final class JayverFx {
         hudGlassCustom(ctx, x, y, w, h, radiusLogical, fillArgb, borderArgb, borderArgb);
     }
 
-    /** Draws a pre-cached large (20px) Material Symbols icon centered inside a logical box. */
+    // ------------------------------------------------------------------
+    // Calibrated optical vertical centering helpers (zero magic offsets)
+    // ------------------------------------------------------------------
+
+    public static float iconCenterY(float boxY, float boxH) {
+        return boxY + (boxH - ICON_H_SPAN) * 0.5f;
+    }
+
+    public static float iconCenterY(float boxY, float boxH, float scale) {
+        return boxY + (boxH - ICON_H_SPAN * scale) * 0.5f;
+    }
+
+    public static float iconLgCenterY(float boxY, float boxH) {
+        return boxY + (boxH - ICON_LG_H_SPAN) * 0.5f;
+    }
+
+    public static float uiCenterY(float boxY, float boxH) {
+        return boxY + (boxH - UI_H_SPAN) * 0.5f;
+    }
+
+    public static float uiCenterY(float boxY, float boxH, float scale) {
+        return boxY + (boxH - UI_H_SPAN * scale) * 0.5f;
+    }
+
+    public static float uiSmallCenterY(float boxY, float boxH) {
+        return boxY + (boxH - UI_SMALL_H_SPAN) * 0.5f;
+    }
+
+    /** Draws a pre-cached large (20px) Material Symbols icon optically centered inside a logical box. */
     public static void iconLgCentered(GuiGraphicsExtractor ctx, Component cachedGlyph, int cachedWidth,
                                       int boxX, int boxY, int boxW, int boxH, int color) {
         if (cachedGlyph == null) {
             return;
         }
         ctx.text(Minecraft.getInstance().font, cachedGlyph,
-                boxX + (boxW - cachedWidth) / 2, boxY + boxH / 2 + 3, color, false);
+                boxX + (boxW - cachedWidth) / 2, Math.round(iconLgCenterY(boxY, boxH)), color, false);
+    }
+
+    /** Draws the bespoke crisp 120×120 monochrome keyboard icon optically centered in a box. */
+    public static void drawKeyboardIcon(GuiGraphicsExtractor ctx, int boxX, int boxY, int boxW, int boxH,
+                                        int size, int argb) {
+        if ((argb >>> 24) == 0 || size <= 0) {
+            return;
+        }
+        int ix = boxX + (boxW - size) / 2;
+        int iy = boxY + (boxH - size) / 2;
+        ctx.blit(RenderPipelines.GUI_TEXTURED, ICON_KEYBOARD_TEX, ix, iy, 0F, 0F,
+                size, size, ICON_KEYBOARD_TEX_PX, ICON_KEYBOARD_TEX_PX,
+                ICON_KEYBOARD_TEX_PX, ICON_KEYBOARD_TEX_PX, argb);
+    }
+
+    /** Subtle top gradient fade mask inside a scrolling obsidian viewport. */
+    public static void scrollFadeTop(GuiGraphicsExtractor ctx, int x, int y, int w, int h, int baseRgb, float alpha) {
+        int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
+        if (a <= 2 || h <= 0 || w <= 0) {
+            return;
+        }
+        ctx.fillGradient(x, y, x + w, y + h, (a << 24) | (baseRgb & 0x00FFFFFF), baseRgb & 0x00FFFFFF);
+    }
+
+    /** Subtle bottom gradient fade mask inside a scrolling obsidian viewport. */
+    public static void scrollFadeBottom(GuiGraphicsExtractor ctx, int x, int y, int w, int h, int baseRgb, float alpha) {
+        int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
+        if (a <= 2 || h <= 0 || w <= 0) {
+            return;
+        }
+        ctx.fillGradient(x, y, x + w, y + h, baseRgb & 0x00FFFFFF, (a << 24) | (baseRgb & 0x00FFFFFF));
     }
 
     /**
-     * Sleek animated pill toggle switch built with {@link #roundedFill} and
-     * {@link #roundedGradientBorder} so corners stay razor-sharp in physical pixels.
+     * High-contrast animated pill toggle switch built with {@link #roundedFill}
+     * and {@link #roundedGradientBorder} so corners stay razor-sharp in physical pixels.
+     *
+     * <p>OFF state uses a recessed obsidian track with muted knob; ON state uses
+     * a crisp luminous emerald track with a bright white knob and soft drop shadow.</p>
      *
      * @param progress animated knob position in {@code [0, 1]} ({@code 0} = OFF, {@code 1} = ON)
      * @param hoverT   hover interpolation in {@code [0, 1]}
@@ -172,25 +259,25 @@ public final class JayverFx {
         int botBorder;
         int knobColor;
         if (locked) {
-            trackFill = 0x33FBBF24;
-            topBorder = 0x80FBBF24;
-            botBorder = 0x3DFBBF24;
+            trackFill = 0x38FBBF24;
+            topBorder = 0x8AFBBF24;
+            botBorder = 0x44FBBF24;
             knobColor = 0xFFFBBF24;
         } else {
-            int offTrack = Ease.lerpColor(0xFF191D26, 0xFF232936, ht);
-            int onTrack = Ease.lerpColor(0xFF3E4756, 0xFF4B5668, ht);
+            int offTrack = Ease.lerpColor(0xFF141820, 0xFF1F2531, ht);
+            int onTrack = Ease.lerpColor(0xFF28B37C, 0xFF34D399, ht);
             trackFill = Ease.lerpColor(offTrack, onTrack, t);
 
-            int offTop = Ease.lerpColor(0x28FFFFFF, 0x42FFFFFF, ht);
-            int onTop = Ease.lerpColor(0x78E1E7F0, 0x9EFFFFFF, ht);
+            int offTop = Ease.lerpColor(0x2AFFFFFF, 0x46FFFFFF, ht);
+            int onTop = Ease.lerpColor(0x5CE0FFF2, 0x88FFFFFF, ht);
             topBorder = Ease.lerpColor(offTop, onTop, t);
 
-            int offBot = Ease.lerpColor(0x10FFFFFF, 0x1EFFFFFF, ht);
-            int onBot = Ease.lerpColor(0x30FFFFFF, 0x44FFFFFF, ht);
+            int offBot = Ease.lerpColor(0x10FFFFFF, 0x20FFFFFF, ht);
+            int onBot = Ease.lerpColor(0x30106044, 0x40106044, t);
             botBorder = Ease.lerpColor(offBot, onBot, t);
 
-            int offKnob = Ease.lerpColor(0xFF7D8696, 0xFFAAB3C2, ht);
-            int onKnob = Ease.lerpColor(0xFFF0F4FA, 0xFFFFFFFF, ht);
+            int offKnob = Ease.lerpColor(0xFF838C9C, 0xFFB5BECC, ht);
+            int onKnob = Ease.lerpColor(0xFFF6F9FB, 0xFFFFFFFF, ht);
             knobColor = Ease.lerpColor(offKnob, onKnob, t);
         }
 
@@ -200,8 +287,10 @@ public final class JayverFx {
         float knob = Math.max(3.0f, h - 4.0f);
         float knobX = x + 2.0f + (w - knob - 4.0f) * t;
         float knobY = y + 2.0f;
+        // Soft subtle drop shadow beneath knob for crisp tactile depth.
+        roundedFill(ctx, knobX, knobY + 0.75f, knob, knob, knob * 0.5f, 0x48000000);
         roundedFill(ctx, knobX, knobY, knob, knob, knob * 0.5f, knobColor);
-        roundedGradientBorder(ctx, knobX, knobY, knob, knob, knob * 0.5f, 1, 0x40FFFFFF, 0x0AFFFFFF);
+        roundedGradientBorder(ctx, knobX, knobY, knob, knob, knob * 0.5f, 1, 0x55FFFFFF, 0x0CFFFFFF);
     }
 
     /** Clears the cached resource-presence map for custom PNG icons (call on reload / screen open). */
@@ -540,7 +629,7 @@ public final class JayverFx {
             return;
         }
         ctx.text(Minecraft.getInstance().font, cachedGlyph,
-                boxX + (boxW - cachedWidth) / 2, boxY + (boxH - 4) / 2, color, false);
+                boxX + (boxW - cachedWidth) / 2, Math.round(iconCenterY(boxY, boxH)), color, false);
     }
 
     /** Draws a Material Symbols Rounded icon centered inside a logical square of {@code size}. */
@@ -548,7 +637,7 @@ public final class JayverFx {
         Font font = Minecraft.getInstance().font;
         Component comp = Component.literal(glyph).withStyle(ICONS_STYLE);
         int gw = font.width(comp);
-        ctx.text(font, comp, boxX + (boxW - gw) / 2, boxY + (boxH - 4) / 2, color, false);
+        ctx.text(font, comp, boxX + (boxW - gw) / 2, Math.round(iconCenterY(boxY, boxH)), color, false);
     }
 
     // ------------------------------------------------------------------
@@ -647,8 +736,8 @@ public final class JayverFx {
         float gw = font.width(cachedGlyph) * iconScale;
         float gx = boxX + (boxW - gw) * 0.5f;
         float gy = largeFont
-                ? (boxY + boxH * 0.5f + 3.0f * iconScale)
-                : (boxY + (boxH - 4.0f * iconScale) * 0.5f);
+                ? (boxY + (boxH + 6.0f * iconScale) * 0.5f)
+                : iconCenterY(boxY, boxH, iconScale);
         text(ctx, font, cachedGlyph, gx, gy, iconScale, color);
     }
 
