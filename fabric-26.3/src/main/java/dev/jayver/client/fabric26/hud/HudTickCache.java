@@ -90,31 +90,65 @@ public final class HudTickCache {
     public String leftCpsText = "0 CPS";
     public String rightCpsText = "0 CPS";
 
-    private static void ensureProbes() {
-        if (cooldownProbes != null) {
-            return;
+    /** Returns true when the item's built-in registry holder has bound data components. */
+    public static boolean areItemComponentsBound(Item item) {
+        if (item == null) {
+            return false;
         }
-        ItemStack[] cd = new ItemStack[COOLDOWN_COUNT];
-        for (int i = 0; i < COOLDOWN_COUNT; i++) {
-            cd[i] = new ItemStack(COOLDOWN_ITEMS[i]);
+        try {
+            return item.builtInRegistryHolder().areComponentsBound();
+        } catch (NullPointerException | IllegalStateException ignored) {
+            return false;
         }
-        cooldownProbes = cd;
-
-        ItemStack[] pvp = new ItemStack[PVP_ITEM_COUNT];
-        for (int i = 0; i < PVP_ITEM_COUNT; i++) {
-            pvp[i] = new ItemStack(PVP_ITEMS[i]);
-        }
-        pvpProbes = pvp;
     }
 
+    private static boolean areProbeComponentsBound() {
+        for (Item item : COOLDOWN_ITEMS) {
+            if (!areItemComponentsBound(item)) {
+                return false;
+            }
+        }
+        for (Item item : PVP_ITEMS) {
+            if (!areItemComponentsBound(item)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean ensureProbes() {
+        if (cooldownProbes != null && pvpProbes != null) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || !areProbeComponentsBound()) {
+            return false;
+        }
+        try {
+            ItemStack[] cd = new ItemStack[COOLDOWN_COUNT];
+            for (int i = 0; i < COOLDOWN_COUNT; i++) {
+                cd[i] = new ItemStack(COOLDOWN_ITEMS[i]);
+            }
+            ItemStack[] pvp = new ItemStack[PVP_ITEM_COUNT];
+            for (int i = 0; i < PVP_ITEM_COUNT; i++) {
+                pvp[i] = new ItemStack(PVP_ITEMS[i]);
+            }
+            cooldownProbes = cd;
+            pvpProbes = pvp;
+            return true;
+        } catch (NullPointerException | IllegalStateException ignored) {
+            return false;
+        }
+    }
+
+    /** Returns pre-allocated cooldown probes, or {@code null} if not in-world / components not bound yet. */
     public static ItemStack[] cooldownProbes() {
-        ensureProbes();
-        return cooldownProbes;
+        return ensureProbes() ? cooldownProbes : null;
     }
 
+    /** Returns pre-allocated PvP item probes, or {@code null} if not in-world / components not bound yet. */
     public static ItemStack[] pvpProbes() {
-        ensureProbes();
-        return pvpProbes;
+        return ensureProbes() ? pvpProbes : null;
     }
 
     public String biomeName() {
@@ -122,8 +156,7 @@ public final class HudTickCache {
     }
 
     public void update(Minecraft client, JayverClientState state) {
-        ensureProbes();
-        if (client == null || client.player == null) {
+        if (client == null || client.player == null || client.level == null) {
             armorPresentCount = 0;
             activeCooldownCount = 0;
             effectCount = 0;
@@ -132,6 +165,7 @@ public final class HudTickCache {
             lastBiomeLevel = null;
             return;
         }
+        ensureProbes();
 
         Player player = client.player;
         updateBiome(client, player);
@@ -258,10 +292,15 @@ public final class HudTickCache {
     }
 
     private void updateCooldowns(Player player) {
+        ItemStack[] probes = cooldownProbes();
+        if (probes == null) {
+            activeCooldownCount = 0;
+            return;
+        }
         var cooldowns = player.getCooldowns();
         int active = 0;
         for (int i = 0; i < COOLDOWN_COUNT; i++) {
-            float pct = cooldowns.getCooldownPercent(cooldownProbes[i], 0.0f);
+            float pct = cooldowns.getCooldownPercent(probes[i], 0.0f);
             cooldownPcts[i] = pct;
             if (pct > 0.0f) {
                 active++;

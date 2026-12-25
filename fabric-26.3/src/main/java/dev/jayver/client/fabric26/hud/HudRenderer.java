@@ -552,6 +552,10 @@ public final class HudRenderer {
         boolean useSample = preview && cache.armorPresentCount == 0;
         if (useSample) {
             slots = ensurePreviewArmor();
+            if (slots == null) {
+                drawPreviewPlaceholder(context, widget, screenW, screenH, "Armor & Tools", nativeStyle, glassOpacity);
+                return;
+            }
         } else if (cache.armorPresentCount == 0) {
             return;
         }
@@ -675,6 +679,12 @@ public final class HudRenderer {
                               JayverConfig.ClientSettings cfg, boolean nativeStyle,
                               float glassOpacity, boolean preview) {
         ItemStack[] probes = HudTickCache.pvpProbes();
+        if (probes == null) {
+            if (preview) {
+                drawPreviewPlaceholder(context, widget, screenW, screenH, "PvP Items", nativeStyle, glassOpacity);
+            }
+            return;
+        }
         float scale = (float) widget.scale();
         var m = context.pose();
         m.pushMatrix();
@@ -856,8 +866,37 @@ public final class HudRenderer {
         Theme.ui(context, lastNoticeComp, x + 8, 10, Theme.TEXT_PRIMARY);
     }
 
+    private void drawPreviewPlaceholder(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                                        String label, boolean nativeStyle, float glassOpacity) {
+        Font font = Theme.textRenderer();
+        float scale = (float) widget.scale();
+        var m = context.pose();
+        m.pushMatrix();
+        m.translate(widget.pixelX(screenW), widget.pixelY(screenH));
+        m.scale(scale, scale);
+        if (nativeStyle) {
+            context.text(font, label, 0, 2, Theme.TEXT_MUTED, true);
+        } else {
+            JayverFx.hudGlass(context, 0, 0, font.width(label) + 12, 14, glassOpacity);
+            context.text(font, label, 6, 3, Theme.TEXT_MUTED, true);
+        }
+        m.popMatrix();
+    }
+
     private static ItemStack[] ensurePreviewArmor() {
-        if (previewArmor == null) {
+        if (previewArmor != null) {
+            return previewArmor;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null
+                || !HudTickCache.areItemComponentsBound(Items.NETHERITE_SWORD)
+                || !HudTickCache.areItemComponentsBound(Items.DIAMOND_HELMET)
+                || !HudTickCache.areItemComponentsBound(Items.DIAMOND_CHESTPLATE)
+                || !HudTickCache.areItemComponentsBound(Items.DIAMOND_LEGGINGS)
+                || !HudTickCache.areItemComponentsBound(Items.DIAMOND_BOOTS)) {
+            return null;
+        }
+        try {
             previewArmor = new ItemStack[]{
                     new ItemStack(Items.NETHERITE_SWORD),
                     new ItemStack(Items.DIAMOND_HELMET),
@@ -865,7 +904,9 @@ public final class HudRenderer {
                     new ItemStack(Items.DIAMOND_LEGGINGS),
                     new ItemStack(Items.DIAMOND_BOOTS)
             };
+            return previewArmor;
+        } catch (NullPointerException | IllegalStateException ignored) {
+            return null;
         }
-        return previewArmor;
     }
 }
