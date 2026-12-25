@@ -405,6 +405,7 @@ public final class JayverTitleScreen extends Screen {
         lastUser = user;
 
         boolean ultraTight = height < 250;
+        compactLayout = width >= 520 && height >= 360;
         int margin = Math.max(12, Math.min(22, width / 64));
         int corner = compactLayout ? 18 : 16;
         int topGap = 8;
@@ -437,7 +438,6 @@ public final class JayverTitleScreen extends Screen {
                 langX - topGap - accW, margin, accW, corner);
 
         // Compact centered hero, sized against the GUI viewport rather than pixels.
-        compactLayout = width >= 520 && height >= 360;
         heroLogoSize = compactLayout ? 30 : (ultraTight ? 20 : 24);
         heroWordScale = compactLayout ? 1.10F : (ultraTight ? 0.92F : 1.0F);
         int brandGap = compactLayout ? 6 : 4;
