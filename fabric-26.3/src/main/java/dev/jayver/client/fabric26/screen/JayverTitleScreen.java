@@ -406,7 +406,7 @@ public final class JayverTitleScreen extends Screen {
 
         boolean ultraTight = height < 250;
         int margin = Math.max(12, Math.min(22, width / 64));
-        int corner = ultraTight ? 24 : 30;
+        int corner = compactLayout ? 18 : 16;
         int topGap = 8;
 
         // FastClient-inspired utility strip: icon-only shortcuts, compact account pill.
@@ -438,26 +438,26 @@ public final class JayverTitleScreen extends Screen {
 
         // Compact centered hero, sized against the GUI viewport rather than pixels.
         compactLayout = width >= 520 && height >= 360;
-        heroLogoSize = compactLayout ? 46 : (ultraTight ? 26 : 34);
-        heroWordScale = compactLayout ? 1.55F : (ultraTight ? 1.08F : 1.28F);
-        int brandGap = compactLayout ? 8 : 5;
+        heroLogoSize = compactLayout ? 30 : (ultraTight ? 20 : 24);
+        heroWordScale = compactLayout ? 1.10F : (ultraTight ? 0.92F : 1.0F);
+        int brandGap = compactLayout ? 6 : 4;
         int brandHeight = Math.round(8 * heroWordScale);
         int heroH = heroLogoSize + brandGap + brandHeight;
 
-        int stackW = Math.min(compactLayout ? 340 : 300,
-                Math.max(compactLayout ? 250 : 190, Math.round(width * 0.22F)));
-        int buttonH = compactLayout ? 42 : (ultraTight ? 25 : 32);
-        int buttonGap = compactLayout ? 8 : (ultraTight ? 4 : 6);
+        int stackW = Math.min(compactLayout ? 136 : 112,
+                Math.max(compactLayout ? 100 : 88, Math.round(width * 0.16F)));
+        int buttonH = compactLayout ? 22 : (ultraTight ? 14 : 18);
+        int buttonGap = compactLayout ? 7 : (ultraTight ? 4 : 5);
         int halfGap = buttonGap;
         int halfW = (stackW - halfGap) / 2;
         int stackH = buttonH * 3 + buttonGap * 2;
 
-        int quitH = compactLayout ? 38 : (ultraTight ? 23 : 30);
-        int quitW = compactLayout ? 176 : (ultraTight ? 112 : 144);
-        capScale = compactLayout ? 0.72F : (ultraTight ? 0.58F : 0.64F);
-        int topReserve = margin + corner + (compactLayout ? 30 : 14);
-        int bottomReserve = margin + quitH + 24;
-        int groupH = heroH + (compactLayout ? 20 : 12) + stackH;
+        int quitH = compactLayout ? 20 : (ultraTight ? 13 : 16);
+        int quitW = compactLayout ? 90 : (ultraTight ? 72 : 80);
+        capScale = compactLayout ? 0.62F : (ultraTight ? 0.52F : 0.56F);
+        int topReserve = margin + corner + (compactLayout ? 24 : 10);
+        int bottomReserve = margin + quitH + 16;
+        int groupH = heroH + (compactLayout ? 16 : 10) + stackH;
         int availableBottom = Math.max(topReserve, height - bottomReserve);
         int preferredTop = compactLayout ? Math.round(height * 0.22F) : (height - groupH) / 2;
         int groupTop = Math.max(topReserve, Math.min(availableBottom - groupH, preferredTop));
@@ -472,7 +472,7 @@ public final class JayverTitleScreen extends Screen {
         heroWordY = groupTop + heroLogoSize + brandGap;
 
         int stackX = (width - stackW) / 2;
-        int stackY = groupTop + heroH + (compactLayout ? 20 : 12);
+        int stackY = groupTop + heroH + (compactLayout ? 16 : 10);
         configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
                 stackX, stackY, stackW, buttonH);
         configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
