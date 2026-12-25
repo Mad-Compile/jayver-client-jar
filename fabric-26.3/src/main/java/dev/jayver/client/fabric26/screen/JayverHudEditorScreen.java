@@ -28,8 +28,11 @@ public final class JayverHudEditorScreen extends Screen {
     private static final int BUTTON_W = 104;
     private static final int BUTTON_H = 22;
     private static final int SNAP_THRESHOLD_PX = 5;
-    private static final int CENTER_SNAP_COLOR = 0xCC34D399;
-    private static final int EDGE_SNAP_COLOR = 0xAA38BDF8;
+    private static final int CENTER_SNAP_COLOR = 0xCCE1E5EB;
+    private static final int EDGE_SNAP_COLOR = 0xAAC0C7D1;
+    private static final int ACTIVE_ACCENT = 0xFFE1E5EB;
+    private static final int SELECTED_BORDER_TOP = 0xEEE1E5EB;
+    private static final int SELECTED_BORDER_BOTTOM = 0xAA9AA5B2;
 
     private static final int PANEL_X = 12;
     private static final int PANEL_W = 264;
@@ -165,7 +168,7 @@ public final class JayverHudEditorScreen extends Screen {
         JayverFx.hudGlassCustom(context, x, y, w, h, 4.0f, fill, topBorder, botBorder);
         int tw = Theme.uiWidth(label);
         Theme.ui(context, label, x + (w - tw) / 2, y + (h - 8) / 2,
-                active ? Theme.ACCENT_LIVE : (hover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED));
+                active ? ACTIVE_ACCENT : (hover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED));
     }
 
     private void drawWidget(GuiGraphicsExtractor context, JayverClientState state,
@@ -202,14 +205,14 @@ public final class JayverHudEditorScreen extends Screen {
             int tagX = Math.max(2, Math.min(width - tw - 2, px));
             int tagY = py >= 15 ? py - 14 : py + ph + 3;
             JayverFx.roundedFill(context, tagX, tagY, tw, 11, 3.0f, 0xDD0B0E14);
-            Theme.ui(context, tag, tagX + 4, tagY + 1, hidden ? Theme.TEXT_MUTED : Theme.ACCENT_LIVE);
+            Theme.ui(context, tag, tagX + 4, tagY + 1, hidden ? Theme.TEXT_MUTED : ACTIVE_ACCENT);
         }
 
         if (selected) {
             JayverFx.roundedGradientBorder(context, rx, ry, rw, rh, 4.0f, 1,
-                    0xEE34D399, 0xAA34D399);
+                    SELECTED_BORDER_TOP, SELECTED_BORDER_BOTTOM);
             // Corner resize handle inside bottom-right.
-            context.fill(px + pw - 7, py + ph - 7, px + pw + 1, py + ph + 1, Theme.ACCENT_LIVE);
+            context.fill(px + pw - 7, py + ph - 7, px + pw + 1, py + ph + 1, ACTIVE_ACCENT);
             context.fill(px + pw - 6, py + ph - 6, px + pw, py + ph, Theme.OBSIDIAN);
         }
     }

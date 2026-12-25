@@ -38,6 +38,8 @@ public final class JayverPauseScreen extends Screen {
     private static final int DROPDOWN_W = 220;
     private static final int DROPDOWN_H = 98;
     private static final double HOVER_TAU_SEC = 0.050;
+    private static final int ACTIVE_ACCENT = 0xFFE1E5EB;
+    private static final int ACTIVE_BADGE_BG = 0x24DCE2EA;
 
     // Pre-allocated static Components.
     private static final Component BRAND_TEXT = Theme.brand("JAYVER CLIENT");
@@ -264,8 +266,8 @@ public final class JayverPauseScreen extends Screen {
             int badgeW = wPlaying + 12;
             int bx = dropX + DROPDOWN_W - 12 - badgeW;
             int by = dropY + 15;
-            JayverFx.fillRoundedRect(context, bx, by, badgeW, 14, 7.0f, Theme.ENABLED_BADGE_BG);
-            Theme.uiSmall(context, LBL_PLAYING, bx + 6, by + 3, Theme.EMERALD);
+            JayverFx.fillRoundedRect(context, bx, by, badgeW, 14, 7.0f, ACTIVE_BADGE_BG);
+            Theme.uiSmall(context, LBL_PLAYING, bx + 6, by + 3, ACTIVE_ACCENT);
         }
 
         // Recessed body notice.

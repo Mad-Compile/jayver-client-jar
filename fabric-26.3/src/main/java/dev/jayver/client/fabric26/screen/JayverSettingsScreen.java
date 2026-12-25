@@ -25,8 +25,9 @@ import java.util.List;
  */
 public final class JayverSettingsScreen extends Screen {
 
-    private static final int MAX_PANEL_W = 548;
-    private static final int MAX_PANEL_H = 356;
+    private static final int MAX_PANEL_W = 520;
+    private static final int MAX_PANEL_H = 320;
+    private static final int ACTIVE_ACCENT = 0xFFE1E5EB;
     private static final int ROW_H = 22;
     private static final int ROW_STEP = 26;
     private static final int FOOTER_H = 22;
@@ -70,7 +71,7 @@ public final class JayverSettingsScreen extends Screen {
         // Header.
         Theme.uiSemi(context, "JAYVER CLIENT", x + 16, y + 12, Theme.TEXT_PRIMARY);
         int dotX = x + 16 + Theme.uiSemiWidth("JAYVER CLIENT") + 6;
-        context.fill(dotX, y + 14, dotX + 4, y + 18, Theme.ACCENT_LIVE);
+        context.fill(dotX, y + 14, dotX + 4, y + 18, ACTIVE_ACCENT);
         Theme.ui(context, "SETTINGS", dotX + 9, y + 12, Theme.TEXT_MUTED);
 
         listX = x + 16;
@@ -176,7 +177,7 @@ public final class JayverSettingsScreen extends Screen {
         JayverFx.icon(context, JayverFx.ICON_IMAGE, x + 8, y + (ROW_H - 8) / 2, Theme.TEXT_MUTED);
         Theme.ui(context, "Menu & Loading Background", x + 22, y + (ROW_H - 8) / 2, Theme.TEXT_PRIMARY);
         String val = BackgroundPool.displayName(state.config().client.backgroundMode) + "  \u25b8";
-        Theme.uiSemi(context, val, x + w - Theme.uiSemiWidth(val) - 10, y + (ROW_H - 8) / 2, Theme.ACCENT_LIVE);
+        Theme.uiSemi(context, val, x + w - Theme.uiSemiWidth(val) - 10, y + (ROW_H - 8) / 2, ACTIVE_ACCENT);
         clickRegions.add(new ClickRegion(x, y, w, ROW_H, true, () -> JayverBackgrounds.cycleMode(minecraft)));
     }
 
@@ -265,7 +266,7 @@ public final class JayverSettingsScreen extends Screen {
         int travel = tw - knobSize - 4;
         int knobX = toggleX + 2 + Math.round(travel * t);
         JayverFx.roundedFill(context, knobX, toggleY + 2, knobSize, knobSize, 2.5f,
-                Ease.lerpColor(0xFFA0A8B4, Theme.ACCENT_LIVE, t));
+                Ease.lerpColor(0xFFA0A8B4, ACTIVE_ACCENT, t));
 
         clickRegions.add(new ClickRegion(x, y, w, ROW_H, true, () -> toggle(index)));
     }
