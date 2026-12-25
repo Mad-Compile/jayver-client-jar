@@ -90,6 +90,9 @@ public final class JayverOverlayScreen extends Screen {
     private static final Component LBL_RESET = Theme.ui("Reset");
     private static final Component LBL_CONFIRM = Theme.ui("Confirm");
     private static final Component LBL_BACK_MODS = Theme.ui("Back to Mods");
+    private static final Component LBL_BACK_HUD = Theme.ui("Back to HUD");
+    private static final Component LBL_HUD_EDITOR = Theme.ui("Open HUD Editor");
+    private static final Component LBL_RESET_WIDGET = Theme.ui("Reset Position & Scale");
     private static final Component LBL_EMPTY = Theme.ui("No modules match your search.");
     private static final Component LBL_GLOBAL = Theme.uiSmall("GLOBAL");
     private static final Component LBL_MODULES_HDR = Theme.uiSmall("MODULES");
@@ -169,6 +172,7 @@ public final class JayverOverlayScreen extends Screen {
     private Section section = Section.MODS;
     private ModuleCategory filterCategory; // null = All
     private ClientModule activeModule; // non-null when inside inline Options drill-down
+    private HudWidget activeHudWidget; // non-null when inside inline HUD widget settings panel
     private EditBox searchBox;
     private String searchQuery = "";
     private String capturingBindId;
@@ -188,6 +192,8 @@ public final class JayverOverlayScreen extends Screen {
     private final Map<String, Float> hoverMap = new HashMap<>(16);
     private final Map<String, Float> tileHoverMap = new HashMap<>(32);
     private final Map<String, Float> hudHoverMap = new HashMap<>(16);
+    private final Map<String, Float> switchAnimMap = new HashMap<>(32);
+    private final Map<String, Float> hudSwitchAnimMap = new HashMap<>(24);
     private final float[] catHover = new float[6];
     private final float[] railHover = new float[4];
 
@@ -217,6 +223,8 @@ public final class JayverOverlayScreen extends Screen {
     private int tileGap = TILE_GAP_DEFAULT;
     private double scrollY, maxScroll;
     private SliderDrag sliderDrag;
+    private boolean draggingHudScale;
+    private int hudScaleTrackX, hudScaleTrackW;
     private long lastFrameNs;
 
     public JayverOverlayScreen() {
@@ -261,7 +269,8 @@ public final class JayverOverlayScreen extends Screen {
         if (searchBox == null) {
             return;
         }
-        boolean want = focused && activeModule == null && section == Section.MODS && headerW >= 112;
+        boolean want = focused && activeModule == null && activeHudWidget == null
+                && section == Section.MODS && headerW >= 112;
         if (searchBox.isFocused() != want) {
             searchBox.setFocused(want);
         }
@@ -275,6 +284,7 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     protected void init() {
+        JayverFx.clearIconCache();
         int dw = JayverDisplaySpace.widthNormalized();
         int dh = JayverDisplaySpace.heightNormalized();
         winW = Math.min(688, Math.max(520, Math.round(dw * 0.72f)));
@@ -320,7 +330,7 @@ public final class JayverOverlayScreen extends Screen {
         // Preserve query & focus across resize.
         String prevQuery = searchBox != null ? searchBox.getValue() : searchQuery;
         boolean wasFocused = searchBox != null && searchBox.isFocused()
-                && section == Section.MODS && activeModule == null && headerW >= 112;
+                && section == Section.MODS && activeModule == null && activeHudWidget == null && headerW >= 112;
 
         searchBox = new EditBox(font, headerX + 56, headerY + 7, Math.max(1, headerW - 76), 10, SEARCH_TITLE);
         searchBox.setBordered(false);
@@ -334,7 +344,7 @@ public final class JayverOverlayScreen extends Screen {
             searchQuery = q;
             scrollY = 0;
         });
-        searchBox.setVisible(section == Section.MODS && activeModule == null && headerW >= 112);
+        searchBox.setVisible(section == Section.MODS && activeModule == null && activeHudWidget == null && headerW >= 112);
         addWidget(searchBox);
         if (wasFocused) {
             setSearchFocused(true);
@@ -374,6 +384,8 @@ public final class JayverOverlayScreen extends Screen {
             if (section == Section.MODS) {
                 if (activeModule != null) {
                     drawModuleOptionsView(ctx, activeModule, mx, my, dt);
+                } else if (activeHudWidget != null) {
+                    drawHudOptionsView(ctx, activeHudWidget, mx, my, dt);
                 } else {
                     drawModsGridView(ctx, mx, my, dt);
                     drawCategoryDock(ctx, mx, my, dt);
@@ -447,9 +459,11 @@ public final class JayverOverlayScreen extends Screen {
     }
 
     private void switchSection(Section target) {
-        if (section != target || activeModule != null) {
+        if (section != target || activeModule != null || activeHudWidget != null) {
             section = target;
             activeModule = null;
+            activeHudWidget = null;
+            draggingHudScale = false;
             scrollY = 0;
             capturingBindId = null;
             setSearchFocused(false);
@@ -473,7 +487,7 @@ public final class JayverOverlayScreen extends Screen {
         int titleW = cachedWidth(titleComp);
         Theme.ui(ctx, titleComp, headerX + 9, headerY + (HEADER_H - 8) / 2, Theme.TEXT_PRIMARY);
 
-        if (section == Section.MODS && activeModule == null && headerW >= 112) {
+        if (section == Section.MODS && activeModule == null && activeHudWidget == null && headerW >= 112) {
             int sepX = headerX + 9 + titleW + 8;
             ctx.fill(sepX, headerY + 6, sepX + 1, headerY + HEADER_H - 6, Theme.DIVIDER);
             int iconX = sepX + 7;
@@ -508,6 +522,10 @@ public final class JayverOverlayScreen extends Screen {
             int sepX = headerX + 9 + titleW + 8;
             ctx.fill(sepX, headerY + 6, sepX + 1, headerY + HEADER_H - 6, Theme.DIVIDER);
             Theme.ui(ctx, cachedUi(activeModule.name()), sepX + 8, headerY + (HEADER_H - 8) / 2, Theme.TEXT_SECONDARY);
+        } else if (activeHudWidget != null) {
+            int sepX = headerX + 9 + titleW + 8;
+            ctx.fill(sepX, headerY + 6, sepX + 1, headerY + HEADER_H - 6, Theme.DIVIDER);
+            Theme.ui(ctx, cachedUi(activeHudWidget.label()), sepX + 8, headerY + (HEADER_H - 8) / 2, Theme.TEXT_SECONDARY);
         }
 
         // Reset button.
@@ -644,28 +662,43 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.twoToneCard(ctx, x, y, w, h, tileFooterH, 6.5f,
                 topFill, footerFill, border, specular);
 
-        if (enabled) {
-            JayverFx.fillRoundedRect(ctx, x + 7, y + 7, 14, 3, 1.5f, ACTIVE_ACCENT);
-        } else if (locked) {
-            JayverFx.fillRoundedRect(ctx, x + 7, y + 7, 14, 3, 1.5f, Theme.WARN);
-        }
+        // Sleek animated pill toggle switch (top-left).
+        int swX = x + 7;
+        int swY = y + 6;
+        int swW = 24;
+        int swH = 12;
+        int swHitX = x + 3;
+        int swHitY = y + 2;
+        int swHitW = 32;
+        int swHitH = 20;
+        boolean swHover = inside(mouseX, mouseY, swHitX, swHitY, swHitW, swHitH);
+        float st = stepTarget(switchAnimMap, mod.id(), enabled ? 1.0f : 0.0f, dt);
+        JayverFx.toggleSwitch(ctx, swX, swY, swW, swH, st, swHover ? 1.0f : 0.0f, locked);
 
-        boolean hasOptions = !mod.settings().descriptors().isEmpty();
+        // Top-right gear button.
         int gx = x + w - 20;
         int gy = y + 4;
-        if (hasOptions) {
-            boolean gHover = inside(mouseX, mouseY, gx, gy, 16, 16);
-            if (gHover) {
-                JayverFx.fillRoundedRect(ctx, gx, gy, 16, 16, 4.0f, 0x22FFFFFF);
-            }
-            JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 16, 16,
-                    gHover ? Theme.TEXT_PRIMARY : 0xFF8C94A4);
+        boolean gHover = inside(mouseX, mouseY, gx, gy, 16, 16);
+        if (gHover) {
+            JayverFx.fillRoundedRect(ctx, gx, gy, 16, 16, 4.0f, 0x22FFFFFF);
         }
+        JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 16, 16,
+                gHover ? Theme.TEXT_PRIMARY : 0xFF8C94A4);
 
-        Component lgIcon = moduleIcon(mod.id());
-        int icW = cachedWidth(lgIcon);
-        int iconColor = locked ? Theme.WARN : (enabled ? 0xFFF4F6FA : Ease.lerpColor(0xFF7B8394, 0xFFD4DBE6, ht));
-        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 4, w, h - tileFooterH - 4, iconColor);
+        // Upper showcase zone: bespoke 120x120 / 60x60 monochrome duotone PNG icon (with glyph fallback).
+        int zoneY = y + 16;
+        int zoneH = Math.max(24, h - tileFooterH - 16);
+        int iconSize = Math.max(28, Math.min(32, zoneH - 6));
+        int iconColor = locked
+                ? scaleAlpha(Theme.WARN, 0.85f)
+                : (enabled
+                    ? 0xFFFFFFFF
+                    : scaleAlpha(0xFFFFFFFF, 0.45f + ht * 0.30f));
+        if (!JayverFx.drawCustomIcon(ctx, mod.id(), x, zoneY, w, zoneH, iconSize, iconColor)) {
+            Component lgIcon = moduleIcon(mod.id());
+            int icW = cachedWidth(lgIcon);
+            JayverFx.iconLgCentered(ctx, lgIcon, icW, x, zoneY - 2, w, zoneH + 2, iconColor);
+        }
 
         int footerY = y + h - tileFooterH;
         Component nameComp = cachedSmall(trimSmall(mod.name(), Math.max(24, w - 14)));
@@ -673,22 +706,15 @@ public final class JayverOverlayScreen extends Screen {
         int nameColor = locked ? Theme.WARN : (enabled ? Theme.TEXT_PRIMARY : Ease.lerpColor(0xFFB0B7C5, Theme.TEXT_PRIMARY, ht));
         Theme.uiSmall(ctx, nameComp, x + (w - nameW) / 2, footerY + (tileFooterH - 7) / 2, nameColor);
 
-        addHit(x, y, w, h, true, c -> {
+        // Reverse hit order: switch (added last) takes priority; body & gear open settings.
+        addHit(x, y, w, h, true, c -> openModuleOptions(mod));
+        addHit(gx, gy, 16, 16, true, c -> openModuleOptions(mod));
+        addHit(swHitX, swHitY, swHitW, swHitH, true, c -> {
             if (!locked) {
                 mod.toggle();
                 state.save();
             }
         });
-        if (hasOptions) {
-            addHit(gx, gy, 16, 16, true, c -> {
-                setSearchFocused(false);
-                activeModule = mod;
-                scrollY = 0;
-                if (searchBox != null) {
-                    searchBox.setVisible(false);
-                }
-            });
-        }
     }
 
     private void drawHudTile(GuiGraphicsExtractor ctx, JayverClientState state, HudWidget widget,
@@ -709,13 +735,40 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.twoToneCard(ctx, x, y, w, h, tileFooterH, 6.5f,
                 topFill, footerFill, border, specular);
 
-        if (enabled) {
-            JayverFx.fillRoundedRect(ctx, x + 7, y + 7, 14, 3, 1.5f, ACTIVE_ACCENT);
-        }
+        // Sleek animated pill toggle switch (top-left).
+        int swX = x + 7;
+        int swY = y + 6;
+        int swW = 24;
+        int swH = 12;
+        int swHitX = x + 3;
+        int swHitY = y + 2;
+        int swHitW = 32;
+        int swHitH = 20;
+        boolean swHover = inside(mouseX, mouseY, swHitX, swHitY, swHitW, swHitH);
+        float st = stepTarget(hudSwitchAnimMap, widget.id(), enabled ? 1.0f : 0.0f, dt);
+        JayverFx.toggleSwitch(ctx, swX, swY, swW, swH, st, swHover ? 1.0f : 0.0f, false);
 
-        Component icon = hudIcon(widget.id());
-        int iconColor = enabled ? 0xFFF4F6FA : Ease.lerpColor(0xFF7B8394, 0xFFD4DBE6, ht);
-        JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 4, w, h - tileFooterH - 4, iconColor);
+        // Top-right gear button.
+        int gx = x + w - 20;
+        int gy = y + 4;
+        boolean gHover = inside(mouseX, mouseY, gx, gy, 16, 16);
+        if (gHover) {
+            JayverFx.fillRoundedRect(ctx, gx, gy, 16, 16, 4.0f, 0x22FFFFFF);
+        }
+        JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 16, 16,
+                gHover ? Theme.TEXT_PRIMARY : 0xFF8C94A4);
+
+        // Upper showcase zone: bespoke 120x120 / 60x60 monochrome duotone PNG icon (with glyph fallback).
+        int zoneY = y + 16;
+        int zoneH = Math.max(24, h - tileFooterH - 16);
+        int iconSize = Math.max(28, Math.min(32, zoneH - 6));
+        int iconColor = enabled
+                ? 0xFFFFFFFF
+                : scaleAlpha(0xFFFFFFFF, 0.45f + ht * 0.30f);
+        if (!JayverFx.drawCustomIcon(ctx, widget.id(), x, zoneY, w, zoneH, iconSize, iconColor)) {
+            Component icon = hudIcon(widget.id());
+            JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, zoneY - 2, w, zoneH + 2, iconColor);
+        }
 
         int footerY = y + h - tileFooterH;
         Component name = cachedSmall(trimSmall(widget.label(), Math.max(24, w - 14)));
@@ -723,10 +776,34 @@ public final class JayverOverlayScreen extends Screen {
         Theme.uiSmall(ctx, name, x + (w - nameW) / 2, footerY + (tileFooterH - 7) / 2,
                 enabled ? Theme.TEXT_PRIMARY : Ease.lerpColor(0xFFB0B7C5, Theme.TEXT_PRIMARY, ht));
 
-        addHit(x, y, w, h, true, c -> {
+        // Reverse hit order: switch toggles visibility; body & gear open HUD widget settings.
+        addHit(x, y, w, h, true, c -> openHudOptions(widget));
+        addHit(gx, gy, 16, 16, true, c -> openHudOptions(widget));
+        addHit(swHitX, swHitY, swHitW, swHitH, true, c -> {
             widget.setVisible(!widget.isVisible());
             state.save();
         });
+    }
+
+    private void openModuleOptions(ClientModule mod) {
+        setSearchFocused(false);
+        activeHudWidget = null;
+        activeModule = mod;
+        scrollY = 0;
+        if (searchBox != null) {
+            searchBox.setVisible(false);
+        }
+    }
+
+    private void openHudOptions(HudWidget widget) {
+        setSearchFocused(false);
+        activeModule = null;
+        activeHudWidget = widget;
+        draggingHudScale = false;
+        scrollY = 0;
+        if (searchBox != null) {
+            searchBox.setVisible(false);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -882,6 +959,118 @@ public final class JayverOverlayScreen extends Screen {
         scrollY = Math.max(0, Math.min(scrollY, maxScroll));
         JayverDisplaySpace.unclip(ctx);
         drawThinScrollbar(ctx, viewX + viewW + 4, listY, listH);
+    }
+
+    private void drawHudOptionsView(GuiGraphicsExtractor ctx, HudWidget widget,
+                                    int mouseX, int mouseY, double dt) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null) {
+            return;
+        }
+        int barH = 28;
+        int backW = 10 + wiBack + 5 + cachedWidth(LBL_BACK_HUD) + 10;
+        boolean bHover = inside(mouseX, mouseY, viewX, viewY, backW, barH);
+        JayverFx.card(ctx, viewX, viewY, backW, barH, 6.0f,
+                bHover ? Theme.SURFACE_HOVER : Theme.SURFACE_BG,
+                bHover ? Theme.BORDER_HOVER : Theme.BORDER_IDLE);
+        JayverFx.icon(ctx, IC_BACK, viewX + 9, viewY + (barH - 11) / 2,
+                bHover ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+        Theme.ui(ctx, LBL_BACK_HUD, viewX + 9 + wiBack + 5, viewY + (barH - 9) / 2, Theme.TEXT_PRIMARY);
+        addHit(viewX, viewY, backW, barH, false, c -> {
+            activeHudWidget = null;
+            draggingHudScale = false;
+            scrollY = 0;
+            if (searchBox != null) {
+                searchBox.setVisible(section == Section.MODS);
+            }
+        });
+
+        boolean visible = widget.isVisible();
+        int toggleW = 40;
+        int tx = viewX + viewW - toggleW;
+        boolean swHover = inside(mouseX, mouseY, tx, viewY + 4, toggleW, 20);
+        float st = stepTarget(hudSwitchAnimMap, widget.id(), visible ? 1.0f : 0.0f, dt);
+        JayverFx.toggleSwitch(ctx, tx, viewY + 5, toggleW, 18, st, swHover ? 1.0f : 0.0f, false);
+        addHit(tx, viewY + 4, toggleW, 20, false, c -> {
+            widget.setVisible(!widget.isVisible());
+            state.save();
+        });
+
+        int y = viewY + barH + 10;
+
+        // Compact header summary card with bespoke icon.
+        int infoH = 48;
+        JayverFx.card(ctx, viewX, y, viewW, infoH, 7.0f, Theme.SURFACE_BG, Theme.BORDER_IDLE);
+        int iconBox = 34;
+        JayverFx.fillRoundedRect(ctx, viewX + 8, y + (infoH - iconBox) / 2, iconBox, iconBox, 6.0f, Theme.SURFACE_RECESSED);
+        int iconColor = visible ? 0xFFFFFFFF : scaleAlpha(0xFFFFFFFF, 0.50f);
+        if (!JayverFx.drawCustomIcon(ctx, widget.id(), viewX + 8, y + (infoH - iconBox) / 2, iconBox, iconBox, 24, iconColor)) {
+            Component fallback = hudIcon(widget.id());
+            JayverFx.iconLgCentered(ctx, fallback, cachedWidth(fallback),
+                    viewX + 8, y + (infoH - iconBox) / 2, iconBox, iconBox, iconColor);
+        }
+        Theme.ui(ctx, cachedUi(widget.label()), viewX + 52, y + 12, Theme.TEXT_PRIMARY);
+        Theme.uiSmall(ctx, cachedSmall("Anchor: " + widget.anchor().name()), viewX + 52, y + 27, Theme.TEXT_MUTED);
+        y += infoH + 8;
+
+        // Scale slider row (0.50x .. 2.00x).
+        int rowH = SETTING_ROW_H;
+        JayverFx.card(ctx, viewX, y, viewW, rowH, 7.0f, Theme.SURFACE_BG, Theme.BORDER_IDLE);
+        Theme.ui(ctx, cachedUi("Scale"), viewX + 12, y + (rowH - 9) / 2, Theme.TEXT_PRIMARY);
+        double frac = Math.max(0.0, Math.min(1.0, (widget.scale() - HudWidget.MIN_SCALE) / (HudWidget.MAX_SCALE - HudWidget.MIN_SCALE)));
+        String shown = String.format(Locale.ROOT, "%.2fx", widget.scale());
+        Component valComp = cachedSmall(shown);
+        int vw = cachedWidth(valComp);
+        int trackW = Math.min(150, Math.max(70, viewW / 3));
+        int trackX = viewX + viewW - trackW - vw - 22;
+        int trackY = y + rowH / 2 - 2;
+        hudScaleTrackX = trackX;
+        hudScaleTrackW = trackW;
+        JayverFx.fillRoundedRect(ctx, trackX, trackY, trackW, 4, 2.0f, 0x26FFFFFF);
+        int fillW = Math.max(4, Math.round(trackW * (float) frac));
+        JayverFx.fillRoundedRect(ctx, trackX, trackY, fillW, 4, 2.0f, ACTIVE_ACCENT);
+        int knobX = trackX + Math.round((trackW - 8) * (float) frac);
+        JayverFx.fillRoundedRect(ctx, knobX, trackY - 2, 8, 8, 4.0f, 0xFFFFFFFF);
+        Theme.uiSmall(ctx, valComp, viewX + viewW - vw - 12, y + (rowH - 7) / 2, Theme.TEXT_SECONDARY);
+        addHit(trackX - 6, y, trackW + 12, rowH, false, c -> {
+            draggingHudScale = true;
+            applyHudScaleAt(widget, JayverDisplaySpace.mouseXNormalized(c.x()));
+        });
+        y += rowH + 8;
+
+        // Action row: Reset Position & Scale | Open HUD Editor.
+        int btnGap = 8;
+        int btnW = (viewW - btnGap) / 2;
+        int btnH = 28;
+        boolean rstHover = inside(mouseX, mouseY, viewX, y, btnW, btnH);
+        JayverFx.card(ctx, viewX, y, btnW, btnH, 6.0f,
+                rstHover ? Theme.SURFACE_HOVER : Theme.SURFACE_BG,
+                rstHover ? Theme.BORDER_HOVER : Theme.BORDER_IDLE);
+        Theme.ui(ctx, LBL_RESET_WIDGET, viewX + (btnW - cachedWidth(LBL_RESET_WIDGET)) / 2,
+                y + (btnH - 8) / 2, rstHover ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+        addHit(viewX, y, btnW, btnH, false, c -> {
+            widget.resetToDefaults();
+            state.save();
+        });
+
+        int edX = viewX + btnW + btnGap;
+        boolean edHover = inside(mouseX, mouseY, edX, y, btnW, btnH);
+        JayverFx.card(ctx, edX, y, btnW, btnH, 6.0f,
+                edHover ? Theme.SURFACE_ACTIVE : Theme.SURFACE_BG,
+                edHover ? Theme.BORDER_HOVER : ACTIVE_BORDER);
+        Theme.ui(ctx, LBL_HUD_EDITOR, edX + (btnW - cachedWidth(LBL_HUD_EDITOR)) / 2,
+                y + (btnH - 8) / 2, Theme.TEXT_PRIMARY);
+        addHit(edX, y, btnW, btnH, false, c -> {
+            setSearchFocused(false);
+            minecraft.gui.setScreen(new JayverHudEditorScreen(this));
+        });
+    }
+
+    private void applyHudScaleAt(HudWidget widget, double mouseX) {
+        double frac = hudScaleTrackW <= 0 ? 0.0 : (mouseX - hudScaleTrackX) / hudScaleTrackW;
+        frac = Math.max(0.0, Math.min(1.0, frac));
+        double scale = HudWidget.MIN_SCALE + frac * (HudWidget.MAX_SCALE - HudWidget.MIN_SCALE);
+        widget.setScale(scale);
     }
 
     private void drawSettingRow(GuiGraphicsExtractor ctx, JayverClientState state, ClientModule module,
@@ -1186,11 +1375,7 @@ public final class JayverOverlayScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void drawPillSwitch(GuiGraphicsExtractor ctx, int x, int y, int w, int h, boolean on) {
-        int track = on ? SWITCH_ACTIVE_TRACK : 0xFF23262F;
-        JayverFx.fillRoundedRect(ctx, x, y, w, h, h / 2.0f, track);
-        int knob = h - 4;
-        int kx = on ? (x + w - knob - 2) : (x + 2);
-        JayverFx.fillRoundedRect(ctx, kx, y + 2, knob, knob, knob / 2.0f, on ? ACTIVE_ACCENT : 0xFF8E95A2);
+        JayverFx.toggleSwitch(ctx, x, y, w, h, on ? 1.0f : 0.0f, 0.0f, false);
     }
 
     private void drawThinScrollbar(GuiGraphicsExtractor ctx, int x, int y, int h) {
@@ -1230,7 +1415,7 @@ public final class JayverOverlayScreen extends Screen {
         double mx = JayverDisplaySpace.mouseXNormalized(event.x());
         double my = JayverDisplaySpace.mouseYNormalized(event.y());
 
-        if (section == Section.MODS && activeModule == null && searchBox != null && headerW >= 112) {
+        if (section == Section.MODS && activeModule == null && activeHudWidget == null && searchBox != null && headerW >= 112) {
             if (!searchQuery.isEmpty() && inside(mx, my, headerX + headerW - 23, headerY + 5, 20, HEADER_H - 10)) {
                 searchBox.setValue("");
                 searchBox.moveCursorToEnd(false);
@@ -1246,7 +1431,7 @@ public final class JayverOverlayScreen extends Screen {
         }
 
         setSearchFocused(false);
-        int viewBottom = (section == Section.MODS && activeModule == null)
+        int viewBottom = (section == Section.MODS && activeModule == null && activeHudWidget == null)
                 ? (viewY + viewH - DOCK_H - 6)
                 : (viewY + viewH);
         boolean overView = inside(mx, my, viewX, viewY, viewW, Math.max(0, viewBottom - viewY));
@@ -1269,6 +1454,10 @@ public final class JayverOverlayScreen extends Screen {
             applySliderAt(sliderDrag, JayverDisplaySpace.mouseXNormalized(event.x()));
             return true;
         }
+        if (draggingHudScale && activeHudWidget != null) {
+            applyHudScaleAt(activeHudWidget, JayverDisplaySpace.mouseXNormalized(event.x()));
+            return true;
+        }
         if (isSearchFocused() && searchBox.mouseDragged(event, deltaX, deltaY)) {
             return true;
         }
@@ -1277,8 +1466,9 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (sliderDrag != null) {
+        if (sliderDrag != null || draggingHudScale) {
             sliderDrag = null;
+            draggingHudScale = false;
             JayverClientState state = JayverClient26Mod.state();
             if (state != null) {
                 state.save();
@@ -1332,8 +1522,10 @@ public final class JayverOverlayScreen extends Screen {
         }
 
         if (event.isEscape()) {
-            if (activeModule != null) {
+            if (activeModule != null || activeHudWidget != null) {
                 activeModule = null;
+                activeHudWidget = null;
+                draggingHudScale = false;
                 scrollY = 0;
                 if (searchBox != null) {
                     searchBox.setVisible(section == Section.MODS);
@@ -1475,6 +1667,20 @@ public final class JayverOverlayScreen extends Screen {
         float cur = curObj == null ? 0.0f : curObj;
         float next = approach(cur, hovered ? 1.0f : 0.0f, dt);
         if (curObj == null || next != cur) {
+            map.put(key, next);
+        }
+        return next;
+    }
+
+    private float stepTarget(Map<String, Float> map, String key, float target, double dt) {
+        Float curObj = map.get(key);
+        if (curObj == null) {
+            map.put(key, target);
+            return target;
+        }
+        float cur = curObj;
+        float next = approach(cur, target, dt);
+        if (next != cur) {
             map.put(key, next);
         }
         return next;

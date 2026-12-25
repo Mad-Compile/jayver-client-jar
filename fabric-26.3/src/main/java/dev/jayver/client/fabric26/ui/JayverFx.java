@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -85,6 +86,14 @@ public final class JayverFx {
     private static final Map<Long, Identifier> RING_CACHE = new HashMap<>();
     private static final Map<Long, Identifier> SHADOW_CACHE = new HashMap<>();
 
+    private static final int ICON_HI_PX = 120;
+    private static final int ICON_LO_PX = 60;
+    private static final Map<String, IconEntry> ICON_TEX_CACHE = new HashMap<>(48);
+    private static ResourceManager lastIconRm;
+
+    private record IconEntry(Identifier hiId, Identifier loId, boolean hasHi, boolean hasLo) {
+    }
+
     private JayverFx() {
     }
 
@@ -139,6 +148,114 @@ public final class JayverFx {
         }
         ctx.text(Minecraft.getInstance().font, cachedGlyph,
                 boxX + (boxW - cachedWidth) / 2, boxY + boxH / 2 + 3, color, false);
+    }
+
+    /**
+     * Sleek animated pill toggle switch built with {@link #roundedFill} and
+     * {@link #roundedGradientBorder} so corners stay razor-sharp in physical pixels.
+     *
+     * @param progress animated knob position in {@code [0, 1]} ({@code 0} = OFF, {@code 1} = ON)
+     * @param hoverT   hover interpolation in {@code [0, 1]}
+     * @param locked   true when restricted by FairPlay server rules
+     */
+    public static void toggleSwitch(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                                    float progress, float hoverT, boolean locked) {
+        if (w <= 2.0f || h <= 2.0f) {
+            return;
+        }
+        float t = Math.max(0.0f, Math.min(1.0f, progress));
+        float ht = Math.max(0.0f, Math.min(1.0f, hoverT));
+        float radius = h * 0.5f;
+
+        int trackFill;
+        int topBorder;
+        int botBorder;
+        int knobColor;
+        if (locked) {
+            trackFill = 0x33FBBF24;
+            topBorder = 0x80FBBF24;
+            botBorder = 0x3DFBBF24;
+            knobColor = 0xFFFBBF24;
+        } else {
+            int offTrack = Ease.lerpColor(0xFF191D26, 0xFF232936, ht);
+            int onTrack = Ease.lerpColor(0xFF3E4756, 0xFF4B5668, ht);
+            trackFill = Ease.lerpColor(offTrack, onTrack, t);
+
+            int offTop = Ease.lerpColor(0x28FFFFFF, 0x42FFFFFF, ht);
+            int onTop = Ease.lerpColor(0x78E1E7F0, 0x9EFFFFFF, ht);
+            topBorder = Ease.lerpColor(offTop, onTop, t);
+
+            int offBot = Ease.lerpColor(0x10FFFFFF, 0x1EFFFFFF, ht);
+            int onBot = Ease.lerpColor(0x30FFFFFF, 0x44FFFFFF, ht);
+            botBorder = Ease.lerpColor(offBot, onBot, t);
+
+            int offKnob = Ease.lerpColor(0xFF7D8696, 0xFFAAB3C2, ht);
+            int onKnob = Ease.lerpColor(0xFFF0F4FA, 0xFFFFFFFF, ht);
+            knobColor = Ease.lerpColor(offKnob, onKnob, t);
+        }
+
+        roundedFill(ctx, x, y, w, h, radius, trackFill);
+        roundedGradientBorder(ctx, x, y, w, h, radius, 1, topBorder, botBorder);
+
+        float knob = Math.max(3.0f, h - 4.0f);
+        float knobX = x + 2.0f + (w - knob - 4.0f) * t;
+        float knobY = y + 2.0f;
+        roundedFill(ctx, knobX, knobY, knob, knob, knob * 0.5f, knobColor);
+        roundedGradientBorder(ctx, knobX, knobY, knob, knob, knob * 0.5f, 1, 0x40FFFFFF, 0x0AFFFFFF);
+    }
+
+    /** Clears the cached resource-presence map for custom PNG icons (call on reload / screen open). */
+    public static void clearIconCache() {
+        ICON_TEX_CACHE.clear();
+        lastIconRm = null;
+    }
+
+    /**
+     * Renders a bespoke monochrome duotone icon PNG centered in the given box.
+     * Selects {@code <id>.png} (120×120) when active scale &gt; 1.25, or
+     * {@code <id>_1x.png} (60×60) on smaller scales, falling back to whichever
+     * resolution exists. Returns {@code false} when no PNG is present so callers
+     * can draw a glyph fallback.
+     */
+    public static boolean drawCustomIcon(GuiGraphicsExtractor ctx, String iconId,
+                                         int boxX, int boxY, int boxW, int boxH,
+                                         int size, int argb) {
+        if (iconId == null || iconId.isEmpty() || size <= 0 || (argb >>> 24) == 0) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return false;
+        }
+        ResourceManager rm = mc.getResourceManager();
+        if (rm == null) {
+            return false;
+        }
+        if (rm != lastIconRm) {
+            ICON_TEX_CACHE.clear();
+            lastIconRm = rm;
+        }
+        IconEntry entry = ICON_TEX_CACHE.get(iconId);
+        if (entry == null) {
+            Identifier hiId = Identifier.fromNamespaceAndPath("jayver", "textures/gui/icons/" + iconId + ".png");
+            Identifier loId = Identifier.fromNamespaceAndPath("jayver", "textures/gui/icons/" + iconId + "_1x.png");
+            boolean hasHi = rm.getResource(hiId).isPresent();
+            boolean hasLo = rm.getResource(loId).isPresent();
+            entry = new IconEntry(hiId, loId, hasHi, hasLo);
+            ICON_TEX_CACHE.put(iconId, entry);
+        }
+        if (!entry.hasHi && !entry.hasLo) {
+            return false;
+        }
+        boolean preferHi = activeScale(ctx, guiScale()) > 1.25f;
+        boolean useHi = (preferHi && entry.hasHi) || !entry.hasLo;
+        Identifier tex = useHi ? entry.hiId : entry.loId;
+        int texDim = useHi ? ICON_HI_PX : ICON_LO_PX;
+        int ix = boxX + (boxW - size) / 2;
+        int iy = boxY + (boxH - size) / 2;
+        ctx.blit(RenderPipelines.GUI_TEXTURED, tex, ix, iy, 0F, 0F,
+                size, size, texDim, texDim, texDim, texDim, argb);
+        return true;
     }
 
     public static float guiScale() {
