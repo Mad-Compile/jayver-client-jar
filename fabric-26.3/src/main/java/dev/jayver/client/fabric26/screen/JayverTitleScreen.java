@@ -452,7 +452,7 @@ public final class JayverTitleScreen extends Screen {
         // Desktop composition: a compact left rail carries the brand and
         // primary navigation; the right side remains dedicated to the world art.
         railLayout = width >= 600 && height >= 300;
-        railWidth = railLayout ? Math.min(width - 220, Math.max(300, Math.round(width * 0.405))) : 0;
+        railWidth = railLayout ? Math.min(width - 220, Math.max(300, Math.round(width * 0.405F))) : 0;
 
         int pillH = railLayout ? 36 : (ultraTight ? 20 : 23);
         int pillGap = railLayout ? 8 : (ultraTight ? 4 : 6);
