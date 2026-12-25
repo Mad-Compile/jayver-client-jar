@@ -52,15 +52,15 @@ import java.util.function.Consumer;
  */
 public final class JayverOverlayScreen extends Screen {
 
-    private static final int RAIL_W = 60;
-    private static final int HEADER_H = 32;
-    private static final int TILE_H_MAX = 148;
-    private static final int TILE_FOOTER_H_DEFAULT = 30;
-    private static final int TILE_GAP_DEFAULT = 12;
-    private static final int DOCK_H = 26;
-    private static final int SETTING_ROW_H = 34;
-    private static final int KEYBIND_ROW_H = 34;
-    private static final int KEYBIND_ROW_STEP = 40;
+    private static final int RAIL_W = 48;
+    private static final int HEADER_H = 22;
+    private static final int TILE_H_MAX = 80;
+    private static final int TILE_FOOTER_H_DEFAULT = 18;
+    private static final int TILE_GAP_DEFAULT = 7;
+    private static final int DOCK_H = 20;
+    private static final int SETTING_ROW_H = 26;
+    private static final int KEYBIND_ROW_H = 26;
+    private static final int KEYBIND_ROW_STEP = 31;
     private static final double HOVER_TAU_SEC = 0.050;
 
     // Enabled states use restrained silver rather than a non-monochrome accent.
@@ -136,8 +136,9 @@ public final class JayverOverlayScreen extends Screen {
             Theme.uiSmall("HUD"),
             Theme.uiSmall("QoL")
     };
+    private static final Component IC_SHIELD = Theme.icon(JayverFx.ICON_SHIELD);
     private static final Component[] CAT_ICONS = {
-            IC_GRID, IC_GAMEPAD, IC_SPRINT, IC_EYE, IC_CHART, IC_TUNE
+            IC_GRID, IC_SHIELD, IC_SPRINT, IC_EYE, IC_CHART, IC_TUNE
     };
     private static final ModuleCategory[] CAT_VALUES = {
             null, ModuleCategory.COMBAT, ModuleCategory.MOVEMENT,
@@ -273,40 +274,37 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     protected void init() {
-        winW = Math.min(780, Math.max(420, Math.round(width * 0.68f)));
-        winW = Math.min(winW, Math.max(240, width - 24));
-        winW = Math.min(winW, width); // Never let the minimum window width push the frame off-screen.
-        winH = Math.min(500, Math.max(280, Math.round(height * 0.76f)));
-        winH = Math.min(winH, Math.max(160, height - 24));
+        winW = Math.min(620, Math.max(320, Math.round(width * 0.74f)));
+        winW = Math.min(winW, Math.max(240, width - 16));
+        winW = Math.min(winW, width);
+        winH = Math.min(400, Math.max(200, Math.round(height * 0.78f)));
+        winH = Math.min(winH, Math.max(160, height - 16));
         winX = (width - winW) / 2;
         winY = (height - winH) / 2;
 
-        mainX = winX + RAIL_W + 12;
-        mainY = winY + 10;
-        mainW = winW - RAIL_W - 24;
-        mainH = winH - 20;
+        mainX = winX + RAIL_W + 8;
+        mainY = winY + 8;
+        mainW = winW - RAIL_W - 16;
+        mainH = winH - 16;
 
         headerX = mainX;
         headerY = mainY;
-        // Preserve the full-width controls on normal windows, then compact the
-        // reset/close cluster before allowing it to collide with the header.
-        boolean compactHeader = mainW < 212;
-        headerResetW = compactHeader ? 36 : 48;
-        headerCloseW = compactHeader ? 24 : HEADER_H;
-        headerControlGap = compactHeader ? 4 : 6;
+        boolean compactHeader = mainW < 220;
+        headerResetW = compactHeader ? 34 : 40;
+        headerCloseW = HEADER_H;
+        headerControlGap = 4;
         int rightClusterW = headerResetW + headerCloseW + headerControlGap * 2;
         headerW = Math.max(0, mainW - rightClusterW);
 
         viewX = mainX;
-        viewY = mainY + HEADER_H + 8;
+        viewY = mainY + HEADER_H + 6;
         viewW = mainW;
-        viewH = Math.max(60, winY + winH - 10 - viewY);
-        int gridViewportH = Math.max(0, viewH - DOCK_H - 12);
-        // Minecraft reports GUI-scaled logical dimensions. Keep tiles compact
-        // when a high GUI scale leaves only a short logical viewport.
-        tileH = Math.max(72, Math.min(TILE_H_MAX, gridViewportH - 12));
-        tileFooterH = tileH <= 100 ? 22 : (tileH <= 120 ? 24 : TILE_FOOTER_H_DEFAULT);
-        tileGap = viewW < 410 ? 8 : TILE_GAP_DEFAULT;
+        viewH = Math.max(60, winY + winH - 8 - viewY);
+        int gridViewportH = Math.max(0, viewH - DOCK_H - 8);
+        tileGap = viewW < 360 ? 5 : TILE_GAP_DEFAULT;
+        // Fit at least 2 full rows of compact FastClient-style cards in the viewport.
+        tileH = Math.max(56, Math.min(TILE_H_MAX, (gridViewportH - tileGap) / 2));
+        tileFooterH = tileH <= 64 ? 16 : TILE_FOOTER_H_DEFAULT;
 
         JayverClientState state = JayverClient26Mod.state();
         int modCount = state == null ? 0 : state.registry().all().size();
@@ -324,7 +322,7 @@ public final class JayverOverlayScreen extends Screen {
         boolean wasFocused = searchBox != null && searchBox.isFocused()
                 && section == Section.MODS && activeModule == null && headerW >= 112;
 
-        searchBox = new EditBox(font, headerX + 64, headerY + 12, Math.max(1, headerW - 88), 10, SEARCH_TITLE);
+        searchBox = new EditBox(font, headerX + 56, headerY + 7, Math.max(1, headerW - 76), 10, SEARCH_TITLE);
         searchBox.setBordered(false);
         searchBox.setMaxLength(64);
         searchBox.setTextColor(Theme.TEXT_PRIMARY);
@@ -387,29 +385,34 @@ public final class JayverOverlayScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void drawRail(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
-        // Subtle 1px vertical divider.
-        ctx.fill(winX + RAIL_W, winY + 10, winX + RAIL_W + 1, winY + winH - 10, Theme.DIVIDER);
+        ctx.fill(winX + RAIL_W, winY + 8, winX + RAIL_W + 1, winY + winH - 8, Theme.DIVIDER);
 
-        // Compact logo and navigation rail.
-        Theme.logo(ctx, winX + (RAIL_W - 22) / 2, winY + 14, 22);
+        int logoSz = 16;
+        Theme.logo(ctx, winX + (RAIL_W - logoSz) / 2, winY + 10, logoSz);
 
-        int tileX = winX + (RAIL_W - 48) / 2;
-        int y = winY + 50;
-        drawRailTile(ctx, 0, tileX, y, 48, 40, IC_GRID, wiGrid, LBL_MODS_RAIL,
-                section == Section.MODS, true, mouseX, mouseY, dt, c -> switchSection(Section.MODS));
-        y += 46;
-        drawRailTile(ctx, 1, tileX, y, 48, 40, IC_KEYBOARD, wiKeyboard, LBL_KEYBINDS_RAIL,
+        int tileW = RAIL_W - 8;
+        int tileX = winX + 4;
+        int topY = winY + 34;
+        int availH = Math.max(120, winH - 42);
+        int tileH = Math.min(30, Math.max(24, (availH - 18) / 4));
+        int gap = 4;
+
+        drawRailTile(ctx, 0, tileX, topY, tileW, tileH, IC_GRID, wiGrid, LBL_MODS_RAIL,
+                section == Section.MODS, false, mouseX, mouseY, dt, c -> switchSection(Section.MODS));
+        int y2 = topY + tileH + gap;
+        drawRailTile(ctx, 1, tileX, y2, tileW, tileH, IC_KEYBOARD, wiKeyboard, LBL_KEYBINDS_RAIL,
                 section == Section.KEYBINDS, false, mouseX, mouseY, dt, c -> switchSection(Section.KEYBINDS));
 
-        int bottomStart = winY + winH - 14 - 40 * 2 - 5;
-        ctx.fill(winX + 10, bottomStart - 8, winX + RAIL_W - 10, bottomStart - 7, Theme.DIVIDER);
+        int bottomBlockH = tileH * 2 + gap;
+        int bottomStart = Math.max(y2 + tileH + 10, winY + winH - 8 - bottomBlockH);
+        ctx.fill(winX + 8, bottomStart - 5, winX + RAIL_W - 8, bottomStart - 4, Theme.DIVIDER);
 
-        drawRailTile(ctx, 2, tileX, bottomStart, 48, 40, IC_EDIT, wiEdit, LBL_EDIT_HUD_RAIL,
+        drawRailTile(ctx, 2, tileX, bottomStart, tileW, tileH, IC_EDIT, wiEdit, LBL_EDIT_HUD_RAIL,
                 false, false, mouseX, mouseY, dt, c -> {
                     setSearchFocused(false);
                     minecraft.gui.setScreen(new JayverHudEditorScreen(this));
                 });
-        drawRailTile(ctx, 3, tileX, bottomStart + 46, 48, 40, IC_SETTINGS, wiSettings, LBL_SETTINGS_RAIL,
+        drawRailTile(ctx, 3, tileX, bottomStart + tileH + gap, tileW, tileH, IC_SETTINGS, wiSettings, LBL_SETTINGS_RAIL,
                 section == Section.SETTINGS, false, mouseX, mouseY, dt, c -> switchSection(Section.SETTINGS));
     }
 
@@ -421,23 +424,17 @@ public final class JayverOverlayScreen extends Screen {
         railHover[idx] = approach(railHover[idx], (hover || active) ? 1.0f : 0.0f, dt);
         float t = railHover[idx];
         if (active) {
-            JayverFx.fillRoundedRect(ctx, x, y, w, h, 8.0f, Theme.SURFACE_ACTIVE);
+            JayverFx.fillRoundedRect(ctx, x, y, w, h, 5.0f, Theme.SURFACE_ACTIVE);
         } else if (t > 0.02f) {
-            JayverFx.fillRoundedRect(ctx, x, y, w, h, 8.0f, scaleAlpha(0xFF1A1D25, t));
+            JayverFx.fillRoundedRect(ctx, x, y, w, h, 5.0f, scaleAlpha(0xFF1A1D25, t));
         }
 
         int icColor = active ? Theme.TEXT_PRIMARY : Ease.lerpColor(0xFF8E95A2, Theme.TEXT_PRIMARY, t);
         int lblW = cachedWidth(label);
-        ctx.text(Theme.textRenderer(), icon, x + (w - iconW) / 2, y + 8, icColor, false);
-        Theme.uiSmall(ctx, label, x + (w - lblW) / 2, y + 25, icColor);
-
-        if (showCountBadge) {
-            int bw = modCountBadgeW + 6;
-            int bx = x + w - bw - 3;
-            int by = y + 3;
-            JayverFx.fillRoundedRect(ctx, bx, by, bw, 11, 5.0f, 0x33636A75);
-            Theme.uiSmall(ctx, modCountBadge, bx + 3, by + 2, Theme.TEXT_SECONDARY);
-        }
+        int iconY = y + (h <= 26 ? 5 : 6);
+        int lblY = y + h - 9;
+        ctx.text(Theme.textRenderer(), icon, x + (w - iconW) / 2, iconY, icColor, false);
+        Theme.uiSmall(ctx, label, x + (w - lblW) / 2, lblY, icColor);
 
         addHit(x, y, w, h, false, action);
     }
@@ -460,42 +457,41 @@ public final class JayverOverlayScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void drawHeaderBar(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, double dt) {
-        JayverFx.card(ctx, headerX, headerY, headerW, HEADER_H, 7.0f,
+        JayverFx.card(ctx, headerX, headerY, headerW, HEADER_H, 4.5f,
                 Theme.SURFACE_RECESSED, isSearchFocused() ? 0x36FFFFFF : 0x16FFFFFF);
 
         Component titleComp = section == Section.MODS
                 ? TITLE_MODS
                 : (section == Section.KEYBINDS ? TITLE_KEYBINDS : TITLE_SETTINGS);
         int titleW = cachedWidth(titleComp);
-        Theme.ui(ctx, titleComp, headerX + 12, headerY + (HEADER_H - 9) / 2, Theme.TEXT_PRIMARY);
+        Theme.ui(ctx, titleComp, headerX + 9, headerY + (HEADER_H - 8) / 2, Theme.TEXT_PRIMARY);
 
         if (section == Section.MODS && activeModule == null && headerW >= 112) {
-            int sepX = headerX + 12 + titleW + 10;
-            ctx.fill(sepX, headerY + 9, sepX + 1, headerY + HEADER_H - 9, Theme.DIVIDER);
-            int iconX = sepX + 10;
-            JayverFx.icon(ctx, IC_SEARCH, iconX, headerY + (HEADER_H - 11) / 2, Theme.TEXT_MUTED);
+            int sepX = headerX + 9 + titleW + 8;
+            ctx.fill(sepX, headerY + 6, sepX + 1, headerY + HEADER_H - 6, Theme.DIVIDER);
+            int iconX = sepX + 7;
+            JayverFx.icon(ctx, IC_SEARCH, iconX, headerY + (HEADER_H - 4) / 2, Theme.TEXT_MUTED);
 
-            searchBoxX = iconX + wiSearch + 6;
-            searchBoxY = headerY + 13;
-            searchBoxW = Math.max(24, (headerX + headerW) - searchBoxX - (searchQuery.isEmpty() ? 10 : 26));
+            searchBoxX = iconX + wiSearch + 5;
+            searchBoxY = headerY + (HEADER_H - 8) / 2;
+            searchBoxW = Math.max(24, (headerX + headerW) - searchBoxX - (searchQuery.isEmpty() ? 8 : 20));
             if (searchBox != null) {
                 searchBox.setVisible(true);
                 searchBox.setX(searchBoxX);
                 searchBox.setY(searchBoxY);
                 searchBox.setWidth(searchBoxW);
-                searchBox.setVisible(true);
                 searchBox.extractWidgetRenderState(ctx, mouseX, mouseY, delta);
             }
             if (!searchQuery.isEmpty()) {
-                int cx = headerX + headerW - 20;
-                boolean ch = inside(mouseX, mouseY, cx - 3, headerY + 5, 20, HEADER_H - 10);
-                JayverFx.icon(ctx, IC_CLOSE, cx, headerY + (HEADER_H - 11) / 2,
+                int cx = headerX + headerW - 15;
+                boolean ch = inside(mouseX, mouseY, cx - 3, headerY + 3, 16, HEADER_H - 6);
+                JayverFx.icon(ctx, IC_CLOSE, cx, headerY + (HEADER_H - 4) / 2,
                         ch ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
             }
         } else if (activeModule != null) {
-            int sepX = headerX + 12 + titleW + 10;
-            ctx.fill(sepX, headerY + 9, sepX + 1, headerY + HEADER_H - 9, Theme.DIVIDER);
-            Theme.ui(ctx, cachedUi(activeModule.name()), sepX + 10, headerY + (HEADER_H - 9) / 2, Theme.TEXT_SECONDARY);
+            int sepX = headerX + 9 + titleW + 8;
+            ctx.fill(sepX, headerY + 6, sepX + 1, headerY + HEADER_H - 6, Theme.DIVIDER);
+            Theme.ui(ctx, cachedUi(activeModule.name()), sepX + 8, headerY + (HEADER_H - 8) / 2, Theme.TEXT_SECONDARY);
         }
 
         // Reset button.
@@ -505,19 +501,19 @@ public final class JayverOverlayScreen extends Screen {
         float rt = stepHover("hdr:reset", rHover, dt);
         int rFill = resetConfirmArmed ? 0x55EF4444 : Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, rt);
         int rBorder = resetConfirmArmed ? 0x99F87171 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, rt);
-        JayverFx.card(ctx, resetX, headerY, resetW, HEADER_H, 7.0f, rFill, rBorder);
+        JayverFx.card(ctx, resetX, headerY, resetW, HEADER_H, 4.5f, rFill, rBorder);
         Component rLbl = resetConfirmArmed ? LBL_CONFIRM : LBL_RESET;
         int rLblW = resetConfirmArmed ? wConfirm : wReset;
-        Theme.ui(ctx, rLbl, resetX + (resetW - rLblW) / 2, headerY + (HEADER_H - 9) / 2,
+        Theme.ui(ctx, rLbl, resetX + (resetW - rLblW) / 2, headerY + (HEADER_H - 8) / 2,
                 resetConfirmArmed ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, rt));
         addHit(resetX, headerY, resetW, HEADER_H, false, c -> handleResetClick());
 
-        // Close button matches the compact header height.
+        // Close button.
         int closeX = resetX + resetW + headerControlGap;
         int closeW = headerCloseW;
         boolean cHover = inside(mouseX, mouseY, closeX, headerY, closeW, HEADER_H);
         float ct = stepHover("hdr:close", cHover, dt);
-        JayverFx.card(ctx, closeX, headerY, closeW, HEADER_H, 7.0f,
+        JayverFx.card(ctx, closeX, headerY, closeW, HEADER_H, 4.5f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ct),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ct));
         JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, closeX, headerY, closeW, HEADER_H,
@@ -558,14 +554,13 @@ public final class JayverOverlayScreen extends Screen {
         if (state == null) {
             return;
         }
-        int gridBottomPad = DOCK_H + 12;
+        int gridBottomPad = DOCK_H + 6;
         int clipBottom = viewY + viewH - gridBottomPad;
 
         ctx.enableScissor(viewX - 2, viewY - 2, viewX + viewW + 2, clipBottom + 2);
 
-        // Match FastClient's wider module-card rhythm: three columns at the
-        // normal Jayver window size, four only when the viewport genuinely fits.
-        int cols = viewW >= 690 ? 4 : (viewW >= 480 ? 3 : (viewW >= 300 ? 2 : 1));
+        // Compact FastClient-style dense grid: 2-4 columns across standard Minecraft GUI scales.
+        int cols = viewW >= 470 ? 4 : (viewW >= 320 ? 3 : (viewW >= 200 ? 2 : 1));
         int tileW = (viewW - (cols - 1) * tileGap) / cols;
         int contentH = 0;
 
@@ -623,49 +618,38 @@ public final class JayverOverlayScreen extends Screen {
         int border = enabled
                 ? Ease.lerpColor(ACTIVE_BORDER, ACTIVE_BORDER_HOVER, ht)
                 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht);
-        JayverFx.card(ctx, x, y, w, h, 8.0f, bg, border);
+        JayverFx.card(ctx, x, y, w, h, 5.5f, bg, border);
 
-        // A restrained silver top rule communicates the enabled state without a bright status colour.
         if (enabled) {
-            ctx.fill(x + 10, y + 1, x + w - 10, y + 2, scaleAlpha(ACTIVE_ACCENT, 0.78f));
+            ctx.fill(x + 8, y + 1, x + w - 8, y + 2, scaleAlpha(ACTIVE_ACCENT, 0.78f));
         }
-
-        // Module identity has its own line; the icon and action no longer compete with the title.
-        Component nameComp = cachedUi(mod.name());
-        Theme.ui(ctx, nameComp, x + 12, y + 9, locked ? Theme.WARN : Theme.TEXT_PRIMARY);
 
         boolean hasOptions = !mod.settings().descriptors().isEmpty();
-        int gx = x + w - 24;
-        int gy = y + 5;
-        if (hasOptions) {
-            boolean gHover = inside(mouseX, mouseY, gx, gy, 19, 19);
-            if (gHover) {
-                JayverFx.fillRoundedRect(ctx, gx, gy, 19, 19, 5.0f, 0x24FFFFFF);
-            }
-            JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 19, 19,
-                    gHover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
-        }
+        int gx = x + w - 19;
+        int gy = y + 3;
+        int titleMaxW = Math.max(24, w - (hasOptions ? 26 : 14));
+        Component nameComp = cachedSmall(trimSmall(mod.name(), titleMaxW));
+        Theme.uiSmall(ctx, nameComp, x + 7, y + 6, locked ? Theme.WARN : Theme.TEXT_PRIMARY);
 
-        // Keep the key hint secondary and out of the title's reading line.
-        String bindId = KeybindManager.moduleBindId(mod.id());
-        Keybind bind = state.keybinds().get(bindId);
-        if (bind.isBound() && !locked) {
-            Component keyComp = cachedSmall(bind.displayName());
-            int kw = Math.min(Math.max(34, cachedWidth(keyComp) + 10), Math.max(34, w - 48));
-            JayverFx.fillRoundedRect(ctx, x + 10, y + 25, kw, 14, 4.0f, 0x242B3038);
-            Theme.uiSmall(ctx, keyComp, x + 15, y + 29, Theme.TEXT_SECONDARY);
+        if (hasOptions) {
+            boolean gHover = inside(mouseX, mouseY, gx, gy, 16, 16);
+            if (gHover) {
+                JayverFx.fillRoundedRect(ctx, gx, gy, 16, 16, 3.5f, 0x24FFFFFF);
+            }
+            JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 16, 16,
+                    gHover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
         }
 
         Component lgIcon = moduleIcon(mod.id());
         int icW = cachedWidth(lgIcon);
-        int iconColor = enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF707783, 0xFFD0D5DF, ht);
-        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 25, w, h - tileFooterH - 25, iconColor);
+        int iconColor = enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF7A818E, 0xFFD8DDE6, ht);
+        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 14, w, h - tileFooterH - 14, iconColor);
 
         int footerY = y + h - tileFooterH;
-        int footerFill = enabled ? 0xFF252A32 : Theme.SURFACE_FOOTER;
-        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, tileFooterH - 1, 7.0f, footerFill);
-        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
-        ctx.fill(x + 10, footerY, x + w - 10, footerY + 1, Theme.DIVIDER);
+        int footerFill = enabled ? 0xFF232831 : Theme.SURFACE_FOOTER;
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, tileFooterH - 1, 5.0f, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 5, footerFill);
+        ctx.fill(x + 6, footerY, x + w - 6, footerY + 1, Theme.DIVIDER);
 
         String status = locked ? "Server locked" : (enabled ? "Enabled" : "Enable");
         Component statusComp = cachedSmall(status);
@@ -681,7 +665,7 @@ public final class JayverOverlayScreen extends Screen {
             }
         });
         if (hasOptions) {
-            addHit(gx, gy, 19, 19, true, c -> {
+            addHit(gx, gy, 16, 16, true, c -> {
                 setSearchFocused(false);
                 activeModule = mod;
                 scrollY = 0;
@@ -702,24 +686,24 @@ public final class JayverOverlayScreen extends Screen {
         int border = enabled
                 ? Ease.lerpColor(ACTIVE_BORDER, ACTIVE_BORDER_HOVER, ht)
                 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht);
-        JayverFx.card(ctx, x, y, w, h, 8.0f, bg, border);
+        JayverFx.card(ctx, x, y, w, h, 5.5f, bg, border);
         if (enabled) {
-            ctx.fill(x + 10, y + 1, x + w - 10, y + 2, scaleAlpha(ACTIVE_ACCENT, 0.78f));
+            ctx.fill(x + 8, y + 1, x + w - 8, y + 2, scaleAlpha(ACTIVE_ACCENT, 0.78f));
         }
 
-        Component name = cachedUi(widget.label());
-        Theme.ui(ctx, name, x + 12, y + 9, Theme.TEXT_PRIMARY);
+        Component name = cachedSmall(trimSmall(widget.label(), Math.max(24, w - 14)));
+        Theme.uiSmall(ctx, name, x + 7, y + 6, Theme.TEXT_PRIMARY);
 
         Component icon = hudIcon(widget.id());
-        JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 24, w,
-                h - tileFooterH - 24,
-                enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF707783, 0xFFD0D5DF, ht));
+        JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 14, w,
+                h - tileFooterH - 14,
+                enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF7A818E, 0xFFD8DDE6, ht));
 
         int footerY = y + h - tileFooterH;
-        int footerFill = enabled ? 0xFF252A32 : Theme.SURFACE_FOOTER;
-        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, tileFooterH - 1, 7.0f, footerFill);
-        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
-        ctx.fill(x + 10, footerY, x + w - 10, footerY + 1, Theme.DIVIDER);
+        int footerFill = enabled ? 0xFF232831 : Theme.SURFACE_FOOTER;
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, tileFooterH - 1, 5.0f, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 5, footerFill);
+        ctx.fill(x + 6, footerY, x + w - 6, footerY + 1, Theme.DIVIDER);
 
         String status = enabled ? "Visible" : "Hidden";
         Component statusComp = cachedSmall(status);
@@ -739,27 +723,26 @@ public final class JayverOverlayScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void drawCategoryDock(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
-        int pad = 3;
-        int pillGap = 3;
-        boolean compact = viewW < 420;
+        int pad = 2;
+        int pillGap = 2;
+        boolean compact = viewW < 380;
         int totalW = pad * 2;
         for (int i = 0; i < CAT_LABELS.length; i++) {
-            totalW += compact ? 16 + catIconW[i] : 8 + catIconW[i] + 4 + catLabelW[i] + 8;
+            totalW += compact ? 14 + catIconW[i] : 6 + catIconW[i] + 4 + catLabelW[i] + 6;
             if (i + 1 < CAT_LABELS.length) totalW += pillGap;
         }
         dockW = Math.min(viewW, totalW);
         dockX = viewX + (viewW - dockW) / 2;
-        dockY = winY + winH - 10 - DOCK_H;
+        dockY = winY + winH - 7 - DOCK_H;
 
-        JayverFx.shadow(ctx, dockX, dockY, dockW, DOCK_H, 8.0f, 6.0f, 0x66000000);
-        JayverFx.card(ctx, dockX, dockY, dockW, DOCK_H, 8.0f, 0xF2111318, 0x1AFFFFFF);
+        JayverFx.card(ctx, dockX, dockY, dockW, DOCK_H, 5.0f, 0xF2111318, 0x1AFFFFFF);
 
         int px = dockX + pad;
         int ph = DOCK_H - pad * 2;
         int py = dockY + pad;
         for (int i = 0; i < CAT_LABELS.length; i++) {
             ModuleCategory cat = CAT_VALUES[i];
-            int pw = compact ? 16 + catIconW[i] : 8 + catIconW[i] + 4 + catLabelW[i] + 8;
+            int pw = compact ? 14 + catIconW[i] : 6 + catIconW[i] + 4 + catLabelW[i] + 6;
             if (px + pw > dockX + dockW - pad) {
                 break;
             }
@@ -768,16 +751,16 @@ public final class JayverOverlayScreen extends Screen {
             catHover[i] = approach(catHover[i], (hover || active) ? 1.0f : 0.0f, dt);
 
             if (active) {
-                JayverFx.fillRoundedRect(ctx, px, py, pw, ph, 5.5f, 0xFF242730);
+                JayverFx.fillRoundedRect(ctx, px, py, pw, ph, 3.5f, 0xFF242730);
             } else if (catHover[i] > 0.02f) {
-                JayverFx.fillRoundedRect(ctx, px, py, pw, ph, 5.5f, scaleAlpha(0xFF1A1D25, catHover[i]));
+                JayverFx.fillRoundedRect(ctx, px, py, pw, ph, 3.5f, scaleAlpha(0xFF1A1D25, catHover[i]));
             }
 
             int fg = active ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, catHover[i]);
-            JayverFx.icon(ctx, CAT_ICONS[i], compact ? px + (pw - catIconW[i]) / 2 : px + 7,
-                    py + (ph - 11) / 2, fg);
+            JayverFx.icon(ctx, CAT_ICONS[i], compact ? px + (pw - catIconW[i]) / 2 : px + 6,
+                    py + (ph - 4) / 2, fg);
             if (!compact) {
-                Theme.uiSmall(ctx, CAT_LABELS[i], px + 7 + catIconW[i] + 4, py + (ph - 7) / 2, fg);
+                Theme.uiSmall(ctx, CAT_LABELS[i], px + 6 + catIconW[i] + 4, py + (ph - 7) / 2, fg);
             }
 
             final ModuleCategory target = cat;
@@ -1253,7 +1236,7 @@ public final class JayverOverlayScreen extends Screen {
 
         setSearchFocused(false);
         int viewBottom = (section == Section.MODS && activeModule == null)
-                ? (viewY + viewH - DOCK_H - 14)
+                ? (viewY + viewH - DOCK_H - 6)
                 : (viewY + viewH);
         boolean overView = inside(event.x(), event.y(), viewX, viewY, viewW, Math.max(0, viewBottom - viewY));
         for (int i = hitCount - 1; i >= 0; i--) {
@@ -1536,6 +1519,17 @@ public final class JayverOverlayScreen extends Screen {
     private static int scaleAlpha(int argb, float mul) {
         int a = Math.round(((argb >>> 24) & 0xFF) * Math.max(0.0f, Math.min(1.0f, mul)));
         return (a << 24) | (argb & 0x00FFFFFF);
+    }
+
+    private static String trimSmall(String text, int maxW) {
+        if (Theme.uiSmallWidth(text) <= maxW) {
+            return text;
+        }
+        String out = text;
+        while (out.length() > 1 && Theme.uiSmallWidth(out + "\u2026") > maxW) {
+            out = out.substring(0, out.length() - 1);
+        }
+        return out + "\u2026";
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {
