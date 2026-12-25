@@ -7,6 +7,7 @@ import dev.jayver.client.core.ui.MotionState;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
+import dev.jayver.client.fabric26.ui.JayverDisplaySpace;
 import dev.jayver.client.fabric26.ui.JayverFx;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -247,12 +248,15 @@ public final class JayverTitleScreen extends Screen {
         JayverBackgrounds.drawVignetteAndScrim(context, width, height);
     }
 
+    private static final float UI_TEXT_SCALE = 1.55f;
+    private static final float UI_ICON_SCALE = 1.65f;
+    private static final float UI_BTN_RADIUS = 10.0f;
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         super.extractRenderState(context, mouseX, mouseY, delta);
         ensureLayout();
 
-        // Advance per-button exponential hover/press smoothing using the same frame dt.
         double dt = 1.0 / 60.0;
         long nowNs = System.nanoTime();
         if (slotUpdateNanos != 0L) {
@@ -260,46 +264,38 @@ public final class JayverTitleScreen extends Screen {
         }
         slotUpdateNanos = nowNs;
 
+        int mx = JayverDisplaySpace.mouseX(mouseX);
+        int my = JayverDisplaySpace.mouseY(mouseY);
+
         float fade = openFade;
-        int fadeTextOffsetY = Math.round((1.0f - fade) * 4.0f);
+        int fadeTextOffsetY = Math.round((1.0f - fade) * 8.0f);
 
-        // Keep the animated world artwork unobstructed; hierarchy comes from
-        // a compact centered action column and a quiet icon-only top bar.
-        // Top bar (Modules, HUD Editor | Account, Language, Settings).
-        drawButton(context, slotMods, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-        drawButton(context, slotHud, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-        drawAccountPill(context, mouseX, mouseY, dt, fade, fadeTextOffsetY);
-        drawButton(context, slotLang, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-        drawButton(context, slotSettings, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
+        JayverDisplaySpace.begin(context);
+        try {
+            drawButton(context, slotMods, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotHud, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawAccountPill(context, mx, my, dt, fade, fadeTextOffsetY);
+            drawButton(context, slotLang, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotSettings, mx, my, dt, fade, fadeTextOffsetY, false);
 
-        // Shared left-side menu shell, inspired by FastClient's deliberate
-        // navigation/content separation without obscuring the animated world.
-        if (railLayout) {
-            drawMenuPanel(context, fade);
-        }
+            drawBrandHero(context, fade, fadeTextOffsetY);
 
-        // Brand hero: panel-aligned on desktop, centered on compact viewports.
-        drawBrandHero(context, fade, fadeTextOffsetY);
+            drawButton(context, slotSp, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotMp, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotOpt, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotFourth, mx, my, dt, fade, fadeTextOffsetY, false);
 
-        // Primary action stack.
-        drawButton(context, slotSp, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-        drawButton(context, slotMp, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-        drawButton(context, slotOpt, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-        drawButton(context, slotFourth, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
-
-        // Minimal bottom footer.
-        drawButton(context, slotQuit, mouseX, mouseY, dt, fade, fadeTextOffsetY, true);
-        int capColor = scaleAlpha(CAPTION_COLOR, fade);
-        if (!railLayout && (capColor >>> 24) > 2) {
-            var matrices = context.pose();
-            matrices.pushMatrix();
-            matrices.translate((float) capX, (float) (capY + fadeTextOffsetY));
-            matrices.scale(capScale, capScale);
-            Theme.ui(context, CAPTION_COMP, 0, 0, capColor);
-            matrices.popMatrix();
-        }
-        if (accountOpen) {
-            drawAccountDropdown(context, fade);
+            drawButton(context, slotQuit, mx, my, dt, fade, fadeTextOffsetY, true);
+            int capColor = scaleAlpha(CAPTION_COLOR, fade);
+            if ((capColor >>> 24) > 2) {
+                JayverFx.text(context, Theme.textRenderer(), CAPTION_COMP,
+                        capX, capY + fadeTextOffsetY, capScale, capColor);
+            }
+            if (accountOpen) {
+                drawAccountDropdown(context, fade);
+            }
+        } finally {
+            JayverDisplaySpace.end(context);
         }
     }
 
@@ -313,32 +309,32 @@ public final class JayverTitleScreen extends Screen {
                 dt, MotionState.PRESS_TAU_SEC);
         int y = slotAccount.y + yOff;
         JayverFx.tactileButton(context, slotAccount.x, y, slotAccount.w, slotAccount.h,
-                4.5f, slotAccount.hoverT, slotAccount.pressT, fade);
+                UI_BTN_RADIUS, slotAccount.hoverT, slotAccount.pressT, fade);
         if (fade > 0.15f) {
             PlayerAvatarCache.draw(context, minecraft,
                     slotAccount.x + accountPadL, y + (slotAccount.h - headSize) / 2, headSize);
         }
         int nameColor = scaleAlpha(Ease.lerpColor(ACCOUNT_TEXT, BTN_TEXT_HOVER, slotAccount.hoverT), fade);
         if ((nameColor >>> 24) > 2) {
-            Theme.ui(context, shownUserComp,
-                    slotAccount.x + accountPadL + headSize + accountHeadGap,
-                    y + (slotAccount.h - 8) / 2, nameColor);
+            float textY = y + (slotAccount.h - 8.0f * UI_TEXT_SCALE) * 0.5f;
+            JayverFx.text(context, Theme.textRenderer(), shownUserComp,
+                    slotAccount.x + accountPadL + headSize + accountHeadGap, textY, UI_TEXT_SCALE, nameColor);
         }
     }
 
     private void drawAccountDropdown(GuiGraphicsExtractor context, float fade) {
         JayverFx.shadow(context, accountPopupX, accountPopupY, accountPopupW, accountPopupH,
-                8.0F, 8.0F, scaleAlpha(0x88000000, fade));
+                12.0F, 14.0F, scaleAlpha(0x88000000, fade));
         JayverFx.card(context, accountPopupX, accountPopupY, accountPopupW, accountPopupH,
-                8.0F, scaleAlpha(0xE9090B10, fade), scaleAlpha(0x30FFFFFF, fade));
-        Theme.ui(context, shownUserComp, accountPopupX + 12, accountPopupY + 10,
-                scaleAlpha(Theme.TEXT_PRIMARY, fade));
-        Theme.uiSmall(context, LBL_ACCOUNT_SIGNED_IN, accountPopupX + 12, accountPopupY + 23,
-                scaleAlpha(Theme.TEXT_MUTED, fade));
-        context.fill(accountPopupX + 12, accountPopupY + 36,
-                accountPopupX + accountPopupW - 12, accountPopupY + 37, scaleAlpha(0x20FFFFFF, fade));
-        Theme.uiSmall(context, LBL_ACCOUNT_NOTE, accountPopupX + 12, accountPopupY + 43,
-                scaleAlpha(Theme.TEXT_SECONDARY, fade));
+                12.0F, scaleAlpha(0xEE0B0D12, fade), scaleAlpha(0x2EFFFFFF, fade));
+        JayverFx.text(context, Theme.textRenderer(), shownUserComp,
+                accountPopupX + 18, accountPopupY + 16, 1.55f, scaleAlpha(Theme.TEXT_PRIMARY, fade));
+        JayverFx.text(context, Theme.textRenderer(), LBL_ACCOUNT_SIGNED_IN,
+                accountPopupX + 18, accountPopupY + 38, 1.30f, scaleAlpha(Theme.TEXT_MUTED, fade));
+        context.fill(accountPopupX + 18, accountPopupY + 58,
+                accountPopupX + accountPopupW - 18, accountPopupY + 59, scaleAlpha(0x20FFFFFF, fade));
+        JayverFx.text(context, Theme.textRenderer(), LBL_ACCOUNT_NOTE,
+                accountPopupX + 18, accountPopupY + 70, 1.30f, scaleAlpha(Theme.TEXT_SECONDARY, fade));
     }
 
     private boolean accountPopupContains(double mouseX, double mouseY) {
@@ -391,27 +387,28 @@ public final class JayverTitleScreen extends Screen {
 
         int y = slot.y + yOff;
         JayverFx.tactileButton(context, slot.x, y, slot.w, slot.h,
-                4.5f, slot.hoverT, slot.pressT, fade);
+                UI_BTN_RADIUS, slot.hoverT, slot.pressT, fade);
 
         int iconColor = scaleAlpha(Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), fade);
         if ((iconColor >>> 24) <= 2) {
             return;
         }
-        int ty = y + (slot.h - 8) / 2;
         if (slot.label == null) {
-            JayverFx.iconCentered(context, slot.icon, slot.iconW, slot.x, y, slot.w, slot.h, iconColor);
+            JayverFx.iconScaledCentered(context, slot.icon, slot.x, y, slot.w, slot.h,
+                    UI_ICON_SCALE, false, iconColor);
             return;
         }
-        int gap = 5;
-        int contentW = slot.iconW + gap + slot.labelW;
-        int startX = slot.x + Math.max(6, (slot.w - contentW) / 2);
-        JayverFx.icon(context, slot.icon, startX, ty + 2, iconColor);
+        float gap = 10.0f;
+        float iconDrawW = slot.iconW * UI_ICON_SCALE;
+        float labelDrawW = slot.labelW * UI_TEXT_SCALE;
+        float contentW = iconDrawW + gap + labelDrawW;
+        float startX = slot.x + Math.max(12.0f, (slot.w - contentW) * 0.5f);
+        float iconY = y + (slot.h - 4.0f * UI_ICON_SCALE) * 0.5f;
+        float textY = y + (slot.h - 8.0f * UI_TEXT_SCALE) * 0.5f;
+        JayverFx.text(context, Theme.textRenderer(), slot.icon, startX, iconY, UI_ICON_SCALE, iconColor);
         int textColor = scaleAlpha(Ease.lerpColor(mutedQuit ? QUIT_IDLE : BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), fade);
-        if (slot.semi) {
-            Theme.uiSemi(context, slot.label, startX + slot.iconW + gap, ty, textColor);
-        } else {
-            Theme.ui(context, slot.label, startX + slot.iconW + gap, ty, textColor);
-        }
+        JayverFx.text(context, Theme.textRenderer(), slot.label, startX + iconDrawW + gap, textY,
+                UI_TEXT_SCALE, textColor);
     }
 
     // ------------------------------------------------------------------
@@ -451,161 +448,102 @@ public final class JayverTitleScreen extends Screen {
         String user = rawUser == null || rawUser.isBlank() ? "Player" : rawUser;
         boolean offline = isOfflineSession();
 
-        if (width == lastLayoutW && height == lastLayoutH
+        int dw = JayverDisplaySpace.width();
+        int dh = JayverDisplaySpace.height();
+        if (dw == lastLayoutW && dh == lastLayoutH
                 && offline == lastOffline && user.equals(lastUser)) {
             return;
         }
-        lastLayoutW = width;
-        lastLayoutH = height;
+        lastLayoutW = dw;
+        lastLayoutH = dh;
         lastOffline = offline;
         lastUser = user;
+        railLayout = false;
 
-        boolean ultraTight = height < 240;
-        compactLayout = width >= 520 && height >= 340;
-        int margin = Math.max(10, Math.min(20, width / 56));
-        int corner = compactLayout ? 20 : 18;
-        int topGap = 6;
+        int margin = 26;
+        int corner = 42;
+        int topGap = 10;
 
-        // FastClient-inspired utility strip: icon-only shortcuts, compact account pill.
         configure(slotMods, Action.MODS, IC_GRID, wiGrid, null, 0, false,
                 margin, margin, corner, corner);
         configure(slotHud, Action.HUD, IC_TUNE, wiTune, null, 0, false,
                 margin + corner + topGap, margin, corner, corner);
 
-        int settingsX = width - margin - corner;
+        int settingsX = dw - margin - corner;
         int langX = settingsX - topGap - corner;
         configure(slotSettings, Action.SETTINGS, IC_SETTINGS, wiSettings, null, 0, false,
                 settingsX, margin, corner, corner);
         configure(slotLang, Action.LANG, IC_PUBLIC, wiPublic, null, 0, false,
                 langX, margin, corner, corner);
 
-        int leftEnd = slotHud.x + slotHud.w + 12;
-        int maxPillW = Math.max(64, langX - topGap - leftEnd);
-        headSize = corner >= 28 ? 16 : 12;
-        accountPadL = 7;
-        accountHeadGap = 6;
-        int padR = 10;
-        int maxTextW = Math.max(20, maxPillW - accountPadL - headSize - accountHeadGap - padR);
-        String trimmedUser = trimUi(user, maxTextW);
+        int leftEnd = slotHud.x + slotHud.w + 24;
+        int maxPillW = Math.max(120, langX - topGap - leftEnd);
+        headSize = 22;
+        accountPadL = 11;
+        accountHeadGap = 10;
+        int padR = 16;
+        int maxTextUnscaled = Math.max(24, Math.round((maxPillW - accountPadL - headSize - accountHeadGap - padR) / UI_TEXT_SCALE));
+        String trimmedUser = trimUi(user, maxTextUnscaled);
         shownUserComp = Theme.ui(trimmedUser);
         int accW = accountPadL + headSize + accountHeadGap
-                + Theme.textRenderer().width(shownUserComp) + padR;
+                + Math.round(Theme.textRenderer().width(shownUserComp) * UI_TEXT_SCALE) + padR;
         configure(slotAccount, Action.ACCOUNT, null, 0, shownUserComp, 0, false,
                 langX - topGap - accW, margin, accW, corner);
-        accountPopupW = Math.min(208, Math.max(1, width - 16));
-        accountPopupH = 58;
-        accountPopupX = Math.max(8, Math.min(width - accountPopupW - 8,
+
+        accountPopupW = 290;
+        accountPopupH = 98;
+        accountPopupX = Math.max(16, Math.min(dw - accountPopupW - 16,
                 slotAccount.x + slotAccount.w - accountPopupW));
-        accountPopupY = slotAccount.y + slotAccount.h + 8;
-        if (accountPopupY + accountPopupH > height - 8) {
-            accountPopupY = slotAccount.y - accountPopupH - 8;
-        }
-        accountPopupY = Math.max(8, Math.min(Math.max(8, height - accountPopupH - 8), accountPopupY));
+        accountPopupY = slotAccount.y + slotAccount.h + 10;
 
-        // Keep the clean centered FastClient composition across all viewports.
-        railLayout = false;
-        if (railLayout) {
-            // Desktop: a restrained, fixed-width action rail leaves most of the
-            // animated Minecraft artwork unobstructed.
-            panelW = Math.min(300, Math.max(252, Math.round(width * 0.35F)));
-            panelX = margin + 10;
-            panelY = margin + corner + 12;
-            panelH = Math.max(260, height - panelY - margin - 8);
+        heroLogoSize = 58;
+        heroWordScale = 2.05f;
+        int brandGap = 12;
+        int brandHeight = Math.round(8.0f * heroWordScale);
+        int heroH = heroLogoSize + brandGap + brandHeight;
 
-            heroLogoSize = 28;
-            heroWordScale = 0.92F;
-            int brandGap = 9;
-            heroLogoX = panelX + 22;
-            heroLogoY = panelY + 22;
-            heroWordX = heroLogoX + heroLogoSize + brandGap;
-            heroWordY = panelY + 32;
+        int stackW = 316;
+        int buttonH = 46;
+        int buttonGap = 10;
+        int halfW = (stackW - buttonGap) / 2;
+        int rightHalfW = stackW - halfW - buttonGap;
+        int stackH = buttonH * 3 + buttonGap * 2;
+        int groupGap = 24;
+        int groupH = heroH + groupGap + stackH;
+        int groupTop = Math.max(margin + corner + 28, (dh - groupH) / 2 - 22);
 
-            int stackW = panelW - 44;
-            int buttonH = 31;
-            int buttonGap = 8;
-            int halfW = (stackW - buttonGap) / 2;
-            int stackX = panelX + 22;
-            int stackY = panelY + 104;
-            configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
-                    stackX, stackY, stackW, buttonH);
-            configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
-                    stackX, stackY + buttonH + buttonGap, stackW, buttonH);
-            int row3Y = stackY + (buttonH + buttonGap) * 2;
-            configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
-                    stackX, row3Y, halfW, buttonH);
-            if (offline) {
-                configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
-                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
-            } else {
-                configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
-                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
-            }
+        heroLogoX = (dw - heroLogoSize) / 2;
+        heroLogoY = groupTop;
+        int wordW = Math.round(wBrand * heroWordScale);
+        heroWordX = (dw - wordW) / 2;
+        heroWordY = groupTop + heroLogoSize + brandGap;
 
-            int quitH = 28;
-            int quitW = stackW;
-            capScale = 0.60F;
-            capX = panelX + 22;
-            capY = height - margin - 6;
-            configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
-                    stackX, panelY + panelH - 58, quitW, quitH);
+        int stackX = (dw - stackW) / 2;
+        int stackY = groupTop + heroH + groupGap;
+        configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
+                stackX, stackY, stackW, buttonH);
+        configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
+                stackX, stackY + buttonH + buttonGap, stackW, buttonH);
+        int row3Y = stackY + (buttonH + buttonGap) * 2;
+        configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
+                stackX, row3Y, halfW, buttonH);
+        if (offline) {
+            configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
+                    stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
         } else {
-            // Crisp, FastClient-proportioned centered layout that never clips button labels.
-            heroLogoSize = compactLayout ? 26 : (ultraTight ? 18 : 22);
-            heroWordScale = compactLayout ? 1.0F : (ultraTight ? 0.88F : 0.94F);
-            int brandGap = compactLayout ? 6 : 4;
-            int brandHeight = Math.round(8 * heroWordScale);
-            int heroH = heroLogoSize + brandGap + brandHeight;
-            int buttonGap = compactLayout ? 6 : 5;
-            int minHalfW = Math.max(wiSettings + 5 + wOpt,
-                    Math.max(wiCrown + 5 + wRealms, wiGrid + 5 + wMods)) + 16;
-            int minFullW = Math.max(wiPerson + 5 + wSp, wiGroup + 5 + wMp) + 24;
-            int preferredW = Math.min(184, Math.max(152, Math.round(width * 0.28F)));
-            int stackW = Math.min(Math.max(120, width - margin * 2),
-                    Math.max(preferredW, Math.max(minFullW, minHalfW * 2 + buttonGap)));
-            int buttonH = compactLayout ? 22 : (ultraTight ? 16 : 19);
-            int halfW = (stackW - buttonGap) / 2;
-            int rightHalfW = stackW - halfW - buttonGap;
-            int stackH = buttonH * 3 + buttonGap * 2;
-            int quitH = compactLayout ? 19 : (ultraTight ? 15 : 17);
-            int quitW = Math.min(stackW, Math.max(wiPower + 5 + wQuit + 24, Math.round(stackW * 0.62F)));
-            capScale = compactLayout ? 0.62F : (ultraTight ? 0.54F : 0.58F);
-            int topReserve = margin + corner + (compactLayout ? 18 : 8);
-            int bottomReserve = margin + quitH + 18;
-            int groupGap = compactLayout ? 14 : 9;
-            int groupH = heroH + groupGap + stackH;
-            int availableBottom = Math.max(topReserve, height - bottomReserve);
-            int preferredTop = (height - groupH - quitH - 12) / 2;
-            int groupTop = Math.max(topReserve, Math.min(availableBottom - groupH, preferredTop));
-            if (availableBottom - groupH < topReserve) groupTop = topReserve;
-
-            heroLogoX = (width - heroLogoSize) / 2;
-            heroLogoY = groupTop;
-            int wordW = Math.round(wBrand * heroWordScale);
-            heroWordX = (width - wordW) / 2;
-            heroWordY = groupTop + heroLogoSize + brandGap;
-            int stackX = (width - stackW) / 2;
-            int stackY = groupTop + heroH + groupGap;
-            configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
-                    stackX, stackY, stackW, buttonH);
-            configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
-                    stackX, stackY + buttonH + buttonGap, stackW, buttonH);
-            int row3Y = stackY + (buttonH + buttonGap) * 2;
-            configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
-                    stackX, row3Y, halfW, buttonH);
-            if (offline) {
-                configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
-                        stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
-            } else {
-                configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
-                        stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
-            }
-            int capW = Math.round(wCaption * capScale);
-            capX = (width - capW) / 2;
-            capY = height - margin - 4;
-            int quitY = Math.min(capY - quitH - 10, row3Y + buttonH + (compactLayout ? 14 : 10));
-            configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
-                    (width - quitW) / 2, quitY, quitW, quitH);
+            configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
+                    stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
         }
+
+        int quitW = 208;
+        int quitH = 42;
+        capScale = 1.15f;
+        int capW = Math.round(wCaption * capScale);
+        capX = (dw - capW) / 2;
+        capY = dh - margin - 10;
+        int quitY = capY - quitH - 16;
+        configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
+                (dw - quitW) / 2, quitY, quitW, quitH);
     }
 
     private static void configure(ButtonSlot slot, Action action, Component icon, int iconW,
@@ -684,18 +622,20 @@ public final class JayverTitleScreen extends Screen {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return super.mouseClicked(event, doubleClick);
         }
+        double mx = JayverDisplaySpace.mouseX(event.x());
+        double my = JayverDisplaySpace.mouseY(event.y());
         if (accountOpen) {
-            if (accountPopupContains(event.x(), event.y())) {
+            if (accountPopupContains(mx, my)) {
                 return true;
             }
-            if (!slotAccount.contains(event.x(), event.y())) {
+            if (!slotAccount.contains(mx, my)) {
                 accountOpen = false;
                 return true;
             }
         }
         for (int i = allSlots.length - 1; i >= 0; i--) {
             ButtonSlot slot = allSlots[i];
-            if (slot.contains(event.x(), event.y())) {
+            if (slot.contains(mx, my)) {
                 pressedAction = slot.action;
                 runAction(slot.action);
                 return true;

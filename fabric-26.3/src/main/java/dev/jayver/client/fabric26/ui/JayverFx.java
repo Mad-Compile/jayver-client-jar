@@ -110,18 +110,19 @@ public final class JayverFx {
         if ((argb >>> 24) == 0 || w <= 0 || h <= 0) {
             return;
         }
-        float scale = guiScale();
-        int rx = px(x, scale);
-        int ry = px(y, scale);
-        int rw = Math.max(2, px(w, scale));
-        int rh = Math.max(2, px(h, scale));
-        int r = Math.max(1, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
-        int stroke = scale >= 3.0f ? 2 : 1;
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, s);
+        int ry = pxAt(y, ty, s);
+        int rw = Math.max(2, pxAt(x + w, tx, s) - rx);
+        int rh = Math.max(2, pxAt(y + h, ty, s) - ry);
+        int r = Math.max(1, Math.min(px(radiusLogical, s), Math.min(rw / 2, rh / 2)));
+        int stroke = hairStroke(s);
+        enterPhysical(ctx, gui);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, Math.min(stroke, r), argb, argb);
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     /** Convenience helper for a rounded smoked-obsidian surface with hairline outline and optional bottom footer strip. */
@@ -161,8 +162,35 @@ public final class JayverFx {
         }
     }
 
+    private static float activeScale(GuiGraphicsExtractor ctx, float gui) {
+        return Math.max(0.01f, ctx.pose().m00() * gui);
+    }
+
+    private static float activeTx(GuiGraphicsExtractor ctx, float gui) {
+        return ctx.pose().m20() * gui;
+    }
+
+    private static float activeTy(GuiGraphicsExtractor ctx, float gui) {
+        return ctx.pose().m21() * gui;
+    }
+
     private static int px(float logical, float scale) {
         return Math.round(logical * scale);
+    }
+
+    private static int pxAt(float logical, float originPx, float scale) {
+        return Math.round(originPx + logical * scale);
+    }
+
+    private static int hairStroke(float scale) {
+        return scale >= 1.85f ? 2 : 1;
+    }
+
+    private static void enterPhysical(GuiGraphicsExtractor ctx, float gui) {
+        var m = ctx.pose();
+        m.pushMatrix();
+        m.identity();
+        m.scale(1.0f / gui, 1.0f / gui);
     }
 
     /** Soft 9-slice drop shadow rendered in exact physical pixels. */
@@ -171,21 +199,26 @@ public final class JayverFx {
         if ((argb >>> 24) == 0 || w <= 0 || h <= 0) {
             return;
         }
-        float scale = guiScale();
-        int sp = Math.max(1, px(spreadLogical, scale));
-        int r = Math.max(1, px(radiusLogical, scale));
-        int sx = px(x, scale) - sp;
-        int sy = px(y, scale) - sp;
-        int sw = px(w, scale) + sp * 2;
-        int sh = px(h, scale) + sp * 2;
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int sp = Math.max(1, px(spreadLogical, s));
+        int r = Math.max(1, px(radiusLogical, s));
+        int bx = pxAt(x, tx, s);
+        int by = pxAt(y, ty, s);
+        int bw = Math.max(2, pxAt(x + w, tx, s) - bx);
+        int bh = Math.max(2, pxAt(y + h, ty, s) - by);
+        int sx = bx - sp;
+        int sy = by - sp;
+        int sw = bw + sp * 2;
+        int sh = bh + sp * 2;
         int corner = Math.min(r + sp, Math.min(sw / 2, sh / 2));
         Identifier tex = shadowTex(r, sp);
         int texSize = (r + sp) * 2 + 2;
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        enterPhysical(ctx, gui);
         blit9Slice(ctx, tex, texSize, r + sp, corner, sx, sy, sw, sh, argb);
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     /** Anti-aliased rounded fill rendered in exact physical pixels. */
@@ -194,17 +227,18 @@ public final class JayverFx {
         if ((argb >>> 24) == 0 || w <= 0 || h <= 0) {
             return;
         }
-        float scale = guiScale();
-        int rx = px(x, scale);
-        int ry = px(y, scale);
-        int rw = Math.max(1, px(w, scale));
-        int rh = Math.max(1, px(h, scale));
-        int r = Math.max(0, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, s);
+        int ry = pxAt(y, ty, s);
+        int rw = Math.max(1, pxAt(x + w, tx, s) - rx);
+        int rh = Math.max(1, pxAt(y + h, ty, s) - ry);
+        int r = Math.max(0, Math.min(px(radiusLogical, s), Math.min(rw / 2, rh / 2)));
+        enterPhysical(ctx, gui);
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, argb);
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     /** Anti-aliased rounded border with top-to-bottom vertical gradient in exact physical pixels. */
@@ -213,18 +247,19 @@ public final class JayverFx {
         if (strokePx <= 0 || w <= 0 || h <= 0) {
             return;
         }
-        float scale = guiScale();
-        int rx = px(x, scale);
-        int ry = px(y, scale);
-        int rw = Math.max(2, px(w, scale));
-        int rh = Math.max(2, px(h, scale));
-        int r = Math.max(1, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, s);
+        int ry = pxAt(y, ty, s);
+        int rw = Math.max(2, pxAt(x + w, tx, s) - rx);
+        int rh = Math.max(2, pxAt(y + h, ty, s) - ry);
+        int r = Math.max(1, Math.min(px(radiusLogical, s), Math.min(rw / 2, rh / 2)));
         int st = Math.max(1, Math.min(strokePx, r));
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        enterPhysical(ctx, gui);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, st, topArgb, bottomArgb);
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     /**
@@ -248,23 +283,24 @@ public final class JayverFx {
         if (w <= 0 || h <= 0) {
             return;
         }
-        float scale = guiScale();
-        int rx = px(x, scale);
-        int ry = px(y, scale);
-        int rw = Math.max(2, px(w, scale));
-        int rh = Math.max(2, px(h, scale));
-        int r = Math.max(1, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
-        int stroke = scale >= 3.0f ? 2 : 1;
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, s);
+        int ry = pxAt(y, ty, s);
+        int rw = Math.max(2, pxAt(x + w, tx, s) - rx);
+        int rh = Math.max(2, pxAt(y + h, ty, s) - ry);
+        int r = Math.max(1, Math.min(px(radiusLogical, s), Math.min(rw / 2, rh / 2)));
+        int stroke = hairStroke(s);
+        enterPhysical(ctx, gui);
         if ((fillArgb >>> 24) != 0) {
             drawFilledPhysical(ctx, rx, ry, rw, rh, r, fillArgb);
         }
         if ((topBorderArgb >>> 24) != 0 || (botBorderArgb >>> 24) != 0) {
             drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, topBorderArgb, botBorderArgb);
         }
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     /**
@@ -284,19 +320,22 @@ public final class JayverFx {
         if (am <= 0.004f) {
             return;
         }
-        float scale = guiScale();
-        int rx = px(x, scale);
-        int ry = px(y, scale);
-        int rw = Math.max(4, px(w, scale));
-        int rh = Math.max(4, px(h, scale));
+        float gui = guiScale();
+        float scale = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, scale);
+        int ry = pxAt(y, ty, scale);
+        int rw = Math.max(4, pxAt(x + w, tx, scale) - rx);
+        int rh = Math.max(4, pxAt(y + h, ty, scale) - ry);
         int r = Math.max(2, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
-        int stroke = scale >= 3.0f ? 2 : 1;
+        int stroke = hairStroke(scale);
 
         float ht = Math.max(0.0f, Math.min(1.0f, hoverT));
         float pt = Math.max(0.0f, Math.min(1.0f, pressT));
 
         int shadowAlpha = Math.round((78 + ht * 32 - pt * 28) * am);
-        // Fixed spread per radius/GUI-scale: zero mid-click NativeImage uploads.
+        // Fixed spread per radius/scale: zero mid-click NativeImage uploads.
         int sp = Math.max(2, px(BUTTON_SHADOW_SPREAD_LOGICAL, scale));
         int fill = Ease.lerpColor(0xBC0C0F15, 0xD8171E2A, ht);
         fill = Ease.lerpColor(fill, 0xE810151E, pt);
@@ -309,9 +348,7 @@ public final class JayverFx {
         botBorder = Ease.lerpColor(botBorder, 0x10FFFFFF, pt);
         botBorder = scaleAlpha(botBorder, am);
 
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        enterPhysical(ctx, gui);
 
         // 1. Soft 9-slice drop shadow (animate alpha + 1px Y-offset only).
         int syOff = Math.max(0, Math.round(scale - pt * Math.min(1.0f, scale)));
@@ -332,29 +369,30 @@ public final class JayverFx {
             ctx.fill(rx + r, ry + stroke, rx + r + sheenW, ry + stroke + 1, (sheenAlpha << 24) | 0x00FFFFFF);
         }
 
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     /** Elevated matte obsidian rounded panel with fixed-spread soft drop shadow and gradient hairline border. */
     public static void tactilePanel(GuiGraphicsExtractor ctx, float x, float y, float w, float h, float radiusLogical) {
-        float scale = guiScale();
-        int rx = px(x, scale);
-        int ry = px(y, scale);
-        int rw = Math.max(6, px(w, scale));
-        int rh = Math.max(6, px(h, scale));
+        float gui = guiScale();
+        float scale = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, scale);
+        int ry = pxAt(y, ty, scale);
+        int rw = Math.max(6, pxAt(x + w, tx, scale) - rx);
+        int rh = Math.max(6, pxAt(y + h, ty, scale) - ry);
         int r = Math.max(3, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
         int sp = Math.max(4, px(PANEL_SHADOW_SPREAD_LOGICAL, scale));
-        int stroke = scale >= 3.0f ? 2 : 1;
+        int stroke = hairStroke(scale);
 
-        var m = ctx.pose();
-        m.pushMatrix();
-        m.scale(1.0f / scale, 1.0f / scale);
+        enterPhysical(ctx, gui);
         blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
                 Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
                 rx - sp, ry - sp + Math.round(scale * 2), rw + sp * 2, rh + sp * 2, 0x6E000000);
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, 0xEA0C0E13);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, 0x33FFFFFF, 0x12FFFFFF);
-        m.popMatrix();
+        ctx.pose().popMatrix();
     }
 
     private static int scaleAlpha(int argb, float mul) {
@@ -394,6 +432,107 @@ public final class JayverFx {
         Component comp = Component.literal(glyph).withStyle(ICONS_STYLE);
         int gw = font.width(comp);
         ctx.text(font, comp, boxX + (boxW - gw) / 2, boxY + (boxH - 4) / 2, color, false);
+    }
+
+    // ------------------------------------------------------------------
+    // Jayver V2 DisplaySpace primitives (two-tone cards, specular edges, scaled text)
+    // ------------------------------------------------------------------
+
+    public static void twoToneCard(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                                   float footerH, float radiusLogical,
+                                   int topFillArgb, int footerFillArgb,
+                                   int borderArgb, int topSpecularArgb) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, s);
+        int ry = pxAt(y, ty, s);
+        int rw = Math.max(4, pxAt(x + w, tx, s) - rx);
+        int rh = Math.max(4, pxAt(y + h, ty, s) - ry);
+        int r = Math.max(1, Math.min(px(radiusLogical, s), Math.min(rw / 2, rh / 2)));
+        int fh = Math.max(r + 1, Math.min(rh - r - 1, px(footerH, s)));
+        int splitY = ry + rh - fh;
+        int stroke = hairStroke(s);
+
+        enterPhysical(ctx, gui);
+        drawFilledPhysical(ctx, rx, ry, rw, rh, r, topFillArgb);
+
+        if ((footerFillArgb >>> 24) != 0) {
+            Identifier disc = fillDisc(r);
+            int tex = r * 2;
+            int topStripH = fh - r;
+            if (topStripH > 0) {
+                ctx.fill(rx, splitY, rx + rw, splitY + topStripH, footerFillArgb);
+            }
+            ctx.blit(RenderPipelines.GUI_TEXTURED, disc, rx, ry + rh - r, 0F, (float) r, r, r, r, r, tex, tex, footerFillArgb);
+            ctx.blit(RenderPipelines.GUI_TEXTURED, disc, rx + rw - r, ry + rh - r, (float) r, (float) r, r, r, r, r, tex, tex, footerFillArgb);
+            if (rw - 2 * r > 0) {
+                ctx.fill(rx + r, ry + rh - r, rx + rw - r, ry + rh, footerFillArgb);
+            }
+        }
+
+        ctx.fill(rx + stroke, splitY, rx + rw - stroke, splitY + 1, 0x12FFFFFF);
+        if ((borderArgb >>> 24) != 0) {
+            drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, borderArgb, borderArgb);
+        }
+        if ((topSpecularArgb >>> 24) != 0 && rw > r * 2 + 2) {
+            ctx.fill(rx + r, ry + stroke, rx + rw - r, ry + stroke + 1, topSpecularArgb);
+        }
+        ctx.pose().popMatrix();
+    }
+
+    public static void topSpecular(GuiGraphicsExtractor ctx, float x, float y, float w,
+                                   float radiusLogical, int argb) {
+        if ((argb >>> 24) == 0 || w <= 0) {
+            return;
+        }
+        float gui = guiScale();
+        float s = activeScale(ctx, gui);
+        float tx = activeTx(ctx, gui);
+        float ty = activeTy(ctx, gui);
+        int rx = pxAt(x, tx, s);
+        int ry = pxAt(y, ty, s);
+        int rw = Math.max(2, pxAt(x + w, tx, s) - rx);
+        int r = Math.max(1, Math.min(px(radiusLogical, s), rw / 2));
+        int stroke = hairStroke(s);
+        if (rw <= r * 2 + 2) {
+            return;
+        }
+        enterPhysical(ctx, gui);
+        ctx.fill(rx + r, ry + stroke, rx + rw - r, ry + stroke + 1, argb);
+        ctx.pose().popMatrix();
+    }
+
+    public static void text(GuiGraphicsExtractor ctx, Font font, Component comp,
+                            float x, float y, float textScale, int color) {
+        if (comp == null || (color >>> 24) == 0) {
+            return;
+        }
+        var m = ctx.pose();
+        m.pushMatrix();
+        m.translate(x, y);
+        m.scale(textScale, textScale);
+        ctx.text(font, comp, 0, 0, color, false);
+        m.popMatrix();
+    }
+
+    public static void iconScaledCentered(GuiGraphicsExtractor ctx, Component cachedGlyph,
+                                          float boxX, float boxY, float boxW, float boxH,
+                                          float iconScale, boolean largeFont, int color) {
+        if (cachedGlyph == null || (color >>> 24) == 0) {
+            return;
+        }
+        Font font = Minecraft.getInstance().font;
+        float gw = font.width(cachedGlyph) * iconScale;
+        float gx = boxX + (boxW - gw) * 0.5f;
+        float gy = largeFont
+                ? (boxY + boxH * 0.5f + 3.0f * iconScale)
+                : (boxY + (boxH - 4.0f * iconScale) * 0.5f);
+        text(ctx, font, cachedGlyph, gx, gy, iconScale, color);
     }
 
     // ------------------------------------------------------------------
