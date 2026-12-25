@@ -54,9 +54,9 @@ public final class JayverOverlayScreen extends Screen {
 
     private static final int RAIL_W = 60;
     private static final int HEADER_H = 32;
-    private static final int TILE_H = 148;
-    private static final int TILE_FOOTER_H = 30;
-    private static final int TILE_GAP = 12;
+    private static final int TILE_H_MAX = 148;
+    private static final int TILE_FOOTER_H_DEFAULT = 30;
+    private static final int TILE_GAP_DEFAULT = 12;
     private static final int DOCK_H = 26;
     private static final int SETTING_ROW_H = 34;
     private static final int KEYBIND_ROW_H = 34;
@@ -210,6 +210,9 @@ public final class JayverOverlayScreen extends Screen {
     private int searchBoxX, searchBoxY, searchBoxW;
     private int viewX, viewY, viewW, viewH;
     private int dockX, dockY, dockW;
+    private int tileH = TILE_H_MAX;
+    private int tileFooterH = TILE_FOOTER_H_DEFAULT;
+    private int tileGap = TILE_GAP_DEFAULT;
     private double scrollY, maxScroll;
     private SliderDrag sliderDrag;
     private long lastFrameNs;
@@ -298,6 +301,12 @@ public final class JayverOverlayScreen extends Screen {
         viewY = mainY + HEADER_H + 8;
         viewW = mainW;
         viewH = Math.max(60, winY + winH - 10 - viewY);
+        int gridViewportH = Math.max(0, viewH - DOCK_H - 12);
+        // Minecraft reports GUI-scaled logical dimensions. Keep tiles compact
+        // when a high GUI scale leaves only a short logical viewport.
+        tileH = Math.max(72, Math.min(TILE_H_MAX, gridViewportH - 12));
+        tileFooterH = tileH <= 100 ? 22 : (tileH <= 120 ? 24 : TILE_FOOTER_H_DEFAULT);
+        tileGap = viewW < 410 ? 8 : TILE_GAP_DEFAULT;
 
         JayverClientState state = JayverClient26Mod.state();
         int modCount = state == null ? 0 : state.registry().all().size();
@@ -556,8 +565,8 @@ public final class JayverOverlayScreen extends Screen {
 
         // Match FastClient's wider module-card rhythm: three columns at the
         // normal Jayver window size, four only when the viewport genuinely fits.
-        int cols = viewW >= 690 ? 4 : (viewW >= 630 ? 3 : (viewW >= 410 ? 2 : 1));
-        int tileW = (viewW - (cols - 1) * TILE_GAP) / cols;
+        int cols = viewW >= 690 ? 4 : (viewW >= 480 ? 3 : (viewW >= 300 ? 2 : 1));
+        int tileW = (viewW - (cols - 1) * tileGap) / cols;
         int contentH = 0;
 
         if (filterCategory == ModuleCategory.HUD) {
@@ -568,14 +577,14 @@ public final class JayverOverlayScreen extends Screen {
                 int col = idx % cols;
                 int row = idx / cols;
                 rows = row + 1;
-                int tx = viewX + col * (tileW + TILE_GAP);
-                int ty = y + row * (TILE_H + TILE_GAP);
-                if (ty + TILE_H >= viewY - 12 && ty <= clipBottom + 12) {
-                    drawHudTile(ctx, state, widget, tx, ty, tileW, TILE_H, mouseX, mouseY, dt);
+                int tx = viewX + col * (tileW + tileGap);
+                int ty = y + row * (tileH + tileGap);
+                if (ty + tileH >= viewY - 12 && ty <= clipBottom + 12) {
+                    drawHudTile(ctx, state, widget, tx, ty, tileW, tileH, mouseX, mouseY, dt);
                 }
                 idx++;
             }
-            contentH = rows * TILE_H + Math.max(0, rows - 1) * TILE_GAP + 8;
+            contentH = rows * tileH + Math.max(0, rows - 1) * tileGap + 8;
         } else {
             fillFilteredModules(state);
             int total = filteredBuf.size();
@@ -585,16 +594,16 @@ public final class JayverOverlayScreen extends Screen {
                 ClientModule mod = filteredBuf.get(i);
                 int col = i % cols;
                 int row = i / cols;
-                int tx = viewX + col * (tileW + TILE_GAP);
-                int ty = y + row * (TILE_H + TILE_GAP);
-                if (ty + TILE_H >= viewY - 12 && ty <= clipBottom + 12) {
-                    drawModuleTile(ctx, state, mod, tx, ty, tileW, TILE_H, mouseX, mouseY, dt);
+                int tx = viewX + col * (tileW + tileGap);
+                int ty = y + row * (tileH + tileGap);
+                if (ty + tileH >= viewY - 12 && ty <= clipBottom + 12) {
+                    drawModuleTile(ctx, state, mod, tx, ty, tileW, tileH, mouseX, mouseY, dt);
                 }
             }
             if (total == 0) {
                 Theme.ui(ctx, LBL_EMPTY, viewX + (viewW - wEmpty) / 2, viewY + 26, Theme.TEXT_MUTED);
             }
-            contentH = rows * TILE_H + Math.max(0, rows - 1) * TILE_GAP + 8;
+            contentH = rows * tileH + Math.max(0, rows - 1) * tileGap + 8;
         }
 
         maxScroll = Math.max(0, contentH - (clipBottom - viewY));
@@ -650,11 +659,11 @@ public final class JayverOverlayScreen extends Screen {
         Component lgIcon = moduleIcon(mod.id());
         int icW = cachedWidth(lgIcon);
         int iconColor = enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF707783, 0xFFD0D5DF, ht);
-        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 25, w, h - TILE_FOOTER_H - 25, iconColor);
+        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 25, w, h - tileFooterH - 25, iconColor);
 
-        int footerY = y + h - TILE_FOOTER_H;
+        int footerY = y + h - tileFooterH;
         int footerFill = enabled ? 0xFF252A32 : Theme.SURFACE_FOOTER;
-        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, tileFooterH - 1, 7.0f, footerFill);
         ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
         ctx.fill(x + 10, footerY, x + w - 10, footerY + 1, Theme.DIVIDER);
 
@@ -662,7 +671,7 @@ public final class JayverOverlayScreen extends Screen {
         Component statusComp = cachedSmall(status);
         int statusW = cachedWidth(statusComp);
         int statusColor = locked ? Theme.WARN : (enabled ? ACTIVE_ACCENT : Theme.TEXT_SECONDARY);
-        Theme.uiSmall(ctx, statusComp, x + (w - statusW) / 2, footerY + (TILE_FOOTER_H - 7) / 2, statusColor);
+        Theme.uiSmall(ctx, statusComp, x + (w - statusW) / 2, footerY + (tileFooterH - 7) / 2, statusColor);
 
         // The card remains a single, predictable toggle target; settings retain priority above it.
         addHit(x, y, w, h, true, c -> {
@@ -703,12 +712,12 @@ public final class JayverOverlayScreen extends Screen {
 
         Component icon = hudIcon(widget.id());
         JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 24, w,
-                h - TILE_FOOTER_H - 24,
+                h - tileFooterH - 24,
                 enabled ? 0xFFF0F2F5 : Ease.lerpColor(0xFF707783, 0xFFD0D5DF, ht));
 
-        int footerY = y + h - TILE_FOOTER_H;
+        int footerY = y + h - tileFooterH;
         int footerFill = enabled ? 0xFF252A32 : Theme.SURFACE_FOOTER;
-        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, tileFooterH - 1, 7.0f, footerFill);
         ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
         ctx.fill(x + 10, footerY, x + w - 10, footerY + 1, Theme.DIVIDER);
 
@@ -716,7 +725,7 @@ public final class JayverOverlayScreen extends Screen {
         Component statusComp = cachedSmall(status);
         int statusW = cachedWidth(statusComp);
         Theme.uiSmall(ctx, statusComp, x + (w - statusW) / 2,
-                footerY + (TILE_FOOTER_H - 7) / 2,
+                footerY + (tileFooterH - 7) / 2,
                 enabled ? ACTIVE_ACCENT : Theme.TEXT_SECONDARY);
 
         addHit(x, y, w, h, true, c -> {
