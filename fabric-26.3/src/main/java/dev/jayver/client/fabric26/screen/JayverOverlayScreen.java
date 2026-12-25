@@ -206,6 +206,7 @@ public final class JayverOverlayScreen extends Screen {
     private int winX, winY, winW, winH;
     private int mainX, mainY, mainW, mainH;
     private int headerX, headerY, headerW;
+    private int headerResetW, headerCloseW, headerControlGap;
     private int searchBoxX, searchBoxY, searchBoxW;
     private int viewX, viewY, viewW, viewH;
     private int dockX, dockY, dockW;
@@ -283,8 +284,14 @@ public final class JayverOverlayScreen extends Screen {
 
         headerX = mainX;
         headerY = mainY;
-        int rightClusterW = 48 + 6 + HEADER_H; // Reset + gap + Close
-        headerW = Math.max(120, mainW - rightClusterW - 6);
+        // Preserve the full-width controls on normal windows, then compact the
+        // reset/close cluster before allowing it to collide with the header.
+        boolean compactHeader = mainW < 212;
+        headerResetW = compactHeader ? 36 : 48;
+        headerCloseW = compactHeader ? 24 : HEADER_H;
+        headerControlGap = compactHeader ? 4 : 6;
+        int rightClusterW = headerResetW + headerCloseW + headerControlGap * 2;
+        headerW = Math.max(0, mainW - rightClusterW);
 
         viewX = mainX;
         viewY = mainY + HEADER_H + 8;
@@ -307,7 +314,7 @@ public final class JayverOverlayScreen extends Screen {
         boolean wasFocused = searchBox != null && searchBox.isFocused()
                 && section == Section.MODS && activeModule == null;
 
-        searchBox = new EditBox(font, headerX + 64, headerY + 12, Math.max(40, headerW - 88), 10, SEARCH_TITLE);
+        searchBox = new EditBox(font, headerX + 64, headerY + 12, Math.max(1, headerW - 88), 10, SEARCH_TITLE);
         searchBox.setBordered(false);
         searchBox.setMaxLength(64);
         searchBox.setTextColor(Theme.TEXT_PRIMARY);
@@ -319,7 +326,7 @@ public final class JayverOverlayScreen extends Screen {
             searchQuery = q;
             scrollY = 0;
         });
-        searchBox.setVisible(section == Section.MODS && activeModule == null);
+        searchBox.setVisible(section == Section.MODS && activeModule == null && headerW >= 112);
         addWidget(searchBox);
         if (wasFocused) {
             setSearchFocused(true);
@@ -452,7 +459,7 @@ public final class JayverOverlayScreen extends Screen {
         int titleW = cachedWidth(titleComp);
         Theme.ui(ctx, titleComp, headerX + 12, headerY + (HEADER_H - 9) / 2, Theme.TEXT_PRIMARY);
 
-        if (section == Section.MODS && activeModule == null) {
+        if (section == Section.MODS && activeModule == null && headerW >= 112) {
             int sepX = headerX + 12 + titleW + 10;
             ctx.fill(sepX, headerY + 9, sepX + 1, headerY + HEADER_H - 9, Theme.DIVIDER);
             int iconX = sepX + 10;
@@ -462,6 +469,7 @@ public final class JayverOverlayScreen extends Screen {
             searchBoxY = headerY + 13;
             searchBoxW = Math.max(24, (headerX + headerW) - searchBoxX - (searchQuery.isEmpty() ? 10 : 26));
             if (searchBox != null) {
+                searchBox.setVisible(true);
                 searchBox.setX(searchBoxX);
                 searchBox.setY(searchBoxY);
                 searchBox.setWidth(searchBoxW);
@@ -481,8 +489,8 @@ public final class JayverOverlayScreen extends Screen {
         }
 
         // Reset button.
-        int resetW = 48;
-        int resetX = headerX + headerW + 6;
+        int resetW = headerResetW;
+        int resetX = headerX + headerW + headerControlGap;
         boolean rHover = inside(mouseX, mouseY, resetX, headerY, resetW, HEADER_H);
         float rt = stepHover("hdr:reset", rHover, dt);
         int rFill = resetConfirmArmed ? 0x55EF4444 : Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, rt);
@@ -495,15 +503,16 @@ public final class JayverOverlayScreen extends Screen {
         addHit(resetX, headerY, resetW, HEADER_H, false, c -> handleResetClick());
 
         // Close button matches the compact header height.
-        int closeX = resetX + resetW + 6;
-        boolean cHover = inside(mouseX, mouseY, closeX, headerY, HEADER_H, HEADER_H);
+        int closeX = resetX + resetW + headerControlGap;
+        int closeW = headerCloseW;
+        boolean cHover = inside(mouseX, mouseY, closeX, headerY, closeW, HEADER_H);
         float ct = stepHover("hdr:close", cHover, dt);
-        JayverFx.card(ctx, closeX, headerY, HEADER_H, HEADER_H, 7.0f,
+        JayverFx.card(ctx, closeX, headerY, closeW, HEADER_H, 7.0f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ct),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ct));
-        JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, closeX, headerY, HEADER_H, HEADER_H,
+        JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, closeX, headerY, closeW, HEADER_H,
                 Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, ct));
-        addHit(closeX, headerY, HEADER_H, HEADER_H, false, c -> onClose());
+        addHit(closeX, headerY, closeW, HEADER_H, false, c -> onClose());
     }
 
     private void handleResetClick() {
@@ -546,7 +555,7 @@ public final class JayverOverlayScreen extends Screen {
 
         // Match FastClient's wider module-card rhythm: three columns at the
         // normal Jayver window size, four only when the viewport genuinely fits.
-        int cols = viewW >= 870 ? 4 : (viewW >= 630 ? 3 : (viewW >= 410 ? 2 : 1));
+        int cols = viewW >= 690 ? 4 : (viewW >= 630 ? 3 : (viewW >= 410 ? 2 : 1));
         int tileW = (viewW - (cols - 1) * TILE_GAP) / cols;
         int contentH = 0;
 
@@ -1212,7 +1221,7 @@ public final class JayverOverlayScreen extends Screen {
             return super.mouseClicked(event, doubleClick);
         }
 
-        if (section == Section.MODS && activeModule == null && searchBox != null) {
+        if (section == Section.MODS && activeModule == null && searchBox != null && headerW >= 112) {
             if (!searchQuery.isEmpty() && inside(event.x(), event.y(), headerX + headerW - 23, headerY + 5, 20, HEADER_H - 10)) {
                 searchBox.setValue("");
                 searchBox.moveCursorToEnd(false);

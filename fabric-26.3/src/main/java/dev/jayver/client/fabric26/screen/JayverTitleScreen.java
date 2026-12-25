@@ -15,6 +15,7 @@ import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.LanguageSelectScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -55,6 +56,8 @@ public final class JayverTitleScreen extends Screen {
     private static final Component LBL_PLAY = Theme.uiSmall("PLAY");
     private static final Component LBL_CLIENT_VERSION = Theme.uiSmall(
             "JAYVER CLIENT  " + JayverClientState.CLIENT_VERSION + "  /  FABRIC " + JayverClientState.MC_VERSION);
+    private static final Component LBL_ACCOUNT_SIGNED_IN = Theme.uiSmall("Signed in");
+    private static final Component LBL_ACCOUNT_NOTE = Theme.uiSmall("Manage accounts in Launcher.");
 
     private static final Component IC_PERSON = JayverFx.iconComponent(JayverFx.ICON_PERSON);
     private static final Component IC_GROUP = JayverFx.iconComponent(JayverFx.ICON_GROUP);
@@ -115,7 +118,7 @@ public final class JayverTitleScreen extends Screen {
     private final ButtonSlot slotFourth = new ButtonSlot("btn:fourth");
     private final ButtonSlot slotQuit = new ButtonSlot("btn:quit");
     private final ButtonSlot[] allSlots = {
-            slotMods, slotHud, slotLang, slotSettings,
+            slotMods, slotHud, slotAccount, slotLang, slotSettings,
             slotSp, slotMp, slotOpt, slotFourth, slotQuit
     };
 
@@ -141,6 +144,8 @@ public final class JayverTitleScreen extends Screen {
     private boolean compactLayout;
     private boolean railLayout;
     private int panelX, panelY, panelW, panelH;
+    private int accountPopupX, accountPopupY, accountPopupW, accountPopupH = 58;
+    private boolean accountOpen;
 
     // Motion & async video state.
     private JvfBackgroundPlayer jvfPlayer;
@@ -160,6 +165,7 @@ public final class JayverTitleScreen extends Screen {
         openFade = 0.0f;
         lastFrameNs = System.nanoTime();
         lastLayoutW = -1;
+        accountOpen = false;
         if (minecraft == null) {
             return;
         }
@@ -292,6 +298,9 @@ public final class JayverTitleScreen extends Screen {
             Theme.ui(context, CAPTION_COMP, 0, 0, capColor);
             matrices.popMatrix();
         }
+        if (accountOpen) {
+            drawAccountDropdown(context, fade);
+        }
     }
 
     private long slotUpdateNanos;
@@ -317,6 +326,26 @@ public final class JayverTitleScreen extends Screen {
         }
     }
 
+    private void drawAccountDropdown(GuiGraphicsExtractor context, float fade) {
+        JayverFx.shadow(context, accountPopupX, accountPopupY, accountPopupW, accountPopupH,
+                8.0F, 8.0F, scaleAlpha(0x88000000, fade));
+        JayverFx.card(context, accountPopupX, accountPopupY, accountPopupW, accountPopupH,
+                8.0F, scaleAlpha(0xE9090B10, fade), scaleAlpha(0x30FFFFFF, fade));
+        Theme.ui(context, shownUserComp, accountPopupX + 12, accountPopupY + 10,
+                scaleAlpha(Theme.TEXT_PRIMARY, fade));
+        Theme.uiSmall(context, LBL_ACCOUNT_SIGNED_IN, accountPopupX + 12, accountPopupY + 23,
+                scaleAlpha(Theme.TEXT_MUTED, fade));
+        context.fill(accountPopupX + 12, accountPopupY + 36,
+                accountPopupX + accountPopupW - 12, accountPopupY + 37, scaleAlpha(0x20FFFFFF, fade));
+        Theme.uiSmall(context, LBL_ACCOUNT_NOTE, accountPopupX + 12, accountPopupY + 43,
+                scaleAlpha(Theme.TEXT_SECONDARY, fade));
+    }
+
+    private boolean accountPopupContains(double mouseX, double mouseY) {
+        return mouseX >= accountPopupX && mouseX < accountPopupX + accountPopupW
+                && mouseY >= accountPopupY && mouseY < accountPopupY + accountPopupH;
+    }
+
     private void drawMenuPanel(GuiGraphicsExtractor context, float fade) {
         int panelFill = scaleAlpha(0xE9090B10, fade);
         int panelBorder = scaleAlpha(0x30FFFFFF, fade);
@@ -326,8 +355,9 @@ public final class JayverTitleScreen extends Screen {
                 scaleAlpha(0xFF8F98A5, fade));
         context.fill(panelX + 22, panelY + 94, panelX + panelW - 22, panelY + 95,
                 scaleAlpha(0x24FFFFFF, fade));
-        context.fill(panelX + 22, panelY + panelH - 42, panelX + panelW - 22,
-                panelY + panelH - 41, scaleAlpha(0x20FFFFFF, fade));
+        // Keep the divider above the Quit button instead of drawing it underneath.
+        context.fill(panelX + 22, panelY + panelH - 66, panelX + panelW - 22,
+                panelY + panelH - 65, scaleAlpha(0x20FFFFFF, fade));
         Theme.uiSmall(context, LBL_CLIENT_VERSION, panelX + 22, panelY + panelH - 27,
                 scaleAlpha(0xFF737B87, fade));
     }
@@ -462,6 +492,15 @@ public final class JayverTitleScreen extends Screen {
                 + Theme.textRenderer().width(shownUserComp) + padR;
         configure(slotAccount, Action.ACCOUNT, null, 0, shownUserComp, 0, false,
                 langX - topGap - accW, margin, accW, corner);
+        accountPopupW = Math.min(208, Math.max(1, width - 16));
+        accountPopupH = 58;
+        accountPopupX = Math.max(8, Math.min(width - accountPopupW - 8,
+                slotAccount.x + slotAccount.w - accountPopupW));
+        accountPopupY = slotAccount.y + slotAccount.h + 8;
+        if (accountPopupY + accountPopupH > height - 8) {
+            accountPopupY = slotAccount.y - accountPopupH - 8;
+        }
+        accountPopupY = Math.max(8, Math.min(Math.max(8, height - accountPopupH - 8), accountPopupY));
 
         railLayout = width >= 700 && height >= 380;
         if (railLayout) {
@@ -584,6 +623,7 @@ public final class JayverTitleScreen extends Screen {
         switch (action) {
             case MODS -> minecraft.gui.setScreen(new JayverOverlayScreen());
             case HUD -> minecraft.gui.setScreen(new JayverHudEditorScreen(this));
+            case ACCOUNT -> accountOpen = !accountOpen;
             case LANG -> minecraft.gui.setScreen(
                     new LanguageSelectScreen(this, minecraft.options, minecraft.getLanguageManager()));
             case SETTINGS -> minecraft.gui.setScreen(new JayverSettingsScreen(this));
@@ -636,6 +676,15 @@ public final class JayverTitleScreen extends Screen {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return super.mouseClicked(event, doubleClick);
         }
+        if (accountOpen) {
+            if (accountPopupContains(event.x(), event.y())) {
+                return true;
+            }
+            if (!slotAccount.contains(event.x(), event.y())) {
+                accountOpen = false;
+                return true;
+            }
+        }
         for (int i = allSlots.length - 1; i >= 0; i--) {
             ButtonSlot slot = allSlots[i];
             if (slot.contains(event.x(), event.y())) {
@@ -645,6 +694,15 @@ public final class JayverTitleScreen extends Screen {
             }
         }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (accountOpen && event.isEscape()) {
+            accountOpen = false;
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     @Override
