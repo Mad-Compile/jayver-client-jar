@@ -438,7 +438,7 @@ public final class JayverTitleScreen extends Screen {
 
         // Compact centered hero, sized against the GUI viewport rather than pixels.
         compactLayout = width >= 520 && height >= 360;
-        int heroLogoSize = compactLayout ? 46 : (ultraTight ? 26 : 34);
+        heroLogoSize = compactLayout ? 46 : (ultraTight ? 26 : 34);
         heroWordScale = compactLayout ? 1.55F : (ultraTight ? 1.08F : 1.28F);
         int brandGap = compactLayout ? 8 : 5;
         int brandHeight = Math.round(8 * heroWordScale);
@@ -488,7 +488,7 @@ public final class JayverTitleScreen extends Screen {
                     stackX + halfW + halfGap, row3Y, halfW, buttonH);
         }
 
-        capW = Math.round(wCaption * capScale);
+        int capW = Math.round(wCaption * capScale);
         capX = (width - capW) / 2;
         capY = height - margin - 4;
         configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
