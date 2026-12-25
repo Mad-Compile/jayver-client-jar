@@ -52,6 +52,9 @@ public final class JayverTitleScreen extends Screen {
     private static final Component LBL_MODULES_TOP = Theme.ui("Modules");
     private static final Component LBL_HUD_TOP = Theme.ui("HUD Editor");
     private static final Component LBL_QUIT = Theme.ui("Quit Game");
+    private static final Component LBL_PLAY = Theme.uiSmall("PLAY");
+    private static final Component LBL_CLIENT_VERSION = Theme.uiSmall(
+            "JAYVER CLIENT  " + JayverClientState.CLIENT_VERSION + "  /  FABRIC " + JayverClientState.MC_VERSION);
 
     private static final Component IC_PERSON = JayverFx.iconComponent(JayverFx.ICON_PERSON);
     private static final Component IC_GROUP = JayverFx.iconComponent(JayverFx.ICON_GROUP);
@@ -136,6 +139,8 @@ public final class JayverTitleScreen extends Screen {
     private int capX, capY;
     private float capScale;
     private boolean compactLayout;
+    private boolean railLayout;
+    private int panelX, panelY, panelW, panelH;
 
     // Motion & async video state.
     private JvfBackgroundPlayer jvfPlayer;
@@ -261,7 +266,13 @@ public final class JayverTitleScreen extends Screen {
         drawButton(context, slotLang, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
         drawButton(context, slotSettings, mouseX, mouseY, dt, fade, fadeTextOffsetY, false);
 
-        // Centered brand hero.
+        // Shared left-side menu shell, inspired by FastClient's deliberate
+        // navigation/content separation without obscuring the animated world.
+        if (railLayout) {
+            drawMenuPanel(context, fade);
+        }
+
+        // Brand hero: panel-aligned on desktop, centered on compact viewports.
         drawBrandHero(context, fade, fadeTextOffsetY);
 
         // Primary action stack.
@@ -304,6 +315,21 @@ public final class JayverTitleScreen extends Screen {
                     slotAccount.x + accountPadL + headSize + accountHeadGap,
                     y + (slotAccount.h - 8) / 2, nameColor);
         }
+    }
+
+    private void drawMenuPanel(GuiGraphicsExtractor context, float fade) {
+        int panelFill = scaleAlpha(0xE9090B10, fade);
+        int panelBorder = scaleAlpha(0x30FFFFFF, fade);
+        JayverFx.shadow(context, panelX, panelY, panelW, panelH, 12.0F, 12.0F, scaleAlpha(0x88000000, fade));
+        JayverFx.card(context, panelX, panelY, panelW, panelH, 10.0F, panelFill, panelBorder);
+        Theme.uiSmall(context, LBL_PLAY, panelX + 22, panelY + 78,
+                scaleAlpha(0xFF8F98A5, fade));
+        context.fill(panelX + 22, panelY + 94, panelX + panelW - 22, panelY + 95,
+                scaleAlpha(0x24FFFFFF, fade));
+        context.fill(panelX + 22, panelY + panelH - 42, panelX + panelW - 22,
+                panelY + panelH - 41, scaleAlpha(0x20FFFFFF, fade));
+        Theme.uiSmall(context, LBL_CLIENT_VERSION, panelX + 22, panelY + panelH - 27,
+                scaleAlpha(0xFF737B87, fade));
     }
 
     private void drawBrandHero(GuiGraphicsExtractor context, float fade, int yOff) {
@@ -437,62 +463,103 @@ public final class JayverTitleScreen extends Screen {
         configure(slotAccount, Action.ACCOUNT, null, 0, shownUserComp, 0, false,
                 langX - topGap - accW, margin, accW, corner);
 
-        // Compact centered hero, sized against the GUI viewport rather than pixels.
-        heroLogoSize = compactLayout ? 30 : (ultraTight ? 20 : 24);
-        heroWordScale = compactLayout ? 1.10F : (ultraTight ? 0.92F : 1.0F);
-        int brandGap = compactLayout ? 6 : 4;
-        int brandHeight = Math.round(8 * heroWordScale);
-        int heroH = heroLogoSize + brandGap + brandHeight;
+        railLayout = width >= 700 && height >= 380;
+        if (railLayout) {
+            // Desktop: a restrained, fixed-width action rail leaves most of the
+            // animated Minecraft artwork unobstructed.
+            panelW = Math.min(300, Math.max(252, Math.round(width * 0.35F)));
+            panelX = margin + 10;
+            panelY = margin + corner + 12;
+            panelH = Math.max(260, height - panelY - margin - 8);
 
-        int stackW = Math.min(compactLayout ? 136 : 112,
-                Math.max(compactLayout ? 100 : 88, Math.round(width * 0.16F)));
-        int buttonH = compactLayout ? 22 : (ultraTight ? 14 : 18);
-        int buttonGap = compactLayout ? 7 : (ultraTight ? 4 : 5);
-        int halfGap = buttonGap;
-        int halfW = (stackW - halfGap) / 2;
-        int stackH = buttonH * 3 + buttonGap * 2;
+            heroLogoSize = 28;
+            heroWordScale = 0.92F;
+            int brandGap = 9;
+            heroLogoX = panelX + 22;
+            heroLogoY = panelY + 22;
+            heroWordX = heroLogoX + heroLogoSize + brandGap;
+            heroWordY = panelY + 32;
 
-        int quitH = compactLayout ? 20 : (ultraTight ? 13 : 16);
-        int quitW = compactLayout ? 90 : (ultraTight ? 72 : 80);
-        capScale = compactLayout ? 0.62F : (ultraTight ? 0.52F : 0.56F);
-        int topReserve = margin + corner + (compactLayout ? 24 : 10);
-        int bottomReserve = margin + quitH + 16;
-        int groupH = heroH + (compactLayout ? 16 : 10) + stackH;
-        int availableBottom = Math.max(topReserve, height - bottomReserve);
-        int preferredTop = compactLayout ? Math.round(height * 0.22F) : (height - groupH) / 2;
-        int groupTop = Math.max(topReserve, Math.min(availableBottom - groupH, preferredTop));
-        if (availableBottom - groupH < topReserve) {
-            groupTop = topReserve;
-        }
+            int stackW = panelW - 44;
+            int buttonH = 31;
+            int buttonGap = 8;
+            int halfW = (stackW - buttonGap) / 2;
+            int stackX = panelX + 22;
+            int stackY = panelY + 104;
+            configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
+                    stackX, stackY, stackW, buttonH);
+            configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
+                    stackX, stackY + buttonH + buttonGap, stackW, buttonH);
+            int row3Y = stackY + (buttonH + buttonGap) * 2;
+            configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
+                    stackX, row3Y, halfW, buttonH);
+            if (offline) {
+                configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
+                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
+            } else {
+                configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
+                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
+            }
 
-        heroLogoX = (width - heroLogoSize) / 2;
-        heroLogoY = groupTop;
-        int wordW = Math.round(wBrand * heroWordScale);
-        heroWordX = (width - wordW) / 2;
-        heroWordY = groupTop + heroLogoSize + brandGap;
-
-        int stackX = (width - stackW) / 2;
-        int stackY = groupTop + heroH + (compactLayout ? 16 : 10);
-        configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
-                stackX, stackY, stackW, buttonH);
-        configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
-                stackX, stackY + buttonH + buttonGap, stackW, buttonH);
-        int row3Y = stackY + (buttonH + buttonGap) * 2;
-        configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
-                stackX, row3Y, halfW, buttonH);
-        if (offline) {
-            configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
-                    stackX + halfW + halfGap, row3Y, halfW, buttonH);
+            int quitH = 28;
+            int quitW = stackW;
+            int capW = Math.round(wCaption * 0.60F);
+            capScale = 0.60F;
+            capX = panelX + 22;
+            capY = height - margin - 6;
+            configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
+                    stackX, panelY + panelH - 58, quitW, quitH);
         } else {
-            configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
-                    stackX + halfW + halfGap, row3Y, halfW, buttonH);
-        }
+            // Compact fallback for small windows and high GUI scales.
+            heroLogoSize = compactLayout ? 26 : (ultraTight ? 20 : 24);
+            heroWordScale = compactLayout ? 1.02F : (ultraTight ? 0.92F : 1.0F);
+            int brandGap = compactLayout ? 5 : 4;
+            int brandHeight = Math.round(8 * heroWordScale);
+            int heroH = heroLogoSize + brandGap + brandHeight;
+            int stackW = Math.min(compactLayout ? 132 : 112,
+                    Math.max(compactLayout ? 100 : 88, Math.round(width * 0.16F)));
+            int buttonH = compactLayout ? 22 : (ultraTight ? 14 : 18);
+            int buttonGap = compactLayout ? 7 : (ultraTight ? 4 : 5);
+            int halfW = (stackW - buttonGap) / 2;
+            int stackH = buttonH * 3 + buttonGap * 2;
+            int quitH = compactLayout ? 20 : (ultraTight ? 13 : 16);
+            int quitW = compactLayout ? 90 : (ultraTight ? 72 : 80);
+            capScale = compactLayout ? 0.62F : (ultraTight ? 0.52F : 0.56F);
+            int topReserve = margin + corner + (compactLayout ? 24 : 10);
+            int bottomReserve = margin + quitH + 16;
+            int groupH = heroH + (compactLayout ? 16 : 10) + stackH;
+            int availableBottom = Math.max(topReserve, height - bottomReserve);
+            int preferredTop = compactLayout ? Math.round(height * 0.22F) : (height - groupH) / 2;
+            int groupTop = Math.max(topReserve, Math.min(availableBottom - groupH, preferredTop));
+            if (availableBottom - groupH < topReserve) groupTop = topReserve;
 
-        int capW = Math.round(wCaption * capScale);
-        capX = (width - capW) / 2;
-        capY = height - margin - 4;
-        configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
-                (width - quitW) / 2, capY - quitH - 12, quitW, quitH);
+            heroLogoX = (width - heroLogoSize) / 2;
+            heroLogoY = groupTop;
+            int wordW = Math.round(wBrand * heroWordScale);
+            heroWordX = (width - wordW) / 2;
+            heroWordY = groupTop + heroLogoSize + brandGap;
+            int stackX = (width - stackW) / 2;
+            int stackY = groupTop + heroH + (compactLayout ? 16 : 10);
+            configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
+                    stackX, stackY, stackW, buttonH);
+            configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
+                    stackX, stackY + buttonH + buttonGap, stackW, buttonH);
+            int row3Y = stackY + (buttonH + buttonGap) * 2;
+            configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
+                    stackX, row3Y, halfW, buttonH);
+            if (offline) {
+                configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
+                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
+            } else {
+                configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
+                        stackX + halfW + buttonGap, row3Y, halfW, buttonH);
+            }
+            int capW = Math.round(wCaption * capScale);
+            capX = (width - capW) / 2;
+            capY = height - margin - 4;
+            configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
+                    (width - quitW) / 2, capY - quitH - 12, quitW, quitH);
+        }
     }
 
     private static void configure(ButtonSlot slot, Action action, Component icon, int iconW,
