@@ -256,7 +256,7 @@ public final class JayverOverlayScreen extends Screen {
         if (searchBox == null) {
             return;
         }
-        boolean want = focused && activeModule == null && section == Section.MODS;
+        boolean want = focused && activeModule == null && section == Section.MODS && headerW >= 112;
         if (searchBox.isFocused() != want) {
             searchBox.setFocused(want);
         }
@@ -312,7 +312,7 @@ public final class JayverOverlayScreen extends Screen {
         // Preserve query & focus across resize.
         String prevQuery = searchBox != null ? searchBox.getValue() : searchQuery;
         boolean wasFocused = searchBox != null && searchBox.isFocused()
-                && section == Section.MODS && activeModule == null;
+                && section == Section.MODS && activeModule == null && headerW >= 112;
 
         searchBox = new EditBox(font, headerX + 64, headerY + 12, Math.max(1, headerW - 88), 10, SEARCH_TITLE);
         searchBox.setBordered(false);
