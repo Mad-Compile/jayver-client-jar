@@ -30,11 +30,11 @@ import java.nio.file.Path;
  */
 public final class JayverPauseScreen extends Screen {
 
-    private static final int MARGIN = 12;
-    private static final int BTN_SQ = 28;
-    private static final int GAP = 6;
-    private static final int CENTER_W = 216;
-    private static final int CENTER_H = 28;
+    private static final int MARGIN = 10;
+    private static final int BTN_SQ = 24;
+    private static final int GAP = 5;
+    private static final int CENTER_MAX_W = 216;
+    private static final int CENTER_H = 23;
     private static final int DROPDOWN_W = 220;
     private static final int DROPDOWN_H = 98;
     private static final double HOVER_TAU_SEC = 0.050;
@@ -47,7 +47,7 @@ public final class JayverPauseScreen extends Screen {
     private static final Component LBL_JAYVER = Theme.ui("Jayver Settings");
     private static final Component LBL_MULTIPLAYER = Theme.ui("Multiplayer");
     private static final Component LBL_OPTIONS = Theme.ui("Options");
-    private static final Component LBL_DISCONNECT = Theme.ui("Disconnect");
+    private static final Component LBL_DISCONNECT = Theme.ui("Leave Server");
     private static final Component LBL_SAVE_QUIT = Theme.ui("Save & Quit");
     private static final Component LBL_SIGNED_IN = Theme.uiSmall("Signed in");
     private static final Component LBL_PLAYING = Theme.uiSmall("Playing");
@@ -74,7 +74,7 @@ public final class JayverPauseScreen extends Screen {
     private static final Component TIP_SHOTS = Theme.uiSmall("Screenshots");
 
     private enum Action {
-        NONE, MODS, HUD, OPTIONS, ACCOUNT,
+        NONE, MODS, HUD, OPTIONS, JAYVER_SETTINGS, ACCOUNT,
         BACK, MULTIPLAYER, QUIT_WORLD,
         ADVANCEMENTS, STATS, SCREENSHOTS
     }
@@ -133,6 +133,7 @@ public final class JayverPauseScreen extends Screen {
     private Component userComp = Component.empty();
     private int userW;
     private int heroLogoX, heroLogoY, heroBrandX, heroBrandY;
+    private int heroLogoSize, centerW, centerH, centerGap;
     private int dropX, dropY;
 
     private boolean accountOpen;
@@ -175,7 +176,7 @@ public final class JayverPauseScreen extends Screen {
         drawIconButton(context, slotTopOpts, mouseX, mouseY, dt);
 
         // Center hero: logo + bold BRAND_STYLE wordmark.
-        Theme.logo(context, heroLogoX, heroLogoY, 32);
+        Theme.logo(context, heroLogoX, heroLogoY, heroLogoSize);
         Theme.brand(context, BRAND_TEXT, heroBrandX, heroBrandY, Theme.TEXT_PRIMARY);
 
         // Center 5 stacked rounded dark-glass buttons.
@@ -369,29 +370,42 @@ public final class JayverPauseScreen extends Screen {
         dropX = Math.max(MARGIN, Math.min(width - MARGIN - DROPDOWN_W, accX + accW - DROPDOWN_W));
         dropY = MARGIN + BTN_SQ + 6;
 
-        // Center column: logo (32x32) + wordmark + 5 stacked buttons.
-        int stackH = CENTER_H * 5 + GAP * 4;
-        int heroH = 32 + 8 + 12;
-        int groupH = heroH + 18 + stackH;
-        int groupTop = Math.max(MARGIN + BTN_SQ + 10, (height - groupH) / 2);
+        // Compact three-row action group. A full-width return action is followed
+        // by two balanced pairs, keeping Leave Server visible at every GUI scale.
+        centerW = Math.min(CENTER_MAX_W, Math.max(164, width - 48));
+        centerH = height < 320 ? 22 : CENTER_H;
+        centerGap = height < 320 ? 5 : GAP;
+        heroLogoSize = height < 320 ? 24 : 28;
+        int heroTextGap = 6;
+        int heroH = heroLogoSize + heroTextGap + 10;
+        int stackH = centerH * 3 + centerGap * 2;
+        int groupH = heroH + 12 + stackH;
+        int topReserve = MARGIN + BTN_SQ + 10;
+        int bottomReserve = MARGIN + BTN_SQ + 8;
+        int maxTop = Math.max(topReserve, height - bottomReserve - groupH);
+        int groupTop = Math.max(topReserve, Math.min(maxTop, (height - groupH) / 2));
 
-        heroLogoX = (width - 32) / 2;
+        heroLogoX = (width - heroLogoSize) / 2;
         heroLogoY = groupTop;
         heroBrandX = (width - wBrand) / 2;
-        heroBrandY = groupTop + 32 + 8;
+        heroBrandY = groupTop + heroLogoSize + heroTextGap;
 
-        int cx = (width - CENTER_W) / 2;
-        int cy = groupTop + heroH + 18;
-        setCenterSlot(slotCenterBack, Action.BACK, IC_BACK, wiBack, LBL_BACK, wBack, false, 0, cx, cy);
-        cy += CENTER_H + GAP;
-        setCenterSlot(slotCenterJayver, Action.MODS, null, 0, LBL_JAYVER, wJayver, true, 13, cx, cy);
-        cy += CENTER_H + GAP;
-        setCenterSlot(slotCenterMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, false, 0, cx, cy);
-        cy += CENTER_H + GAP;
-        setCenterSlot(slotCenterOpts, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpts, false, 0, cx, cy);
-        cy += CENTER_H + GAP;
+        int cx = (width - centerW) / 2;
+        int halfW = (centerW - centerGap) / 2;
+        int cy = groupTop + heroH + 12;
+        setCenterSlot(slotCenterBack, Action.BACK, IC_BACK, wiBack, LBL_BACK, wBack,
+                false, 0, cx, cy, centerW, centerH);
+        cy += centerH + centerGap;
+        setCenterSlot(slotCenterJayver, Action.JAYVER_SETTINGS, null, 0, LBL_JAYVER, wJayver,
+                true, 13, cx, cy, halfW, centerH);
+        setCenterSlot(slotCenterMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp,
+                false, 0, cx + halfW + centerGap, cy, halfW, centerH);
+        cy += centerH + centerGap;
+        setCenterSlot(slotCenterOpts, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpts,
+                false, 0, cx, cy, halfW, centerH);
         setCenterSlot(slotCenterQuit, Action.QUIT_WORLD, IC_LOGOUT, wiLogout,
-                local ? LBL_SAVE_QUIT : LBL_DISCONNECT, local ? wSaveQuit : wDisconnect, false, 0, cx, cy);
+                local ? LBL_SAVE_QUIT : LBL_DISCONNECT, local ? wSaveQuit : wDisconnect,
+                false, 0, cx + halfW + centerGap, cy, halfW, centerH);
 
         // Bottom-right icon strip.
         int by = height - MARGIN - BTN_SQ;
@@ -402,7 +416,7 @@ public final class JayverPauseScreen extends Screen {
         sx -= GAP + BTN_SQ;
         setIconSlot(slotBotAdv, Action.ADVANCEMENTS, IC_TROPHY, wiTrophy, sx, by, BTN_SQ, BTN_SQ, TIP_ADV, wtAdv);
         sx -= GAP + BTN_SQ;
-        setIconSlot(slotBotTune, Action.MODS, IC_TUNE, wiTune, sx, by, BTN_SQ, BTN_SQ, TIP_SETTINGS, wtSettings);
+        setIconSlot(slotBotTune, Action.JAYVER_SETTINGS, IC_TUNE, wiTune, sx, by, BTN_SQ, BTN_SQ, TIP_SETTINGS, wtSettings);
     }
 
     private static void setLogoSlot(Slot s, Action action, int x, int y, int w, int h,
@@ -436,7 +450,7 @@ public final class JayverPauseScreen extends Screen {
 
     private static void setCenterSlot(Slot s, Action action, Component icon, int iconW,
                                       Component label, int labelW, boolean useLogo, int logoSize,
-                                      int x, int y) {
+                                      int x, int y, int w, int h) {
         s.action = action;
         s.icon = icon;
         s.iconW = iconW;
@@ -446,8 +460,8 @@ public final class JayverPauseScreen extends Screen {
         s.logoSize = logoSize;
         s.x = x;
         s.y = y;
-        s.w = CENTER_W;
-        s.h = CENTER_H;
+        s.w = w;
+        s.h = h;
     }
 
     private void execute(Action action) {
@@ -457,6 +471,7 @@ public final class JayverPauseScreen extends Screen {
         switch (action) {
             case BACK -> minecraft.gui.setScreen(null);
             case MODS -> minecraft.gui.setScreen(new JayverOverlayScreen());
+            case JAYVER_SETTINGS -> minecraft.gui.setScreen(new JayverSettingsScreen(this));
             case HUD -> minecraft.gui.setScreen(new JayverHudEditorScreen(this));
             case MULTIPLAYER -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
             case OPTIONS -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options));
