@@ -165,7 +165,12 @@ public final class JayverBackgrounds {
 
     public static void drawCover(GuiGraphicsExtractor context, Identifier tex,
                                  int srcW, int srcH, int screenW, int screenH) {
-        if (screenW <= 0 || screenH <= 0 || srcW <= 0 || srcH <= 0) {
+        drawCover(context, tex, srcW, srcH, screenW, screenH, 0xFFFFFFFF);
+    }
+
+    public static void drawCover(GuiGraphicsExtractor context, Identifier tex,
+                                 int srcW, int srcH, int screenW, int screenH, int argb) {
+        if (screenW <= 0 || screenH <= 0 || srcW <= 0 || srcH <= 0 || (argb >>> 24) == 0) {
             return;
         }
         float scale = Math.max((float) screenW / srcW, (float) screenH / srcH);
@@ -175,7 +180,7 @@ public final class JayverBackgrounds {
         int drawY = (screenH - drawH) / 2;
         context.blit(RenderPipelines.GUI_TEXTURED, tex,
                 drawX, drawY, 0F, 0F, drawW, drawH,
-                srcW, srcH, srcW, srcH);
+                srcW, srcH, srcW, srcH, argb);
     }
 
     public static void drawVignetteAndScrim(GuiGraphicsExtractor context, int width, int height) {

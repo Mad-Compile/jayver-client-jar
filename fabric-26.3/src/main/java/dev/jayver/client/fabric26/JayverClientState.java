@@ -246,6 +246,7 @@ public final class JayverClientState {
             lastPlayerHealth = -1.0f;
             combat.clear();
         }
+        hudRenderer.tick(client, this);
         sendFrameSample(client);
     }
 
@@ -259,6 +260,10 @@ public final class JayverClientState {
 
     public void renderHud(GuiGraphicsExtractor context, Minecraft client) {
         hudRenderer.render(context, client, this);
+    }
+
+    public HudRenderer hudRenderer() {
+        return hudRenderer;
     }
 
     public void onJoinServer(String serverAddress) {

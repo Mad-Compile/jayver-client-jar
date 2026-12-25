@@ -187,11 +187,17 @@ public final class Theme {
     // ------------------------------------------------------------------
 
     public static final Identifier UI_FONT = Identifier.fromNamespaceAndPath("jayver", "ui");
+    public static final net.minecraft.network.chat.Style UI_STYLE =
+            net.minecraft.network.chat.Style.EMPTY.withFont(new FontDescription.Resource(UI_FONT));
 
-    /** Wraps a literal in the Jayver UI font. */
+    /** Wraps a literal in the Jayver UI font using the cached {@link #UI_STYLE}. */
     public static Component ui(String value) {
-        return Component.literal(value)
-                .withStyle(style -> style.withFont(new FontDescription.Resource(UI_FONT)));
+        return Component.literal(value).withStyle(UI_STYLE);
+    }
+
+    /** Draws a pre-cached Jayver UI {@link Component} with zero allocations. */
+    public static void ui(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
+        context.text(textRenderer(), value, x, y, color, false);
     }
 
     /** Draws {@code value} in the Jayver UI font. */
@@ -205,11 +211,17 @@ public final class Theme {
     }
 
     public static final Identifier SEMI_FONT = Identifier.fromNamespaceAndPath("jayver", "jayver-semibold");
+    public static final net.minecraft.network.chat.Style SEMI_STYLE =
+            net.minecraft.network.chat.Style.EMPTY.withFont(new FontDescription.Resource(SEMI_FONT));
 
-    /** Wraps a literal in the Jayver SemiBold UI font (button labels). */
+    /** Wraps a literal in the Jayver SemiBold UI font using the cached {@link #SEMI_STYLE}. */
     public static Component uiSemi(String value) {
-        return Component.literal(value)
-                .withStyle(style -> style.withFont(new FontDescription.Resource(SEMI_FONT)));
+        return Component.literal(value).withStyle(SEMI_STYLE);
+    }
+
+    /** Draws a pre-cached Jayver SemiBold {@link Component} with zero allocations. */
+    public static void uiSemi(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
+        context.text(textRenderer(), value, x, y, color, false);
     }
 
     /** Draws {@code value} in the Jayver SemiBold UI font. */

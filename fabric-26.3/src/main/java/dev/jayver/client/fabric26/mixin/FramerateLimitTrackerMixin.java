@@ -15,9 +15,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Safe dynamic FPS limiter: caps framerate to 15 FPS when unfocused and 1 FPS
- * when minimized, leaving focused title/menu screens uncapped so 144Hz+
- * displays stay fluid. Automatically yields if {@code dynamic_fps} is loaded.
+ * Safe dynamic FPS limiter (MC 26.3): throttles to 15 FPS when unfocused and
+ * 1 FPS when minimized with instant zero-latency wake on focus return.
+ * Automatically yields if {@code dynamic_fps} is installed.
  */
 @Mixin(FramerateLimitTracker.class)
 public abstract class FramerateLimitTrackerMixin {
@@ -25,6 +25,9 @@ public abstract class FramerateLimitTrackerMixin {
     @Unique
     private static final boolean JAYVER_HAS_DYNAMIC_FPS =
             FabricLoader.getInstance().isModLoaded("dynamic_fps");
+
+    @Unique
+    private boolean jayver$wasThrottled;
 
     @Shadow
     @Final
@@ -37,20 +40,29 @@ public abstract class FramerateLimitTrackerMixin {
         }
         JayverClientState state = JayverClient26Mod.state();
         if (state == null || !state.config().client.dynamicFpsLimiter) {
+            jayver$wasThrottled = false;
             return;
         }
         Window window = minecraft.getWindow();
         if (window == null) {
             return;
         }
-        int original = cir.getReturnValueI();
-        int cap = original;
-        if (window.isIconified()) {
-            cap = Math.min(cap, 1);
-        } else if (!minecraft.isWindowActive()) {
-            cap = Math.min(cap, 15);
+        boolean iconified = window.isIconified();
+        boolean active = minecraft.isWindowActive();
+        if (!iconified && active) {
+            // Instant wake on focus regain — return the full uncapped/user framerate limit.
+            if (jayver$wasThrottled) {
+                jayver$wasThrottled = false;
+            }
+            return;
         }
+        int original = cir.getReturnValueI();
+        if (original <= 0) {
+            return;
+        }
+        int cap = iconified ? 1 : 15;
         if (cap < original) {
+            jayver$wasThrottled = true;
             cir.setReturnValue(cap);
         }
     }

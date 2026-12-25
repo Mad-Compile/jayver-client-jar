@@ -16,11 +16,13 @@ import dev.jayver.client.fabric26.JayverKeybinds;
 import dev.jayver.client.fabric26.Theme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,10 +34,12 @@ import java.util.function.Consumer;
 
 /**
  * Authentic Dark Minecraft-Native Jayver overlay (MC 26.3).
- * Features beveled slate frames, recessed scissored list well, custom search
- * bar with zero overlap, full word-wrapped descriptions, clear [Options]
- * drawers, inline/tab keybind capture (keyboard + mouse incl. M4/M5), conflict
- * badges, color swatch pickers, and responsive 1/2-column layout.
+ * Features beveled slate frames, recessed scissored list well, native
+ * borderless {@link EditBox} search bar (full SDL3 text input, cursor,
+ * selection, Ctrl+A/C/X/V, Backspace, Delete, and IME), zero-overlap layout,
+ * full word-wrapped descriptions, clear [Options] drawers, inline/tab keybind
+ * capture (keyboard + mouse incl. M4/M5), conflict badges, color swatches,
+ * and pooled hit regions.
  */
 public final class JayverOverlayScreen extends Screen {
 
@@ -45,6 +49,10 @@ public final class JayverOverlayScreen extends Screen {
     private static final int FOOTER_H = 22;
     private static final int SETTING_H = 22;
     private static final int CARD_GAP = 6;
+
+    private static final Component SEARCH_TITLE = Component.literal("Search modules");
+    private static final Component SEARCH_HINT =
+            Component.literal("Search modules...").withStyle(Style.EMPTY.withColor(Theme.MC_TEXT_SUBTLE));
 
     private static final int[] COLOR_SWATCHES = {
             0xFFFFFFFF, 0xFF4ADE80, 0xFF38BDF8, 0xFFFBBF24,
@@ -56,13 +64,15 @@ public final class JayverOverlayScreen extends Screen {
     private Section section = Section.MODULES;
     private ModuleCategory filterCategory; // null = All
     private final Set<String> expanded = new HashSet<>();
+    private EditBox searchBox;
     private String searchQuery = "";
-    private boolean searchFocused;
     private String capturingBindId;
     private boolean resetConfirmArmed;
     private long resetArmUntilMs;
 
-    private final List<Hit> hits = new ArrayList<>();
+    // Pooled mutable hit slots to avoid per-frame Hit record allocations.
+    private final List<HitSlot> hitPool = new ArrayList<>(64);
+    private int hitCount;
     private String hoverTooltip;
 
     // Geometry.
@@ -78,13 +88,54 @@ public final class JayverOverlayScreen extends Screen {
         super(Component.literal("Jayver Client"));
     }
 
-    private record Hit(int x, int y, int w, int h, boolean inWell, Consumer<MouseButtonEvent> action) {
+    private static final class HitSlot {
+        int x, y, w, h;
+        boolean inWell;
+        Consumer<MouseButtonEvent> action;
+
         boolean contains(double mx, double my) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
     }
 
+    private void addHit(int x, int y, int w, int h, boolean inWell, Consumer<MouseButtonEvent> action) {
+        HitSlot slot;
+        if (hitCount < hitPool.size()) {
+            slot = hitPool.get(hitCount);
+        } else {
+            slot = new HitSlot();
+            hitPool.add(slot);
+        }
+        slot.x = x;
+        slot.y = y;
+        slot.w = w;
+        slot.h = h;
+        slot.inWell = inWell;
+        slot.action = action;
+        hitCount++;
+    }
+
     private record SliderDrag(ClientModule module, String key, int trackX, int trackW, double min, double max) {
+    }
+
+    private boolean isSearchFocused() {
+        return searchBox != null && searchBox.isFocused();
+    }
+
+    private void setSearchFocused(boolean focused) {
+        if (searchBox == null) {
+            return;
+        }
+        boolean want = focused && section == Section.MODULES;
+        if (searchBox.isFocused() != want) {
+            searchBox.setFocused(want);
+        }
+        if (want) {
+            setFocused(searchBox);
+            capturingBindId = null;
+        } else if (getFocused() == searchBox) {
+            setFocused(null);
+        }
     }
 
     @Override
@@ -99,6 +150,29 @@ public final class JayverOverlayScreen extends Screen {
         contentW = panelW - RAIL_W - 20;
 
         footerY = panelY + panelH - FOOTER_H - 9;
+
+        computeHeaderAndWell();
+        String previousQuery = searchBox != null ? searchBox.getValue() : searchQuery;
+        boolean wasFocused = searchBox != null && searchBox.isFocused() && section == Section.MODULES;
+
+        searchBox = new EditBox(font, searchX + 6, searchY + 5,
+                Math.max(20, searchW - (previousQuery.isEmpty() ? 12 : 24)), 10, SEARCH_TITLE);
+        searchBox.setBordered(false);
+        searchBox.setMaxLength(64);
+        searchBox.setTextColor(Theme.MC_TEXT);
+        searchBox.setTextColorUneditable(Theme.MC_TEXT_SUBTLE);
+        searchBox.setTextShadow(true);
+        searchBox.setHint(SEARCH_HINT);
+        searchBox.setValue(previousQuery);
+        searchBox.setResponder(q -> {
+            searchQuery = q;
+            scrollY = 0;
+        });
+        searchBox.setVisible(section == Section.MODULES);
+        addWidget(searchBox);
+        if (wasFocused) {
+            setSearchFocused(true);
+        }
     }
 
     private void computeHeaderAndWell() {
@@ -142,7 +216,7 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-        hits.clear();
+        hitCount = 0;
         hoverTooltip = null;
         if (resetConfirmArmed && System.currentTimeMillis() > resetArmUntilMs) {
             resetConfirmArmed = false;
@@ -156,7 +230,7 @@ public final class JayverOverlayScreen extends Screen {
         drawRail(ctx, mouseX, mouseY);
 
         switch (section) {
-            case MODULES -> drawModules(ctx, mouseX, mouseY);
+            case MODULES -> drawModules(ctx, mouseX, mouseY, delta);
             case HUD -> drawHudPane(ctx, mouseX, mouseY);
             case KEYBINDS -> drawKeybindsPane(ctx, mouseX, mouseY);
             case SETTINGS -> drawSettingsPane(ctx, mouseX, mouseY);
@@ -198,14 +272,17 @@ public final class JayverOverlayScreen extends Screen {
                     active ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
 
             final Section target = sections[i];
-            hits.add(new Hit(bx, y, bw, bh, false, c -> {
+            addHit(bx, y, bw, bh, false, c -> {
                 if (section != target) {
                     section = target;
                     scrollY = 0;
                     capturingBindId = null;
-                    searchFocused = false;
+                    setSearchFocused(false);
+                    if (searchBox != null) {
+                        searchBox.setVisible(target == Section.MODULES);
+                    }
                 }
-            }));
+            });
             y += bh + 4;
         }
 
@@ -220,14 +297,14 @@ public final class JayverOverlayScreen extends Screen {
     // Modules section
     // ------------------------------------------------------------------
 
-    private void drawModules(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
+    private void drawModules(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
         List<ClientModule> modules = filteredModules();
         Theme.mcText(ctx, "MODULES", contentX, contentY + 2, Theme.MC_TEXT);
         String countText = modules.size() + " shown";
         Theme.mcText(ctx, countText, contentX + contentW - Theme.mcWidth(countText), contentY + 2, Theme.MC_TEXT_SUBTLE);
 
         // Unified dark-MC search box (strictly above wellY).
-        drawSearchBar(ctx, mouseX, mouseY);
+        drawSearchBar(ctx, mouseX, mouseY, delta);
 
         // Category filter bar (wraps cleanly on narrow widths / high GUI scales).
         int catY = searchY + searchH + 5;
@@ -286,29 +363,21 @@ public final class JayverOverlayScreen extends Screen {
         drawScrollbar(ctx);
     }
 
-    private void drawSearchBar(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        Theme.bevelWell(ctx, searchX, searchY, searchW, searchH, searchFocused);
-        String shown = searchQuery.isEmpty() ? "Search modules..." : searchQuery;
-        int color = searchQuery.isEmpty() ? Theme.MC_TEXT_SUBTLE : Theme.MC_TEXT;
-        String clipped = Theme.textRenderer().plainSubstrByWidth(shown, searchW - 28);
-        Theme.mcText(ctx, clipped, searchX + 6, searchY + 5, color);
-        if (searchFocused && (System.currentTimeMillis() / 500L) % 2L == 0L) {
-            int caretX = searchX + 6 + (searchQuery.isEmpty() ? 0 : Theme.mcWidth(clipped));
-            ctx.fill(caretX, searchY + 4, caretX + 1, searchY + searchH - 4, Theme.MC_TEXT);
+    private void drawSearchBar(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+        boolean focused = isSearchFocused();
+        Theme.bevelWell(ctx, searchX, searchY, searchW, searchH, focused);
+        if (searchBox != null) {
+            searchBox.setX(searchX + 6);
+            searchBox.setY(searchY + 5);
+            searchBox.setWidth(Math.max(20, searchW - (searchQuery.isEmpty() ? 12 : 24)));
+            searchBox.setVisible(true);
+            searchBox.extractWidgetRenderState(ctx, mouseX, mouseY, delta);
         }
         if (!searchQuery.isEmpty()) {
             int clearX = searchX + searchW - 16;
             boolean ch = inside(mouseX, mouseY, clearX, searchY, 15, searchH);
             Theme.mcText(ctx, "\u00d7", clearX + 4, searchY + 5, ch ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
-            hits.add(new Hit(clearX, searchY, 15, searchH, false, c -> {
-                searchQuery = "";
-                scrollY = 0;
-            }));
         }
-        hits.add(new Hit(searchX, searchY, searchW - (searchQuery.isEmpty() ? 0 : 16), searchH, false, c -> {
-            searchFocused = true;
-            capturingBindId = null;
-        }));
     }
 
     private int drawCategoryPill(GuiGraphicsExtractor ctx, String label, ModuleCategory cat,
@@ -319,10 +388,10 @@ public final class JayverOverlayScreen extends Screen {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
         Theme.bevelSlot(ctx, x, y, w, h, hover, active);
         Theme.mcText(ctx, label, x + 6, y + 5, active ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
-        hits.add(new Hit(x, y, w, h, false, c -> {
+        addHit(x, y, w, h, false, c -> {
             filterCategory = cat;
             scrollY = 0;
-        }));
+        });
         return x + w + 4;
     }
 
@@ -362,13 +431,13 @@ public final class JayverOverlayScreen extends Screen {
             Theme.mcText(ctx, badge, x + w - bw - 8, y + 7, Theme.MC_WARN);
         } else {
             drawSwitch(ctx, toggleX, toggleY, toggleW, toggleH, module.isEnabled());
-            hits.add(new Hit(toggleX - 2, toggleY - 2, toggleW + 4, toggleH + 4, true, c -> {
+            addHit(toggleX - 2, toggleY - 2, toggleW + 4, toggleH + 4, true, c -> {
                 JayverClientState s = JayverClient26Mod.state();
                 if (s != null) {
                     module.toggle();
                     s.save();
                 }
-            }));
+            });
         }
 
         // Wrapped lore (up to 2 full lines).
@@ -388,11 +457,11 @@ public final class JayverOverlayScreen extends Screen {
         boolean optHover = inside(mouseX, mouseY, x + 8, barY, optW, 13);
         Theme.bevelSlot(ctx, x + 8, barY, optW, 13, optHover, open);
         Theme.mcText(ctx, optLabel, x + 13, barY + 3, optHover || open ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
-        hits.add(new Hit(x + 8, barY, optW, 13, true, c -> {
+        addHit(x + 8, barY, optW, 13, true, c -> {
             if (!expanded.add(module.id())) {
                 expanded.remove(module.id());
             }
-        }));
+        });
 
         if (state != null) {
             String bindId = KeybindManager.moduleBindId(module.id());
@@ -407,10 +476,10 @@ public final class JayverOverlayScreen extends Screen {
                     capturing ? 0xFF4A3A12 : (bh ? Theme.MC_SLOT_HOVER : Theme.MC_WELL));
             Theme.mcText(ctx, bindTxt, bx + 5, barY + 3,
                     capturing ? Theme.MC_WARN : (conflict ? Theme.MC_WARN : Theme.MC_TEXT_SUBTLE));
-            hits.add(new Hit(bx, barY, bw, 13, true, c -> {
-                searchFocused = false;
+            addHit(bx, barY, bw, 13, true, c -> {
+                setSearchFocused(false);
                 capturingBindId = capturing ? null : bindId;
-            }));
+            });
         }
 
         // Inline expandable settings drawer.
@@ -437,10 +506,10 @@ public final class JayverOverlayScreen extends Screen {
                 boolean val = module.settings().getBoolean(desc.key());
                 int tx = x + w - 34;
                 drawSwitch(ctx, tx, y + 4, 30, 13, val);
-                hits.add(new Hit(x, y, w, SETTING_H, true, c -> {
+                addHit(x, y, w, SETTING_H, true, c -> {
                     module.settings().set(desc.key(), !module.settings().getBoolean(desc.key()));
                     JayverClient26Mod.state().save();
-                }));
+                });
             }
             case INT, DOUBLE -> {
                 double min = desc.min();
@@ -460,10 +529,10 @@ public final class JayverOverlayScreen extends Screen {
                 Theme.mcText(ctx, shown, x + w - valW - 4, y + 6, Theme.MC_TEXT);
 
                 SliderDrag drag = new SliderDrag(module, desc.key(), trackX, trackW, min, max);
-                hits.add(new Hit(trackX - 4, y + 2, trackW + 8, SETTING_H - 4, true, c -> {
+                addHit(trackX - 4, y + 2, trackW + 8, SETTING_H - 4, true, c -> {
                     sliderDrag = drag;
                     applySliderAt(drag, c.x());
-                }));
+                });
             }
             case COLOR -> {
                 int current = module.settings().getColor(desc.key());
@@ -474,10 +543,10 @@ public final class JayverOverlayScreen extends Screen {
                     ctx.fill(sx - 1, y + 4, sx + sw + 1, y + 17, active ? Theme.MC_TEXT : Theme.MC_OUTER_BORDER);
                     ctx.fill(sx, y + 5, sx + sw, y + 16, swatch);
                     final int pick = swatch;
-                    hits.add(new Hit(sx - 1, y + 4, sw + 2, 13, true, c -> {
+                    addHit(sx - 1, y + 4, sw + 2, 13, true, c -> {
                         module.settings().set(desc.key(), pick);
                         JayverClient26Mod.state().save();
-                    }));
+                    });
                     sx += sw + 2;
                 }
             }
@@ -493,11 +562,11 @@ public final class JayverOverlayScreen extends Screen {
                     boolean bh = inside(mouseX, mouseY, bx, y + 3, bw, 15);
                     Theme.bevelSlot(ctx, bx, y + 3, bw, 15, bh, false);
                     Theme.mcText(ctx, txt, bx + 5, y + 7, Theme.MC_TEXT);
-                    hits.add(new Hit(bx, y + 3, bw, 15, true, c -> {
+                    addHit(bx, y + 3, bw, 15, true, c -> {
                         int idx = choices.indexOf(module.settings().getString(desc.key()));
                         module.settings().set(desc.key(), choices.get((idx + 1) % choices.size()));
                         JayverClient26Mod.state().save();
-                    }));
+                    });
                 }
             }
         }
@@ -519,22 +588,22 @@ public final class JayverOverlayScreen extends Screen {
         boolean mh = inside(mouseX, mouseY, modeX, y + 3, modeW, 15);
         Theme.bevelSlot(ctx, modeX, y + 3, modeW, 15, mh, bind.mode() == BindMode.HOLD);
         Theme.mcText(ctx, modeTxt, modeX + 4, y + 7, Theme.MC_TEXT);
-        hits.add(new Hit(modeX, y + 3, modeW, 15, true, c -> {
+        addHit(modeX, y + 3, modeW, 15, true, c -> {
             BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
             state.keybinds().setMode(bindId, next);
             JayverKeybinds.syncFromManager(state.keybinds());
             state.save();
-        }));
+        });
 
         boolean kh = inside(mouseX, mouseY, keyX, y + 3, keyW, 15);
         Theme.bevelPanel(ctx, keyX, y + 3, keyW, 15,
                 capturing ? 0xFF4A3A12 : (kh ? Theme.MC_SLOT_HOVER : Theme.MC_SLOT));
         Theme.mcText(ctx, keyTxt, keyX + (keyW - Theme.mcWidth(keyTxt)) / 2, y + 7,
                 capturing ? Theme.MC_WARN : Theme.MC_TEXT);
-        hits.add(new Hit(keyX, y + 3, keyW, 15, true, c -> {
-            searchFocused = false;
+        addHit(keyX, y + 3, keyW, 15, true, c -> {
+            setSearchFocused(false);
             capturingBindId = capturing ? null : bindId;
-        }));
+        });
     }
 
     // ------------------------------------------------------------------
@@ -572,10 +641,10 @@ public final class JayverOverlayScreen extends Screen {
                 String scaleTxt = Math.round(widget.scale() * 100) + "%";
                 Theme.mcText(ctx, scaleTxt, wellX + wellW - 76, y + 8, Theme.MC_TEXT_SUBTLE);
                 drawSwitch(ctx, wellX + wellW - pad - 42, y + 5, 30, 13, widget.isVisible());
-                hits.add(new Hit(wellX + pad, y, wellW - pad * 2 - 4, rowH, true, c -> {
+                addHit(wellX + pad, y, wellW - pad * 2 - 4, rowH, true, c -> {
                     widget.setVisible(!widget.isVisible());
                     state.save();
-                }));
+                });
             }
             y += rowH + 4;
             totalH += rowH + 4;
@@ -681,22 +750,22 @@ public final class JayverOverlayScreen extends Screen {
         Theme.bevelSlot(ctx, modeX, y + 3, modeW, h - 6, inside(mouseX, mouseY, modeX, y + 3, modeW, h - 6),
                 bind.mode() == BindMode.HOLD);
         Theme.mcText(ctx, modeTxt, modeX + (modeW - Theme.mcWidth(modeTxt)) / 2, y + 7, Theme.MC_TEXT);
-        hits.add(new Hit(modeX, y + 3, modeW, h - 6, true, c -> {
+        addHit(modeX, y + 3, modeW, h - 6, true, c -> {
             BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
             state.keybinds().setMode(bindId, next);
             JayverKeybinds.syncFromManager(state.keybinds());
             state.save();
-        }));
+        });
 
         String keyTxt = capturing ? "> Press Key <" : bind.displayName();
         Theme.bevelPanel(ctx, keyX, y + 3, keyW, h - 6,
                 capturing ? 0xFF4A3A12 : (conflict ? 0xFF3A2B10 : Theme.MC_WELL));
         Theme.mcText(ctx, keyTxt, keyX + (keyW - Theme.mcWidth(keyTxt)) / 2, y + 7,
                 capturing ? Theme.MC_WARN : (conflict ? Theme.MC_WARN : Theme.MC_TEXT));
-        hits.add(new Hit(keyX, y + 3, keyW, h - 6, true, c -> {
-            searchFocused = false;
+        addHit(keyX, y + 3, keyW, h - 6, true, c -> {
+            setSearchFocused(false);
             capturingBindId = capturing ? null : bindId;
-        }));
+        });
     }
 
     // ------------------------------------------------------------------
@@ -747,7 +816,7 @@ public final class JayverOverlayScreen extends Screen {
             Theme.mcText(ctx, "Menu & Loading Background", wellX + pad + 8, y + 7, Theme.MC_TEXT);
             String bgVal = dev.jayver.client.core.ui.BackgroundPool.displayName(c.backgroundMode) + " \u25b8";
             Theme.mcText(ctx, bgVal, wellX + pad + w - Theme.mcWidth(bgVal) - 8, y + 7, Theme.MC_ACCENT);
-            hits.add(new Hit(wellX + pad, y, w, rowH, true, click -> JayverBackgrounds.cycleMode(minecraft)));
+            addHit(wellX + pad, y, w, rowH, true, click -> JayverBackgrounds.cycleMode(minecraft));
         }
         y += rowH + 3;
         totalH += rowH + 3;
@@ -759,7 +828,7 @@ public final class JayverOverlayScreen extends Screen {
                 Theme.mcText(ctx, labels[i], wellX + pad + 8, y + 7, Theme.MC_TEXT);
                 drawSwitch(ctx, wellX + pad + w - 38, y + 4, 30, 13, values[i]);
                 final int idx = i;
-                hits.add(new Hit(wellX + pad, y, w, rowH, true, click -> {
+                addHit(wellX + pad, y, w, rowH, true, click -> {
                     switch (idx) {
                         case 0 -> c.customTitleScreen = !c.customTitleScreen;
                         case 1 -> c.titleBackgroundBlur = !c.titleBackgroundBlur;
@@ -783,7 +852,7 @@ public final class JayverOverlayScreen extends Screen {
                         case 18 -> c.pvpItemsCrystals = !c.pvpItemsCrystals;
                     }
                     state.save();
-                }));
+                });
             }
             y += rowH + 3;
             totalH += rowH + 3;
@@ -836,7 +905,7 @@ public final class JayverOverlayScreen extends Screen {
         String shown = Theme.textRenderer().plainSubstrByWidth(label, Math.max(12, w - 6));
         Theme.mcText(ctx, shown, x + (w - Theme.mcWidth(shown)) / 2, y + (h - 8) / 2,
                 warn ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
-        hits.add(new Hit(x, y, w, h, false, action));
+        addHit(x, y, w, h, false, action);
     }
 
     private void drawSwitch(GuiGraphicsExtractor ctx, int x, int y, int w, int h, boolean on) {
@@ -917,15 +986,36 @@ public final class JayverOverlayScreen extends Screen {
             return super.mouseClicked(event, doubleClick);
         }
 
-        searchFocused = false;
+        // Handle search bar and clear button before regular hit slots.
+        if (section == Section.MODULES && searchBox != null) {
+            if (!searchQuery.isEmpty() && inside(event.x(), event.y(), searchX + searchW - 16, searchY, 15, searchH)) {
+                searchBox.setValue("");
+                searchBox.moveCursorToEnd(false);
+                scrollY = 0;
+                setSearchFocused(true); // Keep focus cleanly after clearing.
+                return true;
+            }
+            if (inside(event.x(), event.y(), searchX, searchY, searchW, searchH)) {
+                setSearchFocused(true);
+                if (inside(event.x(), event.y(), searchBox.getX(), searchBox.getY(),
+                        searchBox.getWidth(), searchBox.getHeight())) {
+                    searchBox.mouseClicked(event, doubleClick);
+                } else {
+                    searchBox.moveCursorToEnd(false);
+                }
+                return true;
+            }
+        }
+
+        setSearchFocused(false);
         boolean overWell = inside(event.x(), event.y(), wellX, wellY, wellW, wellH);
-        for (int i = hits.size() - 1; i >= 0; i--) {
-            Hit hit = hits.get(i);
-            if (hit.inWell() && !overWell) {
+        for (int i = hitCount - 1; i >= 0; i--) {
+            HitSlot hit = hitPool.get(i);
+            if (hit.inWell && !overWell) {
                 continue;
             }
             if (hit.contains(event.x(), event.y())) {
-                hit.action().accept(event);
+                hit.action.accept(event);
                 return true;
             }
         }
@@ -936,6 +1026,9 @@ public final class JayverOverlayScreen extends Screen {
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
         if (sliderDrag != null) {
             applySliderAt(sliderDrag, event.x());
+            return true;
+        }
+        if (isSearchFocused() && searchBox.mouseDragged(event, deltaX, deltaY)) {
             return true;
         }
         return super.mouseDragged(event, deltaX, deltaY);
@@ -986,20 +1079,13 @@ public final class JayverOverlayScreen extends Screen {
             return true;
         }
 
-        if (searchFocused) {
-            if (event.key() == InputConstants.KEY_ESCAPE) {
-                searchFocused = false;
+        if (isSearchFocused()) {
+            if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
+                // First Escape unfocuses search bar; second Escape closes the screen.
+                setSearchFocused(false);
                 return true;
             }
-            if (event.key() == InputConstants.KEY_BACKSPACE && !searchQuery.isEmpty()) {
-                searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
-                scrollY = 0;
-                return true;
-            }
-            if (event.key() == InputConstants.KEY_RETURN) {
-                searchFocused = false;
-                return true;
-            }
+            searchBox.keyPressed(event);
             return true;
         }
 
@@ -1012,19 +1098,21 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
-        if (searchFocused && capturingBindId == null) {
-            String str = event.codepointAsString();
-            if (!str.isEmpty() && str.charAt(0) >= 32) {
-                searchQuery += str;
-                scrollY = 0;
-                return true;
-            }
+        if (isSearchFocused() && capturingBindId == null) {
+            return searchBox.charTyped(event);
         }
         return super.charTyped(event);
     }
 
     @Override
+    public void removed() {
+        setSearchFocused(false);
+        super.removed();
+    }
+
+    @Override
     public void onClose() {
+        setSearchFocused(false);
         JayverClientState state = JayverClient26Mod.state();
         if (state != null) {
             state.save();

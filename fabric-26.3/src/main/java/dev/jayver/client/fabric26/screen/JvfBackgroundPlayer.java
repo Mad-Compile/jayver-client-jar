@@ -22,18 +22,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 
 /**
- * Lightweight background player for big-endian {@code JVF1} animated title
- * backdrops (concatenated baseline RGB JPEG frames with a frame offset table).
+ * Lightweight asynchronous background player for big-endian {@code JVF1}
+ * animated title backdrops (concatenated baseline RGB JPEG frames with a
+ * frame offset table).
  *
- * <p>All JPEG decoding happens on a single daemon thread via LWJGL's bundled
- * {@link STBImage#stbi_load_from_memory} into a single reusable native RGBA
- * buffer. The render thread only copies bytes and calls
- * {@link DynamicTexture#upload()} when the decoded frame index advances — zero
- * render-thread decoding and zero per-frame allocations.</p>
- *
- * <p>Playback plays smoothly once from frame {@code 0} to
- * {@code frameCount - 1} at the header {@code fps}, then holds cleanly on the
- * final frame so the worker thread exits and CPU usage drops to zero.</p>
+ * <p><b>Zero render-thread hitch:</b> {@link #open} performs only a cheap
+ * resource existence lookup; reading {@code stream.readAllBytes()}, parsing
+ * the header/index, allocating native buffers, and decoding all JPEG frames
+ * happen on the {@code Jayver-JVF-Decoder} daemon thread. The render thread
+ * only copies decoded RGBA bytes and calls {@link DynamicTexture#upload()}
+ * when a new frame arrives.</p>
  */
 public final class JvfBackgroundPlayer implements AutoCloseable {
 
@@ -42,20 +40,20 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
     private static final int MAX_DIM = 4096;
     private static final int MAX_FPS = 120;
 
+    private final Resource resource;
     private final TextureManager textureManager;
     private final Identifier textureId;
-    private final int width;
-    private final int height;
-    private final int fps;
-    private final int frameCount;
-    private final int[] offsets;
-    private final int[] lengths;
-    private final int rgbaByteCount;
+
+    // Populated off-thread before decodedFrame >= 0 (synchronized by frameLock).
+    private volatile int width;
+    private volatile int height;
+    private int rgbaByteCount;
 
     // Native buffers owned by refCount (1 = worker thread, 1 = owner close()).
-    private final ByteBuffer fileBuffer;
-    private final ByteBuffer rgbaBuffer;
-    private final long rgbaAddress;
+    // Protected by frameLock during initialization so close() never races with allocation.
+    private ByteBuffer fileBuffer;
+    private ByteBuffer rgbaBuffer;
+    private long rgbaAddress;
     private final AtomicInteger refCount = new AtomicInteger(2);
 
     private final Object frameLock = new Object();
@@ -64,43 +62,29 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
 
     private final AtomicBoolean running = new AtomicBoolean(true);
     private volatile boolean paused;
+    private volatile boolean failed;
     private final Thread worker;
-
-    /** Pauses or resumes background JPEG decoding (e.g. when window loses focus). */
-    public void setPaused(boolean paused) {
-        this.paused = paused;
-    }
 
     // Render-thread only.
     private LinearDynamicTexture texture;
     private long pixelAddress;
     private boolean closed;
 
-    private JvfBackgroundPlayer(TextureManager textureManager, Identifier textureId,
-                                int width, int height, int fps, int frameCount,
-                                int[] offsets, int[] lengths, ByteBuffer fileBuffer) {
+    private JvfBackgroundPlayer(Resource resource, TextureManager textureManager, Identifier textureId) {
+        this.resource = resource;
         this.textureManager = textureManager;
         this.textureId = textureId;
-        this.width = width;
-        this.height = height;
-        this.fps = fps;
-        this.frameCount = frameCount;
-        this.offsets = offsets;
-        this.lengths = lengths;
-        this.rgbaByteCount = width * height * 4;
-        this.fileBuffer = fileBuffer;
-        this.rgbaBuffer = MemoryUtil.memAlloc(this.rgbaByteCount);
-        this.rgbaAddress = MemoryUtil.memAddress(this.rgbaBuffer);
 
-        this.worker = new Thread(this::decodeLoop, "Jayver-JVF-Decoder");
+        this.worker = new Thread(this::loadAndDecodeLoop, "Jayver-JVF-Decoder");
         this.worker.setDaemon(true);
         this.worker.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
         this.worker.start();
     }
 
     /**
-     * Loads and starts a {@link JvfBackgroundPlayer} for {@code resourceId}, or
-     * returns {@code null} if the resource is missing or invalid.
+     * Checks resource presence cheaply on the calling thread and kicks off
+     * asynchronous loading and decoding on a daemon thread. Returns {@code null}
+     * only if the resource does not exist.
      */
     public static JvfBackgroundPlayer open(ResourceManager resourceManager,
                                            TextureManager textureManager,
@@ -110,54 +94,20 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
         if (resource.isEmpty()) {
             return null;
         }
-        byte[] raw;
-        try (InputStream stream = resource.get().open()) {
-            raw = stream.readAllBytes();
-        } catch (IOException ignored) {
-            return null;
-        }
-        if (raw.length < HEADER_BYTES) {
-            return null;
-        }
+        return new JvfBackgroundPlayer(resource.get(), textureManager, textureId);
+    }
 
-        int magic = readIntBE(raw, 0);
-        if (magic != MAGIC_JVF1) {
-            return null;
-        }
-        int width = readIntBE(raw, 4);
-        int height = readIntBE(raw, 8);
-        int fps = readIntBE(raw, 12);
-        int frameCount = readIntBE(raw, 16);
-        if (width <= 0 || height <= 0 || width > MAX_DIM || height > MAX_DIM
-                || fps <= 0 || fps > MAX_FPS || frameCount <= 0) {
-            return null;
-        }
-        long rgbaSize = (long) width * height * 4L;
-        if (rgbaSize > Integer.MAX_VALUE) {
-            return null;
-        }
-        long indexEnd = HEADER_BYTES + (long) frameCount * 8L;
-        if (indexEnd > raw.length) {
-            return null;
-        }
+    /** Pauses or resumes background JPEG decoding (e.g. when window loses focus). */
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+    }
 
-        int[] offsets = new int[frameCount];
-        int[] lengths = new int[frameCount];
-        for (int i = 0; i < frameCount; i++) {
-            int entryPos = HEADER_BYTES + i * 8;
-            long off = Integer.toUnsignedLong(readIntBE(raw, entryPos));
-            long len = Integer.toUnsignedLong(readIntBE(raw, entryPos + 4));
-            if (len == 0 || off + len > raw.length) {
-                return null;
-            }
-            offsets[i] = (int) off;
-            lengths[i] = (int) len;
-        }
+    public boolean isFailed() {
+        return failed;
+    }
 
-        ByteBuffer fileBuffer = MemoryUtil.memAlloc(raw.length);
-        fileBuffer.put(raw).flip();
-        return new JvfBackgroundPlayer(textureManager, textureId, width, height, fps, frameCount,
-                offsets, lengths, fileBuffer);
+    public boolean hasFrame() {
+        return texture != null;
     }
 
     public int width() {
@@ -174,14 +124,14 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
      * {@code null} before frame {@code 0} has finished decoding).
      */
     public Identifier updateAndGetTexture() {
-        if (closed) {
+        if (closed || failed) {
             return null;
         }
         boolean shouldUpload = false;
         int targetFrame;
         synchronized (frameLock) {
             targetFrame = decodedFrame;
-            if (targetFrame >= 0 && targetFrame != uploadedFrame) {
+            if (targetFrame >= 0 && targetFrame != uploadedFrame && rgbaAddress != 0L) {
                 if (texture == null) {
                     NativeImage image = new NativeImage(NativeImage.Format.RGBA, width, height, false);
                     pixelAddress = image.getPointer();
@@ -215,8 +165,92 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
         releaseRef();
     }
 
-    private void decodeLoop() {
-        ByteBuffer slice = fileBuffer.duplicate();
+    private void loadAndDecodeLoop() {
+        try {
+            byte[] raw;
+            try (InputStream stream = resource.open()) {
+                if (!running.get()) {
+                    return;
+                }
+                raw = stream.readAllBytes();
+            } catch (IOException ex) {
+                failed = true;
+                return;
+            }
+            if (!running.get() || raw.length < HEADER_BYTES) {
+                if (running.get()) failed = true;
+                return;
+            }
+
+            int magic = readIntBE(raw, 0);
+            if (magic != MAGIC_JVF1) {
+                failed = true;
+                return;
+            }
+            int w = readIntBE(raw, 4);
+            int h = readIntBE(raw, 8);
+            int fps = readIntBE(raw, 12);
+            int frameCount = readIntBE(raw, 16);
+            if (w <= 0 || h <= 0 || w > MAX_DIM || h > MAX_DIM
+                    || fps <= 0 || fps > MAX_FPS || frameCount <= 0) {
+                failed = true;
+                return;
+            }
+            long rgbaSize = (long) w * h * 4L;
+            long indexEnd = HEADER_BYTES + (long) frameCount * 8L;
+            if (rgbaSize > Integer.MAX_VALUE || indexEnd > raw.length) {
+                failed = true;
+                return;
+            }
+
+            int[] offsets = new int[frameCount];
+            int[] lengths = new int[frameCount];
+            for (int i = 0; i < frameCount; i++) {
+                int entryPos = HEADER_BYTES + i * 8;
+                long off = Integer.toUnsignedLong(readIntBE(raw, entryPos));
+                long len = Integer.toUnsignedLong(readIntBE(raw, entryPos + 4));
+                if (len == 0 || off + len > raw.length) {
+                    failed = true;
+                    return;
+                }
+                offsets[i] = (int) off;
+                lengths[i] = (int) len;
+            }
+
+            if (!running.get()) {
+                return;
+            }
+
+            ByteBuffer localFileBuf = MemoryUtil.memAlloc(raw.length);
+            localFileBuf.put(raw).flip();
+            ByteBuffer localRgbaBuf = MemoryUtil.memAlloc((int) rgbaSize);
+            long localRgbaAddr = MemoryUtil.memAddress(localRgbaBuf);
+
+            synchronized (frameLock) {
+                if (!running.get()) {
+                    MemoryUtil.memFree(localRgbaBuf);
+                    MemoryUtil.memFree(localFileBuf);
+                    return;
+                }
+                this.width = w;
+                this.height = h;
+                this.rgbaByteCount = (int) rgbaSize;
+                this.fileBuffer = localFileBuf;
+                this.rgbaBuffer = localRgbaBuf;
+                this.rgbaAddress = localRgbaAddr;
+            }
+
+            decodeFrames(localFileBuf, w, h, fps, frameCount, offsets, lengths, localRgbaAddr);
+        } catch (Throwable ignored) {
+            failed = true;
+        } finally {
+            releaseRef();
+        }
+    }
+
+    private void decodeFrames(ByteBuffer localFileBuf, int w, int h, int fps, int frameCount,
+                              int[] offsets, int[] lengths, long localRgbaAddr) {
+        ByteBuffer slice = localFileBuf.duplicate();
         long frameIntervalNs = 1_000_000_000L / fps;
         long nextFrameAt = System.nanoTime();
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -257,7 +291,7 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
                         return;
                     }
                     if (paused) {
-                        i--; // Retry same frame after focus returns.
+                        i--;
                         continue;
                     }
                 }
@@ -270,11 +304,11 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
                     continue;
                 }
                 try {
-                    if (xBuf.get(0) == width && yBuf.get(0) == height && running.get()) {
+                    if (xBuf.get(0) == w && yBuf.get(0) == h && running.get()) {
                         long srcAddr = MemoryUtil.memAddress(pixels);
                         synchronized (frameLock) {
                             if (running.get()) {
-                                MemoryUtil.memCopy(srcAddr, rgbaAddress, rgbaByteCount);
+                                MemoryUtil.memCopy(srcAddr, localRgbaAddr, rgbaByteCount);
                                 decodedFrame = i;
                             }
                         }
@@ -283,15 +317,26 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
                     STBImage.stbi_image_free(pixels);
                 }
             }
-        } finally {
-            releaseRef();
         }
     }
 
     private void releaseRef() {
         if (refCount.decrementAndGet() == 0) {
-            MemoryUtil.memFree(rgbaBuffer);
-            MemoryUtil.memFree(fileBuffer);
+            ByteBuffer r;
+            ByteBuffer f;
+            synchronized (frameLock) {
+                r = rgbaBuffer;
+                f = fileBuffer;
+                rgbaBuffer = null;
+                fileBuffer = null;
+                rgbaAddress = 0L;
+            }
+            if (r != null) {
+                MemoryUtil.memFree(r);
+            }
+            if (f != null) {
+                MemoryUtil.memFree(f);
+            }
         }
     }
 

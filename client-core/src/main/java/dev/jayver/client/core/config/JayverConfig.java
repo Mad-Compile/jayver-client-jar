@@ -59,6 +59,8 @@ public final class JayverConfig {
         public boolean customSplashScreen = true;
         /** In-game HUD style: NATIVE (vanilla text, no box) or PILL (glass). */
         public HudStyle hudStyle = HudStyle.NATIVE;
+        /** Opacity (0.15..0.95) for unified rounded smoked-glass HUD surfaces in PILL mode. */
+        public float hudGlassOpacity = 0.68f;
         /** Render the 1% low readout next to the FPS widget. */
         public boolean showFpsLow = false;
         /** Render the biome name next to the Coordinates widget. */

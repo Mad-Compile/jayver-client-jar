@@ -3,39 +3,42 @@ package dev.jayver.client.fabric26.hud;
 import dev.jayver.client.core.config.JayverConfig;
 import dev.jayver.client.core.hud.HudWidget;
 import dev.jayver.client.core.telemetry.TelemetrySnapshot;
+import dev.jayver.client.core.ui.Ease;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
+import dev.jayver.client.fabric26.ui.JayverFx;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Zero-allocation competitive PvP HUD renderer (MC 26.3).
+ * True zero-allocation, unified quiet-luxury PvP HUD renderer (MC 26.3).
  *
- * <p>Default {@link JayverConfig.HudStyle#NATIVE} mode renders crisp white
- * {@code minecraft:default} text with drop shadows and no background box.
- * Opt-in {@link JayverConfig.HudStyle#PILL} mode renders smoked-glass pills.</p>
+ * <ul>
+ *   <li>All expensive lookups (biome, inventory counts, armor slots, active
+ *       effects sorting/formatting, cooldowns, clock, CPS strings) live in
+ *       {@link HudTickCache}, refreshed at 20 Hz on client tick.</li>
+ *   <li>Every widget shares a unified visual language: crisp white shadow text
+ *       in {@link JayverConfig.HudStyle#NATIVE} mode, or rounded smoked-glass
+ *       {@link JayverFx#hudGlass} surfaces in {@link JayverConfig.HudStyle#PILL}
+ *       mode with consistent radius, hairline border, and configurable opacity.</li>
+ *   <li>Exponential frame-rate-independent animations for Keystrokes press
+ *       fades and TargetHUD health/absorption/damage-trail bars.</li>
+ *   <li>Live widget previews via {@link #renderPreview} for the HUD Editor.</li>
+ * </ul>
  */
 public final class HudRenderer {
 
-    private static final DateTimeFormatter CLOCK_24 = DateTimeFormatter.ofPattern("HH:mm");
-    private static final DateTimeFormatter CLOCK_12 = DateTimeFormatter.ofPattern("h:mm a");
     private static final String[] CARDINALS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
 
     private static final int KEY_W = 20;
@@ -43,16 +46,44 @@ public final class HudRenderer {
     private static final int KEY_GAP = 2;
     private static final int KEY_PAD = 4;
 
-    private static final Item[] COOLDOWN_ITEMS = {
-            Items.ENDER_PEARL, Items.SHIELD, Items.CHORUS_FRUIT, Items.WIND_CHARGE
-    };
-    private static final String[] COOLDOWN_LABELS = {"Pearl", "Shield", "Chorus", "Wind"};
+    private static final double KEY_TAU_SEC = 0.042;
+    private static final double TARGET_HP_TAU_SEC = 0.090;
+    private static final double TARGET_LAG_TAU_SEC = 0.240;
 
-    // Zero-allocation caches for hot-path widgets.
+    private static final String[] PREVIEW_EFFECTS = {"Speed II  0:45", "Fire Res  2:10"};
+    private static final int[] PREVIEW_EFFECT_COLORS = {0xFFFFFFFF, 0xFFFBBF24};
+    private static final String[] PREVIEW_COOLDOWNS = {"Pearl  62%", "Shield  35%"};
+    private static final String[] PREVIEW_PVP_COUNTS = {"4", "16", "8", "64", "32"};
+    private static ItemStack[] previewArmor;
+
+    private final HudTickCache cache = new HudTickCache();
+    private final StringBuilder sb = new StringBuilder(64);
+
+    // Frame timing for smooth exponential HUD animations.
+    private long lastRenderNs;
+    private float frameDt = 1.0f / 60.0f;
+
+    // Smooth Keystrokes fade states: W, A, S, D, LMB, RMB, SPACE.
+    private final float[] keyAnim = new float[7];
+
+    // Smooth TargetHUD states.
+    private int lastTargetEntityId = -1;
+    private float targetHpRatio = 1.0f;
+    private float targetLagRatio = 1.0f;
+    private float targetAbsRatio;
+    private int cachedTargetHpTenths = -1;
+    private boolean cachedTargetHasAbs;
+    private String cachedTargetHpText = "20.0 HP";
+    private int cachedTargetEntityIdForName = -1;
+    private String cachedTargetName = "Opponent";
+
+    // Zero-allocation single-line string + Component caches.
     private int cachedFps = Integer.MIN_VALUE;
     private int cachedFpsLow = Integer.MIN_VALUE;
     private boolean cachedShowFpsLow;
     private String cachedFpsText = "0 FPS";
+    private Component cachedFpsComp = Theme.ui("0 FPS");
+    private int cachedFpsPillW;
 
     private int cachedX = Integer.MIN_VALUE;
     private int cachedY = Integer.MIN_VALUE;
@@ -60,85 +91,221 @@ public final class HudRenderer {
     private boolean cachedShowBiome;
     private String cachedBiome;
     private String cachedCoordsText = "XYZ: 0, 0, 0";
+    private Component cachedCoordsComp = Theme.ui("XYZ: 0, 0, 0");
+    private int cachedCoordsPillW;
 
     private int cachedDirIndex = -1;
     private String cachedDirText = "Facing: N";
+    private Component cachedDirComp = Theme.ui("Facing: N");
+    private int cachedDirPillW;
 
     private int cachedPing = Integer.MIN_VALUE;
     private boolean cachedLocalPing;
     private String cachedPingText = "Local";
+    private Component cachedPingComp = Theme.ui("Local");
+    private int cachedPingPillW;
 
     private int cachedLmb = -1;
     private int cachedRmb = -1;
     private String cachedCpsText = "0 | 0";
+    private Component cachedCpsComp = Theme.ui("0 | 0");
+    private int cachedCpsPillW;
 
     private int cachedCombo = -1;
     private String cachedComboText = "0 Combo";
+    private Component cachedComboComp = Theme.ui("0 Combo");
+    private int cachedComboPillW;
 
     private int cachedReachCenti = -1;
     private String cachedReachText = "0.00 blocks";
+    private Component cachedReachComp = Theme.ui("0.00 blocks");
+    private int cachedReachPillW;
 
     private int cachedFrameTenths = -1;
     private String cachedFrameText = "0.0 ms";
+    private Component cachedFrameComp = Theme.ui("0.0 ms");
+    private int cachedFramePillW;
 
-    private int cachedClockMinute = -1;
-    private boolean cachedClock24h;
-    private String cachedClockText = "12:00";
+    private String lastCachedClockText;
+    private Component cachedClockComp = Theme.ui("12:00");
+    private int cachedClockPillW;
+
+    private static final Component BADGE_SPRINT_COMP = Theme.ui("[Sprinting (Toggled)]");
+    private static final Component BADGE_SNEAK_COMP = Theme.ui("[Sneaking (Toggled)]");
+    private String lastNoticeText;
+    private Component lastNoticeComp;
+    private int lastNoticeWidth;
+
+    public void tick(Minecraft client, JayverClientState state) {
+        cache.update(client, state);
+    }
 
     public void render(GuiGraphicsExtractor context, Minecraft client, JayverClientState state) {
         if (client.player == null) {
             return;
         }
+        updateFrameDt();
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
         state.hud().clampAll(width, height);
 
-        boolean nativeStyle = state.config().client.hudStyle != JayverConfig.HudStyle.PILL;
+        var cfg = state.config().client;
+        boolean nativeStyle = cfg.hudStyle != JayverConfig.HudStyle.PILL;
+        float glassOpacity = cfg.hudGlassOpacity;
         TelemetrySnapshot snapshot = state.telemetry().snapshot();
         ServerData server = client.getCurrentServer();
         long nowMs = System.currentTimeMillis();
+
+        // Keep CPS strings responsive even between 20 Hz ticks when clicking rapidly.
+        cache.updateCpsStrings(state.clicks().leftCps(), state.clicks().rightCps());
 
         for (HudWidget widget : state.hud().all()) {
             if (!widget.isVisible()) {
                 continue;
             }
             switch (widget.id()) {
-                case "fps" -> drawSingleLine(context, widget, formatFps(snapshot, state.config().client.showFpsLow), nativeStyle);
-                case "coords" -> drawSingleLine(context, widget, formatCoords(client, state.config().client.showCoordsBiome), nativeStyle);
-                case "direction" -> drawSingleLine(context, widget, formatDirection(client), nativeStyle);
-                case "frame_time" -> drawSingleLine(context, widget, formatFrameTime(snapshot), nativeStyle);
-                case "ping" -> drawSingleLine(context, widget, formatPing(server), nativeStyle);
-                case "cps" -> drawSingleLine(context, widget, formatCps(state), nativeStyle);
-                case "clock" -> drawSingleLine(context, widget, formatClock(state.config().client.clock24h), nativeStyle);
+                case "fps" -> {
+                    String text = formatFps(snapshot, cfg.showFpsLow);
+                    drawSingleLine(context, widget, width, height, text, cachedFpsComp, cachedFpsPillW, nativeStyle, glassOpacity);
+                }
+                case "coords" -> {
+                    String text = formatCoords(client, cfg.showCoordsBiome);
+                    drawSingleLine(context, widget, width, height, text, cachedCoordsComp, cachedCoordsPillW, nativeStyle, glassOpacity);
+                }
+                case "direction" -> {
+                    String text = formatDirection(client);
+                    drawSingleLine(context, widget, width, height, text, cachedDirComp, cachedDirPillW, nativeStyle, glassOpacity);
+                }
+                case "frame_time" -> {
+                    String text = formatFrameTime(snapshot);
+                    drawSingleLine(context, widget, width, height, text, cachedFrameComp, cachedFramePillW, nativeStyle, glassOpacity);
+                }
+                case "ping" -> {
+                    String text = formatPing(server);
+                    drawSingleLine(context, widget, width, height, text, cachedPingComp, cachedPingPillW, nativeStyle, glassOpacity);
+                }
+                case "cps" -> {
+                    String text = formatCps(state);
+                    drawSingleLine(context, widget, width, height, text, cachedCpsComp, cachedCpsPillW, nativeStyle, glassOpacity);
+                }
+                case "clock" -> {
+                    String text = syncClockComp();
+                    drawSingleLine(context, widget, width, height, text, cachedClockComp, cachedClockPillW, nativeStyle, glassOpacity);
+                }
                 case "combo" -> {
                     int combo = state.combat().combo(nowMs);
                     if (combo > 0) {
-                        drawSingleLine(context, widget, formatCombo(combo), nativeStyle);
+                        String text = formatCombo(combo);
+                        drawSingleLine(context, widget, width, height, text, cachedComboComp, cachedComboPillW, nativeStyle, glassOpacity);
                     }
                 }
                 case "reach" -> {
                     if (state.combat().hasRecentReach(nowMs)) {
-                        drawSingleLine(context, widget, formatReach(state.combat().lastReachBlocks()), nativeStyle);
+                        String text = formatReach(state.combat().lastReachBlocks());
+                        drawSingleLine(context, widget, width, height, text, cachedReachComp, cachedReachPillW, nativeStyle, glassOpacity);
                     }
                 }
-                case "keystrokes" -> drawKeystrokes(context, widget, client, state);
-                case "armor" -> drawArmor(context, widget, client, state.config().client.armorNumericDurability);
-                case "effects" -> drawEffects(context, widget, client, nativeStyle);
-                case "cooldowns" -> drawCooldowns(context, widget, client, nativeStyle);
-                case "pvp_items" -> drawPvpItems(context, widget, client, state.config().client);
-                case "target_hud" -> drawTargetHud(context, widget, client, state, nowMs);
+                case "keystrokes" -> drawKeystrokes(context, widget, width, height, client, cfg.keystrokesShowCps, nativeStyle, glassOpacity, false);
+                case "armor" -> drawArmor(context, widget, width, height, cfg.armorNumericDurability, nativeStyle, glassOpacity, false);
+                case "effects" -> drawEffects(context, widget, width, height, nativeStyle, glassOpacity, false);
+                case "cooldowns" -> drawCooldowns(context, widget, width, height, nativeStyle, glassOpacity, false);
+                case "pvp_items" -> drawPvpItems(context, widget, width, height, cfg, nativeStyle, glassOpacity, false);
+                case "target_hud" -> drawTargetHud(context, widget, width, height, client, state, nowMs, nativeStyle, glassOpacity, false);
                 default -> {
                 }
             }
         }
 
-        drawStatusBadges(context, client, state, width, nativeStyle);
+        drawStatusBadges(context, client, state, width, nativeStyle, glassOpacity);
 
         String notice = state.activeNotice();
         if (notice != null) {
-            drawNotice(context, notice, width, nativeStyle);
+            drawNotice(context, notice, width, nativeStyle, glassOpacity);
         }
     }
+
+    /**
+     * Renders a live widget preview inside {@link dev.jayver.client.fabric26.screen.JayverHudEditorScreen},
+     * using crisp sample values whenever a dynamic widget is currently inactive.
+     */
+    public void renderPreview(GuiGraphicsExtractor context, Minecraft client, JayverClientState state,
+                              HudWidget widget, int screenW, int screenH) {
+        updateFrameDt();
+        var cfg = state.config().client;
+        boolean nativeStyle = cfg.hudStyle != JayverConfig.HudStyle.PILL;
+        float glassOpacity = cfg.hudGlassOpacity;
+        TelemetrySnapshot snapshot = state.telemetry().snapshot();
+        ServerData server = client != null ? client.getCurrentServer() : null;
+        long nowMs = System.currentTimeMillis();
+
+        switch (widget.id()) {
+            case "fps" -> {
+                String text = formatFps(snapshot, cfg.showFpsLow);
+                drawSingleLine(context, widget, screenW, screenH, text, cachedFpsComp, cachedFpsPillW, nativeStyle, glassOpacity);
+            }
+            case "coords" -> {
+                String text = (client != null && client.player != null)
+                        ? formatCoords(client, cfg.showCoordsBiome)
+                        : "XYZ: 128, 64, -256";
+                Component comp = (client != null && client.player != null) ? cachedCoordsComp : Theme.ui(text);
+                int pw = (client != null && client.player != null) ? cachedCoordsPillW : Theme.uiWidth(text) + 12;
+                drawSingleLine(context, widget, screenW, screenH, text, comp, pw, nativeStyle, glassOpacity);
+            }
+            case "direction" -> {
+                String text = (client != null && client.player != null) ? formatDirection(client) : "Facing: N";
+                drawSingleLine(context, widget, screenW, screenH, text, cachedDirComp,
+                        Math.max(Theme.uiWidth(text) + 12, cachedDirPillW), nativeStyle, glassOpacity);
+            }
+            case "frame_time" -> {
+                String text = formatFrameTime(snapshot);
+                drawSingleLine(context, widget, screenW, screenH, text, cachedFrameComp, cachedFramePillW, nativeStyle, glassOpacity);
+            }
+            case "ping" -> {
+                String text = server != null ? formatPing(server) : "28 ms";
+                Component comp = server != null ? cachedPingComp : Theme.ui(text);
+                int pw = server != null ? cachedPingPillW : Theme.uiWidth(text) + 12;
+                drawSingleLine(context, widget, screenW, screenH, text, comp, pw, nativeStyle, glassOpacity);
+            }
+            case "cps" -> {
+                String text = formatCps(state);
+                drawSingleLine(context, widget, screenW, screenH, text, cachedCpsComp, cachedCpsPillW, nativeStyle, glassOpacity);
+            }
+            case "clock" -> {
+                String text = syncClockComp();
+                drawSingleLine(context, widget, screenW, screenH, text, cachedClockComp, cachedClockPillW, nativeStyle, glassOpacity);
+            }
+            case "combo" -> {
+                int combo = state.combat().combo(nowMs);
+                String text = formatCombo(combo > 0 ? combo : 4);
+                drawSingleLine(context, widget, screenW, screenH, text, cachedComboComp, cachedComboPillW, nativeStyle, glassOpacity);
+            }
+            case "reach" -> {
+                double r = state.combat().hasRecentReach(nowMs) ? state.combat().lastReachBlocks() : 2.84;
+                String text = formatReach(r);
+                drawSingleLine(context, widget, screenW, screenH, text, cachedReachComp, cachedReachPillW, nativeStyle, glassOpacity);
+            }
+            case "keystrokes" -> drawKeystrokes(context, widget, screenW, screenH, client, cfg.keystrokesShowCps, nativeStyle, glassOpacity, true);
+            case "armor" -> drawArmor(context, widget, screenW, screenH, cfg.armorNumericDurability, nativeStyle, glassOpacity, true);
+            case "effects" -> drawEffects(context, widget, screenW, screenH, nativeStyle, glassOpacity, true);
+            case "cooldowns" -> drawCooldowns(context, widget, screenW, screenH, nativeStyle, glassOpacity, true);
+            case "pvp_items" -> drawPvpItems(context, widget, screenW, screenH, cfg, nativeStyle, glassOpacity, true);
+            case "target_hud" -> drawTargetHud(context, widget, screenW, screenH, client, state, nowMs, nativeStyle, glassOpacity, true);
+            default -> {
+            }
+        }
+    }
+
+    private void updateFrameDt() {
+        long nowNs = System.nanoTime();
+        if (lastRenderNs != 0L) {
+            frameDt = (float) Math.max(0.0, Math.min(0.25, (nowNs - lastRenderNs) / 1.0e9));
+        }
+        lastRenderNs = nowNs;
+    }
+
+    // ------------------------------------------------------------------
+    // Zero-allocation cached string/Component formatters
+    // ------------------------------------------------------------------
 
     private String formatFps(TelemetrySnapshot snapshot, boolean showLow) {
         int fps = (int) Math.round(snapshot.fps());
@@ -147,7 +314,14 @@ public final class HudRenderer {
             cachedFps = fps;
             cachedShowFpsLow = showLow;
             cachedFpsLow = low;
-            cachedFpsText = showLow ? fps + " FPS  \u00b7  1% " + low : fps + " FPS";
+            sb.setLength(0);
+            sb.append(fps).append(" FPS");
+            if (showLow) {
+                sb.append("  \u00b7  1% ").append(low);
+            }
+            cachedFpsText = sb.toString();
+            cachedFpsComp = Theme.ui(cachedFpsText);
+            cachedFpsPillW = Theme.textRenderer().width(cachedFpsComp) + 12;
         }
         return cachedFpsText;
     }
@@ -157,7 +331,7 @@ public final class HudRenderer {
         int bx = (int) Math.floor(player.getX());
         int by = (int) Math.floor(player.getY());
         int bz = (int) Math.floor(player.getZ());
-        String biome = showBiome ? biomeName(client) : null;
+        String biome = showBiome ? cache.biomeName() : null;
         if (bx != cachedX || by != cachedY || bz != cachedZ
                 || showBiome != cachedShowBiome
                 || (showBiome && !Objects.equals(biome, cachedBiome))) {
@@ -166,8 +340,14 @@ public final class HudRenderer {
             cachedZ = bz;
             cachedShowBiome = showBiome;
             cachedBiome = biome;
-            String xyz = "XYZ: " + bx + ", " + by + ", " + bz;
-            cachedCoordsText = biome == null ? xyz : xyz + "  \u00b7  " + biome;
+            sb.setLength(0);
+            sb.append("XYZ: ").append(bx).append(", ").append(by).append(", ").append(bz);
+            if (biome != null) {
+                sb.append("  \u00b7  ").append(biome);
+            }
+            cachedCoordsText = sb.toString();
+            cachedCoordsComp = Theme.ui(cachedCoordsText);
+            cachedCoordsPillW = Theme.textRenderer().width(cachedCoordsComp) + 12;
         }
         return cachedCoordsText;
     }
@@ -178,6 +358,8 @@ public final class HudRenderer {
         if (idx != cachedDirIndex) {
             cachedDirIndex = idx;
             cachedDirText = "Facing: " + CARDINALS[idx];
+            cachedDirComp = Theme.ui(cachedDirText);
+            cachedDirPillW = Theme.textRenderer().width(cachedDirComp) + 12;
         }
         return cachedDirText;
     }
@@ -186,7 +368,11 @@ public final class HudRenderer {
         int tenths = (int) Math.round(snapshot.frameTimeMs() * 10.0);
         if (tenths != cachedFrameTenths) {
             cachedFrameTenths = tenths;
-            cachedFrameText = (tenths / 10) + "." + Math.abs(tenths % 10) + " ms";
+            sb.setLength(0);
+            sb.append(tenths / 10).append('.').append(Math.abs(tenths % 10)).append(" ms");
+            cachedFrameText = sb.toString();
+            cachedFrameComp = Theme.ui(cachedFrameText);
+            cachedFramePillW = Theme.textRenderer().width(cachedFrameComp) + 12;
         }
         return cachedFrameText;
     }
@@ -198,6 +384,8 @@ public final class HudRenderer {
             cachedLocalPing = local;
             cachedPing = ping;
             cachedPingText = local ? "Local" : ping + " ms";
+            cachedPingComp = Theme.ui(cachedPingText);
+            cachedPingPillW = Theme.textRenderer().width(cachedPingComp) + 12;
         }
         return cachedPingText;
     }
@@ -208,7 +396,11 @@ public final class HudRenderer {
         if (l != cachedLmb || r != cachedRmb) {
             cachedLmb = l;
             cachedRmb = r;
-            cachedCpsText = l + " | " + r;
+            sb.setLength(0);
+            sb.append(l).append(" | ").append(r);
+            cachedCpsText = sb.toString();
+            cachedCpsComp = Theme.ui(cachedCpsText);
+            cachedCpsPillW = Theme.textRenderer().width(cachedCpsComp) + 12;
         }
         return cachedCpsText;
     }
@@ -217,6 +409,8 @@ public final class HudRenderer {
         if (combo != cachedCombo) {
             cachedCombo = combo;
             cachedComboText = combo + " Combo";
+            cachedComboComp = Theme.ui(cachedComboText);
+            cachedComboPillW = Theme.textRenderer().width(cachedComboComp) + 12;
         }
         return cachedComboText;
     }
@@ -225,377 +419,453 @@ public final class HudRenderer {
         int centi = (int) Math.round(blocks * 100.0);
         if (centi != cachedReachCenti) {
             cachedReachCenti = centi;
-            cachedReachText = String.format(Locale.ROOT, "%.2f blocks", centi / 100.0);
+            int whole = centi / 100;
+            int frac = Math.abs(centi % 100);
+            sb.setLength(0);
+            sb.append(whole).append('.');
+            if (frac < 10) sb.append('0');
+            sb.append(frac).append(" blocks");
+            cachedReachText = sb.toString();
+            cachedReachComp = Theme.ui(cachedReachText);
+            cachedReachPillW = Theme.textRenderer().width(cachedReachComp) + 12;
         }
         return cachedReachText;
     }
 
-    private String formatClock(boolean clock24h) {
-        LocalTime now = LocalTime.now();
-        int minKey = now.getHour() * 60 + now.getMinute();
-        if (minKey != cachedClockMinute || clock24h != cachedClock24h) {
-            cachedClockMinute = minKey;
-            cachedClock24h = clock24h;
-            cachedClockText = now.format(clock24h ? CLOCK_24 : CLOCK_12);
+    private String syncClockComp() {
+        String text = cache.clockText;
+        if (!text.equals(lastCachedClockText)) {
+            lastCachedClockText = text;
+            cachedClockComp = Theme.ui(text);
+            cachedClockPillW = Theme.textRenderer().width(cachedClockComp) + 12;
         }
-        return cachedClockText;
+        return text;
     }
 
-    private void drawSingleLine(GuiGraphicsExtractor context, HudWidget widget, String text, boolean nativeStyle) {
+    // ------------------------------------------------------------------
+    // Unified widget rendering
+    // ------------------------------------------------------------------
+
+    private void drawSingleLine(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                                String text, Component uiComp, int pillWidth,
+                                boolean nativeStyle, float glassOpacity) {
         float scale = (float) widget.scale();
         var matrices = context.pose();
         matrices.pushMatrix();
-        matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        matrices.translate(widget.pixelX(screenW), widget.pixelY(screenH));
         matrices.scale(scale, scale);
 
         if (nativeStyle) {
             context.text(Theme.textRenderer(), text, 0, 0, 0xFFFFFFFF, true);
         } else {
-            int pillWidth = Theme.uiWidth(text) + 12;
-            Theme.hudPill(context, 0, 0, pillWidth, 14);
-            Theme.ui(context, text, 6, 3, Theme.TEXT_PRIMARY);
+            JayverFx.hudGlass(context, 0, 0, pillWidth, 14, glassOpacity);
+            Theme.ui(context, uiComp, 6, 3, Theme.TEXT_PRIMARY);
         }
         matrices.popMatrix();
     }
 
-    // ------------------------------------------------------------------
-    // PvP Widgets
-    // ------------------------------------------------------------------
+    private void drawKeystrokes(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                                Minecraft client, boolean showCps, boolean nativeStyle,
+                                float glassOpacity, boolean preview) {
+        boolean hasOpts = client != null && client.options != null;
+        boolean w = preview ? false : (hasOpts && client.options.keyUp.isDown());
+        boolean a = preview ? false : (hasOpts && client.options.keyLeft.isDown());
+        boolean s = preview ? false : (hasOpts && client.options.keyDown.isDown());
+        boolean d = preview ? false : (hasOpts && client.options.keyRight.isDown());
+        boolean lmb = preview ? false : (hasOpts && client.options.keyAttack.isDown());
+        boolean rmb = preview ? false : (hasOpts && client.options.keyUse.isDown());
+        boolean space = preview ? false : (hasOpts && client.options.keyJump.isDown());
 
-    private void drawKeystrokes(GuiGraphicsExtractor context, HudWidget widget, Minecraft client, JayverClientState state) {
-        boolean w = client.options.keyUp.isDown();
-        boolean a = client.options.keyLeft.isDown();
-        boolean s = client.options.keyDown.isDown();
-        boolean d = client.options.keyRight.isDown();
-        boolean lmb = client.options.keyAttack.isDown();
-        boolean rmb = client.options.keyUse.isDown();
-        boolean space = client.options.keyJump.isDown();
-        boolean showCps = state.config().client.keystrokesShowCps;
+        // Smooth exponential fade instead of binary snap.
+        float factor = (float) (1.0 - Math.exp(-frameDt / KEY_TAU_SEC));
+        keyAnim[0] += ((w ? 1.0f : 0.0f) - keyAnim[0]) * factor;
+        keyAnim[1] += ((a ? 1.0f : 0.0f) - keyAnim[1]) * factor;
+        keyAnim[2] += ((s ? 1.0f : 0.0f) - keyAnim[2]) * factor;
+        keyAnim[3] += ((d ? 1.0f : 0.0f) - keyAnim[3]) * factor;
+        keyAnim[4] += ((lmb ? 1.0f : 0.0f) - keyAnim[4]) * factor;
+        keyAnim[5] += ((rmb ? 1.0f : 0.0f) - keyAnim[5]) * factor;
+        keyAnim[6] += ((space ? 1.0f : 0.0f) - keyAnim[6]) * factor;
 
         float scale = (float) widget.scale();
         var matrices = context.pose();
         matrices.pushMatrix();
-        matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        matrices.translate(widget.pixelX(screenW), widget.pixelY(screenH));
         matrices.scale(scale, scale);
 
         int col2 = KEY_PAD + KEY_W + KEY_GAP;
         int col3 = KEY_PAD + 2 * (KEY_W + KEY_GAP);
-        wideKey(context, col2, KEY_PAD, KEY_W, KEY_H, "W", null, w);
-        wideKey(context, KEY_PAD, KEY_PAD + KEY_H + KEY_GAP, KEY_W, KEY_H, "A", null, a);
-        wideKey(context, col2, KEY_PAD + KEY_H + KEY_GAP, KEY_W, KEY_H, "S", null, s);
-        wideKey(context, col3, KEY_PAD + KEY_H + KEY_GAP, KEY_W, KEY_H, "D", null, d);
+        float baseAlpha = nativeStyle ? 0.56f : glassOpacity;
+
+        wideKey(context, col2, KEY_PAD, KEY_W, KEY_H, "W", null, keyAnim[0], baseAlpha);
+        wideKey(context, KEY_PAD, KEY_PAD + KEY_H + KEY_GAP, KEY_W, KEY_H, "A", null, keyAnim[1], baseAlpha);
+        wideKey(context, col2, KEY_PAD + KEY_H + KEY_GAP, KEY_W, KEY_H, "S", null, keyAnim[2], baseAlpha);
+        wideKey(context, col3, KEY_PAD + KEY_H + KEY_GAP, KEY_W, KEY_H, "D", null, keyAnim[3], baseAlpha);
 
         int row3 = KEY_PAD + 2 * (KEY_H + KEY_GAP);
         int mbH = showCps ? 18 : 14;
-        String lSub = showCps ? state.clicks().leftCps() + " CPS" : null;
-        String rSub = showCps ? state.clicks().rightCps() + " CPS" : null;
-        wideKey(context, KEY_PAD, row3, 31, mbH, "LMB", lSub, lmb);
-        wideKey(context, KEY_PAD + 33, row3, 31, mbH, "RMB", rSub, rmb);
+        String lSub = showCps ? (preview ? "8 CPS" : cache.leftCpsText) : null;
+        String rSub = showCps ? (preview ? "6 CPS" : cache.rightCpsText) : null;
+        wideKey(context, KEY_PAD, row3, 31, mbH, "LMB", lSub, keyAnim[4], baseAlpha);
+        wideKey(context, KEY_PAD + 33, row3, 31, mbH, "RMB", rSub, keyAnim[5], baseAlpha);
 
         int row4 = row3 + mbH + KEY_GAP;
-        wideKey(context, KEY_PAD, row4, 64, 10, "", null, space);
-        context.fill(KEY_PAD + 18, row4 + 4, KEY_PAD + 46, row4 + 5, space ? 0xFF0B0C10 : 0xFFA8B0BF);
+        wideKey(context, KEY_PAD, row4, 64, 10, "", null, keyAnim[6], baseAlpha);
+        int barColor = Ease.lerpColor(0xB8FFFFFF, 0xFF0C0F15, keyAnim[6]);
+        context.fill(KEY_PAD + 18, row4 + 4, KEY_PAD + 46, row4 + 5, barColor);
 
         matrices.popMatrix();
     }
 
-    private void wideKey(GuiGraphicsExtractor context, int x, int y, int w, int h, String label, String sub, boolean down) {
-        context.fill(x, y, x + w, y + h, 0xCC0B0C10);
-        context.fill(x + 1, y + 1, x + w - 1, y + h - 1, down ? 0xE6FFFFFF : 0xA6171A21);
-        int fg = down ? 0xFF0B0C10 : 0xFFFFFFFF;
+    private void wideKey(GuiGraphicsExtractor context, int x, int y, int w, int h,
+                         String label, String sub, float pressT, float baseOpacity) {
+        int baseFillA = Math.round(Math.max(0.18f, Math.min(0.92f, baseOpacity)) * 255.0f);
+        int idleFill = (baseFillA << 24) | 0x0C0F15;
+        int fill = Ease.lerpColor(idleFill, 0xE6F4F5F7, pressT);
+        int topBorder = Ease.lerpColor(0x2BFFFFFF, 0x90FFFFFF, pressT);
+        int botBorder = Ease.lerpColor(0x10FFFFFF, 0x55FFFFFF, pressT);
+        JayverFx.hudGlassCustom(context, x, y, w, h, 3.0f, fill, topBorder, botBorder);
+
+        if (label.isEmpty()) {
+            return;
+        }
+        int fg = Ease.lerpColor(0xFFFFFFFF, 0xFF0C0F15, pressT);
+        boolean shadow = pressT < 0.35f;
         Font font = Theme.textRenderer();
-        if (!label.isEmpty()) {
-            if (sub != null) {
-                context.text(font, label, x + (w - font.width(label)) / 2, y + 2, fg, !down);
-                int sw = font.width(sub);
-                matricesSmallText(context, font, sub, x + w / 2, y + 11, down ? 0xFF333333 : 0xFFA8B0BF, sw);
-            } else {
-                context.text(font, label, x + (w - font.width(label)) / 2, y + (h - 7) / 2, fg, !down);
-            }
+        if (sub != null) {
+            context.text(font, label, x + (w - font.width(label)) / 2, y + 2, fg, shadow);
+            int subColor = Ease.lerpColor(0xFFA8B0BF, 0xFF282E3A, pressT);
+            int sw = font.width(sub);
+            var m = context.pose();
+            m.pushMatrix();
+            m.translate(x + w * 0.5f, y + 11);
+            m.scale(0.62f, 0.62f);
+            context.text(font, sub, -sw / 2, 0, subColor, false);
+            m.popMatrix();
+        } else {
+            context.text(font, label, x + (w - font.width(label)) / 2, y + (h - 7) / 2, fg, shadow);
         }
     }
 
-    private void matricesSmallText(GuiGraphicsExtractor context, Font font, String text, int centerX, int y, int color, int tw) {
-        var m = context.pose();
-        m.pushMatrix();
-        m.translate(centerX, y);
-        m.scale(0.62f, 0.62f);
-        context.text(font, text, -tw / 2, 0, color, false);
-        m.popMatrix();
-    }
-
-    private void drawArmor(GuiGraphicsExtractor context, HudWidget widget, Minecraft client, boolean numericDur) {
-        var player = client.player;
-        ItemStack[] slots = {
-                player.getItemBySlot(EquipmentSlot.MAINHAND),
-                player.getItemBySlot(EquipmentSlot.HEAD),
-                player.getItemBySlot(EquipmentSlot.CHEST),
-                player.getItemBySlot(EquipmentSlot.LEGS),
-                player.getItemBySlot(EquipmentSlot.FEET)
-        };
-        int present = 0;
-        for (ItemStack stack : slots) {
-            if (stack != null && !stack.isEmpty()) present++;
-        }
-        if (present == 0) {
+    private void drawArmor(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                           boolean numericDur, boolean nativeStyle, float glassOpacity, boolean preview) {
+        ItemStack[] slots = cache.armorSlots;
+        boolean useSample = preview && cache.armorPresentCount == 0;
+        if (useSample) {
+            slots = ensurePreviewArmor();
+        } else if (cache.armorPresentCount == 0) {
             return;
         }
 
         float scale = (float) widget.scale();
         var matrices = context.pose();
         matrices.pushMatrix();
-        matrices.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        matrices.translate(widget.pixelX(screenW), widget.pixelY(screenH));
         matrices.scale(scale, scale);
 
         Font fonts = Theme.textRenderer();
-        int slot = 0;
-        for (ItemStack stack : slots) {
+        if (!nativeStyle) {
+            int count = useSample ? slots.length : cache.armorPresentCount;
+            JayverFx.hudGlass(context, -3, -2, count * 22 + 2, numericDur ? 27 : 22, glassOpacity);
+        }
+
+        int col = 0;
+        for (int i = 0; i < slots.length; i++) {
+            ItemStack stack = slots[i];
             if (stack == null || stack.isEmpty()) continue;
-            int x = slot * 22;
+            int x = col * 22;
             context.item(stack, x, 0);
-            if (stack.isDamaged() && stack.getMaxDamage() > 0) {
-                int remain = stack.getMaxDamage() - stack.getDamageValue();
-                float ratio = (float) remain / stack.getMaxDamage();
+            float ratio = useSample ? (i == 1 ? 0.72f : (i == 2 ? 0.45f : 0.88f)) : cache.armorRatio[i];
+            int remain = useSample ? Math.round(ratio * 400) : cache.armorRemain[i];
+            if (useSample || remain >= 0) {
                 int barColor = ratio > 0.5f ? 0xFF4ADE80 : (ratio > 0.2f ? 0xFFFBBF24 : 0xFFF87171);
                 if (numericDur) {
-                    String num = Integer.toString(remain);
-                    context.text(fonts, num, x + 8 - fonts.width(num) / 2, 16, barColor, true);
+                    String num = useSample ? "312" : cache.armorDurStrings[i];
+                    if (num != null) {
+                        context.text(fonts, num, x + 8 - fonts.width(num) / 2, 16, barColor, true);
+                    }
                 } else {
                     int fillW = Math.max(1, Math.round(16 * ratio));
                     context.fill(x, 16, x + 16, 18, 0xCC0B0C10);
                     context.fill(x, 16, x + fillW, 18, barColor);
                 }
             }
-            slot++;
+            col++;
         }
         matrices.popMatrix();
     }
 
-    private void drawEffects(GuiGraphicsExtractor context, HudWidget widget, Minecraft client, boolean nativeStyle) {
-        var active = client.player.getActiveEffects();
-        if (active.isEmpty()) {
-            return;
+    private void drawEffects(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                             boolean nativeStyle, float glassOpacity, boolean preview) {
+        int count = cache.effectCount;
+        String[] lines = cache.effectLines;
+        int[] colors = cache.effectColors;
+        if (count == 0) {
+            if (!preview) return;
+            count = PREVIEW_EFFECTS.length;
+            lines = PREVIEW_EFFECTS;
+            colors = PREVIEW_EFFECT_COLORS;
         }
-        List<net.minecraft.world.effect.MobEffectInstance> effects = new ArrayList<>(active);
-        effects.sort(Comparator.comparingInt(net.minecraft.world.effect.MobEffectInstance::getDuration));
+
         float scale = (float) widget.scale();
         var m = context.pose();
         Font font = Theme.textRenderer();
         m.pushMatrix();
-        m.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        m.translate(widget.pixelX(screenW), widget.pixelY(screenH));
         m.scale(scale, scale);
 
         int y = 0;
-        int shown = 0;
-        for (var effect : effects) {
-            if (shown >= 6) break;
-            String name = effect.getEffect().value().getDisplayName().getString();
-            int amp = effect.getAmplifier();
-            int dur = effect.getDuration();
-            boolean low = dur >= 0 && dur < 200; // < 10s
-            String timer = dur < 0 ? "\u221e" : formatTime(dur);
-            String line = name + (amp > 0 ? " " + roman(amp + 1) : "") + "  " + timer;
-            int color = low ? (dur < 100 ? 0xFFF87171 : 0xFFFBBF24) : 0xFFFFFFFF;
+        for (int i = 0; i < count; i++) {
+            String line = lines[i];
+            int color = colors[i];
             if (nativeStyle) {
                 context.text(font, line, 0, y, color, true);
+                y += 10;
             } else {
-                Theme.hudPill(context, 0, y, font.width(line) + 10, 12);
+                JayverFx.hudGlass(context, 0, y, font.width(line) + 10, 12, glassOpacity);
                 context.text(font, line, 5, y + 2, color, true);
+                y += 14;
             }
-            y += nativeStyle ? 10 : 14;
-            shown++;
         }
         m.popMatrix();
     }
 
-    private void drawCooldowns(GuiGraphicsExtractor context, HudWidget widget, Minecraft client, boolean nativeStyle) {
-        var cooldowns = client.player.getCooldowns();
+    private void drawCooldowns(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                               boolean nativeStyle, float glassOpacity, boolean preview) {
         Font font = Theme.textRenderer();
         float scale = (float) widget.scale();
         var m = context.pose();
+
+        if (cache.activeCooldownCount == 0 && !preview) {
+            return;
+        }
+        m.pushMatrix();
+        m.translate(widget.pixelX(screenW), widget.pixelY(screenH));
+        m.scale(scale, scale);
+
         int y = 0;
-        boolean started = false;
-        for (int i = 0; i < COOLDOWN_ITEMS.length; i++) {
-            ItemStack probe = new ItemStack(COOLDOWN_ITEMS[i]);
-            float pct = cooldowns.getCooldownPercent(probe, 0.0f);
-            if (pct <= 0.0f) continue;
-            if (!started) {
-                m.pushMatrix();
-                m.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
-                m.scale(scale, scale);
-                started = true;
+        if (cache.activeCooldownCount == 0) {
+            for (String sample : PREVIEW_COOLDOWNS) {
+                if (!nativeStyle) {
+                    JayverFx.hudGlass(context, 0, y, 88, 12, glassOpacity);
+                    context.text(font, sample, 5, y + 2, 0xFFFBBF24, true);
+                    y += 14;
+                } else {
+                    context.text(font, sample, 0, y, 0xFFFBBF24, true);
+                    y += 11;
+                }
             }
-            String text = COOLDOWN_LABELS[i] + "  " + Math.round(pct * 100) + "%";
-            if (!nativeStyle) {
-                Theme.hudPill(context, 0, y, 88, 12);
-                context.text(font, text, 5, y + 2, 0xFFFBBF24, true);
-            } else {
-                context.text(font, text, 0, y, 0xFFFBBF24, true);
+        } else {
+            for (int i = 0; i < HudTickCache.COOLDOWN_COUNT; i++) {
+                if (cache.cooldownPcts[i] <= 0.0f) continue;
+                String text = cache.cooldownTexts[i];
+                if (!nativeStyle) {
+                    JayverFx.hudGlass(context, 0, y, 88, 12, glassOpacity);
+                    context.text(font, text, 5, y + 2, 0xFFFBBF24, true);
+                    y += 14;
+                } else {
+                    context.text(font, text, 0, y, 0xFFFBBF24, true);
+                    y += 11;
+                }
             }
-            y += 11;
         }
-        if (started) {
-            m.popMatrix();
-        }
+        m.popMatrix();
     }
 
-    private void drawPvpItems(GuiGraphicsExtractor context, HudWidget widget, Minecraft client,
-                              JayverConfig.ClientSettings cfg) {
-        var inv = client.player.getInventory();
-        int totems = 0, gapples = 0, pearls = 0, arrows = 0, crystals = 0;
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack stack = inv.getItem(i);
-            if (stack.isEmpty()) continue;
-            int count = stack.getCount();
-            if (stack.is(Items.TOTEM_OF_UNDYING)) totems += count;
-            else if (stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE)) gapples += count;
-            else if (stack.is(Items.ENDER_PEARL)) pearls += count;
-            else if (stack.is(Items.ARROW) || stack.is(Items.SPECTRAL_ARROW) || stack.is(Items.TIPPED_ARROW)) arrows += count;
-            else if (stack.is(Items.END_CRYSTAL)) crystals += count;
-        }
-
+    private void drawPvpItems(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                              JayverConfig.ClientSettings cfg, boolean nativeStyle,
+                              float glassOpacity, boolean preview) {
+        ItemStack[] probes = HudTickCache.pvpProbes();
         float scale = (float) widget.scale();
         var m = context.pose();
         m.pushMatrix();
-        m.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        m.translate(widget.pixelX(screenW), widget.pixelY(screenH));
         m.scale(scale, scale);
 
+        int shown = 0;
+        if (cfg.pvpItemsTotems) shown++;
+        if (cfg.pvpItemsGapples) shown++;
+        if (cfg.pvpItemsPearls) shown++;
+        if (cfg.pvpItemsArrows) shown++;
+        if (cfg.pvpItemsCrystals) shown++;
+        if (!nativeStyle && shown > 0) {
+            JayverFx.hudGlass(context, -3, -2, shown * 20 + 2, 20, glassOpacity);
+        }
+
         int x = 0;
-        x = drawItemCount(context, cfg.pvpItemsTotems, Items.TOTEM_OF_UNDYING, totems, x);
-        x = drawItemCount(context, cfg.pvpItemsGapples, Items.GOLDEN_APPLE, gapples, x);
-        x = drawItemCount(context, cfg.pvpItemsPearls, Items.ENDER_PEARL, pearls, x);
-        x = drawItemCount(context, cfg.pvpItemsArrows, Items.ARROW, arrows, x);
-        drawItemCount(context, cfg.pvpItemsCrystals, Items.END_CRYSTAL, crystals, x);
+        x = drawItemCount(context, cfg.pvpItemsTotems, probes[0], preview ? 4 : cache.pvpCounts[0],
+                preview ? PREVIEW_PVP_COUNTS[0] : cache.pvpCountStrings[0], x);
+        x = drawItemCount(context, cfg.pvpItemsGapples, probes[1], preview ? 16 : cache.pvpCounts[1],
+                preview ? PREVIEW_PVP_COUNTS[1] : cache.pvpCountStrings[1], x);
+        x = drawItemCount(context, cfg.pvpItemsPearls, probes[2], preview ? 8 : cache.pvpCounts[2],
+                preview ? PREVIEW_PVP_COUNTS[2] : cache.pvpCountStrings[2], x);
+        x = drawItemCount(context, cfg.pvpItemsArrows, probes[3], preview ? 64 : cache.pvpCounts[3],
+                preview ? PREVIEW_PVP_COUNTS[3] : cache.pvpCountStrings[3], x);
+        drawItemCount(context, cfg.pvpItemsCrystals, probes[4], preview ? 32 : cache.pvpCounts[4],
+                preview ? PREVIEW_PVP_COUNTS[4] : cache.pvpCountStrings[4], x);
 
         m.popMatrix();
     }
 
-    private int drawItemCount(GuiGraphicsExtractor context, boolean enabled, Item item, int count, int x) {
+    private int drawItemCount(GuiGraphicsExtractor context, boolean enabled, ItemStack probe,
+                              int count, String txt, int x) {
         if (!enabled) return x;
-        context.item(new ItemStack(item), x, 0);
-        String txt = Integer.toString(count);
+        context.item(probe, x, 0);
         Font font = Theme.textRenderer();
         context.text(font, txt, x + 17 - font.width(txt), 9, count == 0 ? 0xFFF87171 : 0xFFFFFFFF, true);
         return x + 20;
     }
 
-    private void drawTargetHud(GuiGraphicsExtractor context, HudWidget widget, Minecraft client,
-                               JayverClientState state, long nowMs) {
-        int id = state.combat().activeTargetId(nowMs);
-        if (id < 0 || client.level == null) return;
-        Entity target = client.level.getEntity(id);
-        if (!(target instanceof AbstractClientPlayer player) || player.isInvisible()) return;
+    private void drawTargetHud(GuiGraphicsExtractor context, HudWidget widget, int screenW, int screenH,
+                               Minecraft client, JayverClientState state, long nowMs,
+                               boolean nativeStyle, float glassOpacity, boolean preview) {
+        AbstractClientPlayer player = null;
+        if (client != null && client.level != null) {
+            int id = state.combat().activeTargetId(nowMs);
+            if (id >= 0) {
+                Entity target = client.level.getEntity(id);
+                if (target instanceof AbstractClientPlayer p && !p.isInvisible()) {
+                    player = p;
+                }
+            }
+        }
+        if (player == null && !preview) {
+            lastTargetEntityId = -1;
+            return;
+        }
+
+        int targetId = player != null ? player.getId() : -999;
+        float maxHp = player != null ? Math.max(1.0f, player.getMaxHealth()) : 20.0f;
+        float hp = player != null ? player.getHealth() : 14.5f;
+        float abs = player != null ? player.getAbsorptionAmount() : 4.0f;
+        float rawHpRatio = Math.max(0.0f, Math.min(1.0f, hp / maxHp));
+        float rawAbsRatio = Math.max(0.0f, Math.min(1.0f, abs / maxHp));
+
+        if (targetId != lastTargetEntityId) {
+            lastTargetEntityId = targetId;
+            targetHpRatio = rawHpRatio;
+            targetLagRatio = rawHpRatio;
+            targetAbsRatio = rawAbsRatio;
+        } else {
+            float hpFactor = (float) (1.0 - Math.exp(-frameDt / TARGET_HP_TAU_SEC));
+            float lagFactor = (float) (1.0 - Math.exp(-frameDt / TARGET_LAG_TAU_SEC));
+            targetHpRatio += (rawHpRatio - targetHpRatio) * hpFactor;
+            targetAbsRatio += (rawAbsRatio - targetAbsRatio) * hpFactor;
+            if (rawHpRatio < targetLagRatio) {
+                targetLagRatio += (rawHpRatio - targetLagRatio) * lagFactor;
+            } else {
+                targetLagRatio = targetHpRatio;
+            }
+        }
+
+        int hpTenths = Math.round((hp + abs) * 10.0f);
+        boolean hasAbs = abs > 0.0f;
+        if (hpTenths != cachedTargetHpTenths || hasAbs != cachedTargetHasAbs) {
+            cachedTargetHpTenths = hpTenths;
+            cachedTargetHasAbs = hasAbs;
+            sb.setLength(0);
+            sb.append(hpTenths / 10).append('.').append(Math.abs(hpTenths % 10)).append(" HP");
+            cachedTargetHpText = sb.toString();
+        }
+
+        Font font = Theme.textRenderer();
+        if (targetId != cachedTargetEntityIdForName) {
+            cachedTargetEntityIdForName = targetId;
+            cachedTargetName = player != null
+                    ? font.plainSubstrByWidth(player.getName().getString(), 88)
+                    : "Opponent";
+        }
 
         int w = 128;
         int h = 36;
         float scale = (float) widget.scale();
         var m = context.pose();
         m.pushMatrix();
-        m.translate(widget.pixelX(windowWidth()), widget.pixelY(windowHeight()));
+        m.translate(widget.pixelX(screenW), widget.pixelY(screenH));
         m.scale(scale, scale);
 
-        Theme.bevelPanel(context, 0, 0, w, h, 0xD9171A21);
-        PlayerFaceExtractor.extractRenderState(context, player.getSkin(), 5, 5, 24);
+        // Unified rounded smoked-glass surface (replaces blocky Theme.bevelPanel).
+        JayverFx.hudGlass(context, 0, 0, w, h, nativeStyle ? Math.max(0.62f, glassOpacity) : glassOpacity);
 
-        Font font = Theme.textRenderer();
-        String name = font.plainSubstrByWidth(player.getName().getString(), 88);
-        context.text(font, name, 34, 5, 0xFFFFFFFF, true);
+        var skin = player != null ? player.getSkin() : DefaultPlayerSkin.getDefaultSkin();
+        PlayerFaceExtractor.extractRenderState(context, skin, 6, 6, 24);
 
-        float hp = player.getHealth();
-        float maxHp = Math.max(1.0f, player.getMaxHealth());
-        float abs = player.getAbsorptionAmount();
-        String hpText = String.format(Locale.ROOT, "%.1f HP", hp + abs);
-        context.text(font, hpText, 34, 15, abs > 0 ? 0xFFFBBF24 : 0xFFA8B0BF, true);
+        context.text(font, cachedTargetName, 35, 6, 0xFFFFFFFF, true);
+        context.text(font, cachedTargetHpText, 35, 16, hasAbs ? 0xFFFBBF24 : 0xFFA8B0BF, true);
 
-        int barX = 34;
+        int barX = 35;
         int barY = 26;
-        int barW = 88;
-        float ratio = Math.max(0.0f, Math.min(1.0f, hp / maxHp));
-        context.fill(barX, barY, barX + barW, barY + 5, 0xFF0B0C10);
-        int fillColor = ratio > 0.5f ? 0xFF4ADE80 : (ratio > 0.25f ? 0xFFFBBF24 : 0xFFF87171);
-        context.fill(barX + 1, barY + 1, barX + 1 + Math.round((barW - 2) * ratio), barY + 4, fillColor);
+        int barW = 86;
+        JayverFx.roundedFill(context, barX, barY, barW, 5, 2.0f, 0xAA06080C);
+        int lagW = Math.round(barW * targetLagRatio);
+        if (lagW > 1) {
+            JayverFx.roundedFill(context, barX, barY, lagW, 5, 2.0f, 0x99F87171);
+        }
+        int fillW = Math.round(barW * targetHpRatio);
+        if (fillW > 1) {
+            int fillColor = targetHpRatio > 0.5f ? 0xFF34D399 : (targetHpRatio > 0.25f ? 0xFFFBBF24 : 0xFFF87171);
+            JayverFx.roundedFill(context, barX, barY, fillW, 5, 2.0f, fillColor);
+        }
+        if (targetAbsRatio > 0.01f) {
+            int absW = Math.max(2, Math.round(barW * targetAbsRatio));
+            JayverFx.roundedFill(context, barX, barY, Math.min(barW, absW), 2, 1.0f, 0xCCFBBF24);
+        }
 
         m.popMatrix();
     }
 
     private void drawStatusBadges(GuiGraphicsExtractor context, Minecraft client, JayverClientState state,
-                                  int width, boolean nativeStyle) {
+                                  int width, boolean nativeStyle, float glassOpacity) {
         Font fonts = Theme.textRenderer();
         int y = 26;
         if (state.toggleSprintModule().isEnabled() && client.player.isSprinting()) {
-            y = drawBadge(context, fonts, "[Sprinting (Toggled)]", width, y, nativeStyle);
+            y = drawBadge(context, fonts, "[Sprinting (Toggled)]", BADGE_SPRINT_COMP, width, y, nativeStyle, glassOpacity);
         }
         if (state.toggleSneakModule().isLatched()) {
-            drawBadge(context, fonts, "[Sneaking (Toggled)]", width, y, nativeStyle);
+            drawBadge(context, fonts, "[Sneaking (Toggled)]", BADGE_SNEAK_COMP, width, y, nativeStyle, glassOpacity);
         }
     }
 
-    private int drawBadge(GuiGraphicsExtractor context, Font fonts, String badge, int width, int y, boolean nativeStyle) {
+    private int drawBadge(GuiGraphicsExtractor context, Font fonts, String badge, Component comp,
+                          int width, int y, boolean nativeStyle, float glassOpacity) {
         if (nativeStyle) {
             int x = (width - fonts.width(badge)) / 2;
             context.text(fonts, badge, x, y, 0xFFFFFFFF, true);
             return y + 11;
         }
-        int pillWidth = Theme.uiWidth(badge) + 12;
+        int pillWidth = fonts.width(comp) + 12;
         int x = (width - pillWidth) / 2;
-        Theme.hudPill(context, x, y, pillWidth, 14);
-        Theme.ui(context, badge, x + 6, y + 3, Theme.TEXT_PRIMARY);
+        JayverFx.hudGlass(context, x, y, pillWidth, 14, glassOpacity);
+        Theme.ui(context, comp, x + 6, y + 3, Theme.TEXT_PRIMARY);
         return y + 17;
     }
 
-    private void drawNotice(GuiGraphicsExtractor context, String notice, int width, boolean nativeStyle) {
+    private void drawNotice(GuiGraphicsExtractor context, String notice, int width,
+                            boolean nativeStyle, float glassOpacity) {
+        Font fonts = Theme.textRenderer();
         if (nativeStyle) {
-            Font fonts = Theme.textRenderer();
             context.text(fonts, notice, (width - fonts.width(notice)) / 2, 8, 0xFFFBBF24, true);
-        } else {
-            int pillWidth = Theme.uiWidth(notice) + 16;
-            int x = (width - pillWidth) / 2;
-            Theme.hudPill(context, x, 6, pillWidth, 16);
-            Theme.ui(context, notice, x + 8, 10, Theme.TEXT_PRIMARY);
+            return;
         }
-    }
-
-    private static String formatTime(int ticks) {
-        int totalSeconds = Math.max(0, ticks / 20);
-        return String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60, totalSeconds % 60);
-    }
-
-    private static String roman(int value) {
-        return switch (Math.max(1, Math.min(5, value))) {
-            case 1 -> "I";
-            case 2 -> "II";
-            case 3 -> "III";
-            case 4 -> "IV";
-            default -> "V";
-        };
-    }
-
-    private static int windowWidth() {
-        return Minecraft.getInstance().getWindow().getGuiScaledWidth();
-    }
-
-    private static int windowHeight() {
-        return Minecraft.getInstance().getWindow().getGuiScaledHeight();
-    }
-
-    private static String biomeName(Minecraft client) {
-        if (client.level == null) return null;
-        return client.level.getBiome(client.player.blockPosition())
-                .unwrapKey()
-                .map(key -> key.identifier().toString())
-                .map(HudRenderer::titleCaseBiomePath)
-                .orElse(null);
-    }
-
-    private static String titleCaseBiomePath(String id) {
-        int colon = id.indexOf(':');
-        String path = colon >= 0 ? id.substring(colon + 1) : id;
-        StringBuilder pretty = new StringBuilder(path.length() + 4);
-        for (String word : path.split("_")) {
-            if (word.isEmpty()) continue;
-            if (pretty.length() > 0) pretty.append(' ');
-            pretty.append(Character.toUpperCase(word.charAt(0))).append(word, 1, word.length());
+        if (!notice.equals(lastNoticeText)) {
+            lastNoticeText = notice;
+            lastNoticeComp = Theme.ui(notice);
+            lastNoticeWidth = fonts.width(lastNoticeComp) + 16;
         }
-        return pretty.length() > 0 ? pretty.toString() : path;
+        int x = (width - lastNoticeWidth) / 2;
+        JayverFx.hudGlass(context, x, 6, lastNoticeWidth, 16, glassOpacity);
+        Theme.ui(context, lastNoticeComp, x + 8, 10, Theme.TEXT_PRIMARY);
+    }
+
+    private static ItemStack[] ensurePreviewArmor() {
+        if (previewArmor == null) {
+            previewArmor = new ItemStack[]{
+                    new ItemStack(Items.NETHERITE_SWORD),
+                    new ItemStack(Items.DIAMOND_HELMET),
+                    new ItemStack(Items.DIAMOND_CHESTPLATE),
+                    new ItemStack(Items.DIAMOND_LEGGINGS),
+                    new ItemStack(Items.DIAMOND_BOOTS)
+            };
+        }
+        return previewArmor;
     }
 }

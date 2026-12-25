@@ -5,6 +5,7 @@ import dev.jayver.client.core.hud.HudWidget;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
+import dev.jayver.client.fabric26.ui.JayverFx;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -12,21 +13,43 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Drag-and-drop HUD editor: move widgets (8px grid snap with live snap lines),
- * scroll-wheel scale, right-click hides/shows, plus Reset Layout and Done.
+ * Live-preview drag-and-drop HUD editor (MC 26.3):
+ * <ul>
+ *   <li>Renders live widget previews via {@code HudRenderer#renderPreview}
+ *       (with realistic sample data for inactive dynamic widgets).</li>
+ *   <li>Magnetic snapping to screen center X/Y and neighboring widget edges
+ *       with accent guide lines (falls back to 8px grid when free).</li>
+ *   <li>Fixed anchor-locked corner resize ({@code (sx + sy) / 2.0}).</li>
+ *   <li>Scroll-wheel scale, right-click hide/show, Reset Layout, and Done.</li>
+ * </ul>
  */
 public final class JayverHudEditorScreen extends Screen {
 
-    private static final int BUTTON_W = 110;
-    private static final int BUTTON_H = 24;
+    private static final int BUTTON_W = 104;
+    private static final int BUTTON_H = 22;
+    private static final int SNAP_THRESHOLD_PX = 5;
+    private static final int CENTER_SNAP_COLOR = 0xCC34D399;
+    private static final int EDGE_SNAP_COLOR = 0xAA38BDF8;
+
+    private static final int PANEL_X = 12;
+    private static final int PANEL_W = 264;
+    private static final int PANEL_H = 26;
 
     private final Screen parent;
     private String selectedId;
     private HudWidget dragging;
-    /** Pointer-to-widget-origin offset recorded when a drag starts (GrabOffset). */
     private int grabDX;
     private int grabDY;
-    /** Anchor-locked corner resize state (snapshot taken on pointer-down). */
+
+    // Active magnetic snap guides while dragging.
+    private boolean hasSnapX;
+    private int snapGuideX;
+    private boolean snapXIsCenter;
+    private boolean hasSnapY;
+    private int snapGuideY;
+    private boolean snapYIsCenter;
+
+    // Anchor-locked corner resize snapshot taken on pointer-down.
     private HudWidget resizing;
     private double resizeOriginX;
     private double resizeOriginY;
@@ -45,39 +68,44 @@ public final class JayverHudEditorScreen extends Screen {
         return JayverClient26Mod.state();
     }
 
-    // ------------------------------------------------------------------
-    // Rendering
-    // ------------------------------------------------------------------
-
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         JayverClientState state = state();
-        Theme.canvas(context, width, height, 0xB3); // game stays visible behind
+        Theme.canvas(context, width, height, 0x9E);
 
-        Theme.centeredText(context, "HUD EDITOR", width, 10, Theme.MC_TEXT);
+        // Subtle center crosshairs while dragging to clarify alignment.
+        if (dragging != null) {
+            context.fill(width / 2, 0, width / 2 + 1, height, 0x22FFFFFF);
+            context.fill(0, height / 2, width, height / 2 + 1, 0x22FFFFFF);
+        }
+
+        Theme.uiSemi(context, "HUD EDITOR", (width - Theme.uiSemiWidth("HUD EDITOR")) / 2, 10, Theme.TEXT_PRIMARY);
 
         if (state != null) {
             for (HudWidget widget : state.hud().all()) {
-                drawWidget(context, widget, mouseX, mouseY);
+                drawWidget(context, state, widget, mouseX, mouseY);
             }
 
-            // Live snap lines while dragging.
+            // Crisp magnetic snap lines.
             if (dragging != null) {
-                int sx = dragging.pixelX(width);
-                int sy = dragging.pixelY(height);
-                context.fill(sx, 0, sx + 1, height, Theme.SNAP_LINE);
-                context.fill(0, sy, width, sy + 1, Theme.SNAP_LINE);
+                if (hasSnapX) {
+                    context.fill(snapGuideX, 0, snapGuideX + 1, height,
+                            snapXIsCenter ? CENTER_SNAP_COLOR : EDGE_SNAP_COLOR);
+                }
+                if (hasSnapY) {
+                    context.fill(0, snapGuideY, width, snapGuideY + 1,
+                            snapYIsCenter ? CENTER_SNAP_COLOR : EDGE_SNAP_COLOR);
+                }
             }
         }
 
-        // Selected-widget controls: visibility toggle + scale stepper.
         drawSelectedPanel(context, state, mouseX, mouseY);
 
-        // Footer toolbar — drawn LAST, at full opacity, over everything else.
-        Theme.mcText(context, "Drag to move  \u00b7  scroll to scale  \u00b7  right-click to hide",
-                8, height - 44, Theme.MC_TEXT_LORE);
-        button(context, "Reset Layout", resetX(), buttonY(), mouseX, mouseY, this::resetLayout);
-        button(context, "Done", doneX(), buttonY(), mouseX, mouseY, this::onClose);
+        // Footer toolbar drawn last at full opacity.
+        Theme.ui(context, "Drag to move  \u00b7  scroll to scale  \u00b7  right-click to hide",
+                12, height - 26, Theme.TEXT_MUTED);
+        button(context, "Reset Layout", resetX(), buttonY(), mouseX, mouseY);
+        button(context, "Done", doneX(), buttonY(), mouseX, mouseY);
     }
 
     private void resetLayout() {
@@ -88,19 +116,17 @@ public final class JayverHudEditorScreen extends Screen {
             selectedId = null;
             dragging = null;
             resizing = null;
+            clearSnapGuides();
         }
     }
 
-    // ------------------------------------------------------------------
-    // Selected-widget panel
-    // ------------------------------------------------------------------
-
-    private static final int PANEL_X = 12;
-    private static final int PANEL_W = 252;
-    private static final int PANEL_H = 26;
+    private void clearSnapGuides() {
+        hasSnapX = false;
+        hasSnapY = false;
+    }
 
     private int panelY() {
-        return height - 70;
+        return height - 66;
     }
 
     private HudWidget selectedWidget(JayverClientState state) {
@@ -118,28 +144,32 @@ public final class JayverHudEditorScreen extends Screen {
         }
         int x = PANEL_X;
         int y = panelY();
-        Theme.bevelPanel(context, x, y, PANEL_W, PANEL_H, Theme.MC_BODY);
-        Theme.mcText(context, widget.label(), x + 8, y + 9, Theme.MC_TEXT);
+        JayverFx.hudGlassCustom(context, x, y, PANEL_W, PANEL_H, 6.0f,
+                0xE60C0F15, 0x38FFFFFF, 0x16FFFFFF);
+        Theme.uiSemi(context, widget.label(), x + 10, y + 9, Theme.TEXT_PRIMARY);
         String pct = Math.round(widget.scale() * 100) + "%";
-        Theme.mcText(context, pct, x + 112, y + 9, Theme.MC_TEXT_LORE);
+        Theme.ui(context, pct, x + 118, y + 9, Theme.TEXT_MUTED);
 
-        panelButton(context, "Visible", x + 150, y + 4, 56, 18,
+        panelButton(context, widget.isVisible() ? "Shown" : "Hidden", x + 156, y + 4, 58, 18,
                 widget.isVisible(), mouseX, mouseY);
-        panelButton(context, "\u2212", x + 210, y + 4, 18, 18, false, mouseX, mouseY);
-        panelButton(context, "+", x + 232, y + 4, 18, 18, false, mouseX, mouseY);
+        panelButton(context, "\u2212", x + 218, y + 4, 18, 18, false, mouseX, mouseY);
+        panelButton(context, "+", x + 240, y + 4, 18, 18, false, mouseX, mouseY);
     }
 
     private void panelButton(GuiGraphicsExtractor context, String label, int x, int y, int w, int h,
                              boolean active, int mouseX, int mouseY) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        Theme.bevelSlot(context, x, y, w, h, hover, false);
-        int color = active ? Theme.MC_TEXT : Theme.MC_TEXT_LORE;
-        int tw = Theme.textRenderer().width(label);
-        Theme.mcText(context, label, x + (w - tw) / 2, y + (h - 8) / 2, hover ? Theme.MC_TEXT : color);
+        int fill = active ? 0x5510B981 : (hover ? 0xCC1E2532 : 0xAA131720);
+        int topBorder = active ? 0xAA34D399 : (hover ? 0x55FFFFFF : 0x26FFFFFF);
+        int botBorder = active ? 0x6634D399 : (hover ? 0x22FFFFFF : 0x10FFFFFF);
+        JayverFx.hudGlassCustom(context, x, y, w, h, 4.0f, fill, topBorder, botBorder);
+        int tw = Theme.uiWidth(label);
+        Theme.ui(context, label, x + (w - tw) / 2, y + (h - 8) / 2,
+                active ? Theme.ACCENT_LIVE : (hover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED));
     }
 
-    private void drawWidget(GuiGraphicsExtractor context, HudWidget widget, int mouseX, int mouseY) {
-        // trueBounds — the strict (<) hit-test rectangle.
+    private void drawWidget(GuiGraphicsExtractor context, JayverClientState state,
+                            HudWidget widget, int mouseX, int mouseY) {
         int px = widget.pixelX(width);
         int py = widget.pixelY(height);
         int pw = (int) Math.ceil(widget.scaledWidth());
@@ -148,60 +178,59 @@ public final class JayverHudEditorScreen extends Screen {
         boolean selected = widget.id().equals(selectedId);
         boolean hover = inside(mouseX, mouseY, px, py, pw, ph);
 
-        // renderBounds — the pill is drawn 1px outside the hit-test rect.
-        int rx = px - 1;
-        int ry = py - 1;
-        int rw = pw + 2;
-        int rh = ph + 2;
+        // Live widget preview (actual rendered HUD output with sample values when inactive).
+        state.hudRenderer().renderPreview(context, minecraft, state, widget, width, height);
 
-        Theme.bevelSlot(context, rx, ry, rw, rh, hover && !hidden, selected && !hidden);
+        int rx = px - 2;
+        int ry = py - 2;
+        int rw = pw + 4;
+        int rh = ph + 4;
+
         if (hidden) {
-            context.fill(rx, ry, rx + rw, ry + rh, 0x99090A0C);
+            JayverFx.hudGlassCustom(context, rx, ry, rw, rh, 4.0f,
+                    0x9906080C, 0x26FFFFFF, 0x10FFFFFF);
+        } else if (hover && !selected) {
+            JayverFx.roundedGradientBorder(context, rx, ry, rw, rh, 4.0f, 1, 0x55FFFFFF, 0x26FFFFFF);
         }
 
-        String label = widget.label() + "  " + Math.round(widget.scale() * 100) + "%";
-        // Stable width: trim to the widget so labels never spill into neighbours.
-        label = Theme.textRenderer().plainSubstrByWidth(label, Math.max(0, pw - 12));
-        Theme.mcText(context, label, px + 6, py + Math.max(2, (ph - 8) / 2),
-                hidden ? Theme.MC_TEXT_LORE : Theme.MC_TEXT);
+        // Tiny subtle label tag when hovered, selected, or hidden so layout stays unmistakable.
+        if (selected || hover || hidden) {
+            String tag = hidden
+                    ? widget.label() + " (hidden)"
+                    : widget.label() + "  " + Math.round(widget.scale() * 100) + "%";
+            int tw = Theme.uiWidth(tag) + 8;
+            int tagX = Math.max(2, Math.min(width - tw - 2, px));
+            int tagY = py >= 15 ? py - 14 : py + ph + 3;
+            JayverFx.roundedFill(context, tagX, tagY, tw, 11, 3.0f, 0xDD0B0E14);
+            Theme.ui(context, tag, tagX + 4, tagY + 1, hidden ? Theme.TEXT_MUTED : Theme.ACCENT_LIVE);
+        }
 
         if (selected) {
-            context.fill(rx - 1, ry - 1, rx + rw + 1, ry, Theme.MC_ACCENT);
-            context.fill(rx - 1, ry + rh, rx + rw + 1, ry + rh + 1, Theme.MC_ACCENT);
-            context.fill(rx - 1, ry, rx, ry + rh, Theme.MC_ACCENT);
-            context.fill(rx + rw, ry, rx + rw + 1, ry + rh, Theme.MC_ACCENT);
-            // Corner resize handle in the trueBounds' bottom-right.
-            context.fill(px + pw - 8, py + ph - 8, px + pw, py + ph, Theme.MC_ACCENT);
-            context.fill(px + pw - 7, py + ph - 7, px + pw - 1, py + ph - 1, Theme.OBSIDIAN);
+            JayverFx.roundedGradientBorder(context, rx, ry, rw, rh, 4.0f, 1,
+                    0xEE34D399, 0xAA34D399);
+            // Corner resize handle inside bottom-right.
+            context.fill(px + pw - 7, py + ph - 7, px + pw + 1, py + ph + 1, Theme.ACCENT_LIVE);
+            context.fill(px + pw - 6, py + ph - 6, px + pw, py + ph, Theme.OBSIDIAN);
         }
     }
 
-    private void button(GuiGraphicsExtractor context, String label, int x, int y, int mouseX, int mouseY, Runnable action) {
+    private void button(GuiGraphicsExtractor context, String label, int x, int y, int mouseX, int mouseY) {
         boolean hover = inside(mouseX, mouseY, x, y, BUTTON_W, BUTTON_H);
-        Theme.bevelSlot(context, x, y, BUTTON_W, BUTTON_H, hover, false);
-        int tw = Theme.textRenderer().width(label);
-        Theme.mcText(context, label, x + (BUTTON_W - tw) / 2, y + (BUTTON_H - 8) / 2,
-                hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
-        // click handling is done in mouseClicked via the same coordinates
+        JayverFx.tactileButton(context, x, y, BUTTON_W, BUTTON_H, 5.0f, hover ? 1.0f : 0.0f, 0.0f);
+        int tw = Theme.uiSemiWidth(label);
+        Theme.uiSemi(context, label, x + (BUTTON_W - tw) / 2, y + (BUTTON_H - 8) / 2,
+                hover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
     }
-
-    // ------------------------------------------------------------------
-    // Input
-    // ------------------------------------------------------------------
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        // SDL3: only LMB acts on buttons/widgets, only RMB hides — never
-        // compare against raw 0/1 on 26.3.
         boolean left = event.button() == InputConstants.MOUSE_BUTTON_LEFT;
         boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
         if (!left && !right) {
             return true;
         }
 
-        // Footer band (y >= height-40): Done/Reset first, then swallow the
-        // rest so widgets behind the toolbar can never be grabbed through it.
-        if (event.y() >= height - 40) {
+        if (event.y() >= height - 38) {
             if (left) {
                 if (inside(event.x(), event.y(), doneX(), buttonY(), BUTTON_W, BUTTON_H)) {
                     onClose();
@@ -215,39 +244,37 @@ public final class JayverHudEditorScreen extends Screen {
             return true;
         }
 
-        // Selected-widget panel (checked before the widget hit-test so the
-        // controls always win over a widget sitting behind them).
         JayverClientState panelState = state();
         HudWidget selected = left ? selectedWidget(panelState) : null;
         if (selected != null) {
             int px = PANEL_X;
             int py = panelY();
             if (inside(event.x(), event.y(), px, py, PANEL_W, PANEL_H)) {
-                if (inside(event.x(), event.y(), px + 150, py + 4, 56, 18)) {
+                if (inside(event.x(), event.y(), px + 156, py + 4, 58, 18)) {
                     selected.setVisible(!selected.isVisible());
                     return true;
                 }
-                if (inside(event.x(), event.y(), px + 210, py + 4, 18, 18)) {
+                if (inside(event.x(), event.y(), px + 218, py + 4, 18, 18)) {
                     selected.adjustScale(-1);
                     selected.clampToScreen(width, height);
                     return true;
                 }
-                if (inside(event.x(), event.y(), px + 232, py + 4, 18, 18)) {
+                if (inside(event.x(), event.y(), px + 240, py + 4, 18, 18)) {
                     selected.adjustScale(1);
                     selected.clampToScreen(width, height);
                     return true;
                 }
-                return true; // swallow body clicks
+                return true;
             }
 
-            // Corner resize handle (12×12 around the trueBounds' bottom-right).
             int spx = selected.pixelX(width);
             int spy = selected.pixelY(height);
             int spw = (int) Math.ceil(selected.scaledWidth());
             int sph = (int) Math.ceil(selected.scaledHeight());
-            if (inside(event.x(), event.y(), spx + spw - 9, spy + sph - 9, 12, 12)) {
+            if (inside(event.x(), event.y(), spx + spw - 9, spy + sph - 9, 13, 13)) {
                 resizing = selected;
                 dragging = null;
+                clearSnapGuides();
                 resizeOriginX = spx;
                 resizeOriginY = spy;
                 resizeBaseW = selected.baseWidthPx();
@@ -259,29 +286,35 @@ public final class JayverHudEditorScreen extends Screen {
             }
         }
 
-        // Widget hit-test (topmost drawn last wins).
         JayverClientState state = state();
         if (state != null) {
+            HudWidget hit = null;
+            int hitPx = 0;
+            int hitPy = 0;
             for (HudWidget widget : state.hud().all()) {
                 int px = widget.pixelX(width);
                 int py = widget.pixelY(height);
                 int pw = (int) Math.ceil(widget.scaledWidth());
                 int ph = (int) Math.ceil(widget.scaledHeight());
                 if (inside(event.x(), event.y(), px, py, pw, ph)) {
-                    if (right) {
-                        widget.setVisible(!widget.isVisible());
-                        return true;
-                    }
-                    if (left) {
-                        selectedId = widget.id();
-                        dragging = widget;
-                        resizing = null;
-                        // GrabOffset: remember where inside the widget the
-                        // pointer landed so the widget doesn't jump on drag.
-                        grabDX = (int) Math.round(event.x()) - px;
-                        grabDY = (int) Math.round(event.y()) - py;
-                        return true;
-                    }
+                    hit = widget;
+                    hitPx = px;
+                    hitPy = py;
+                }
+            }
+            if (hit != null) {
+                if (right) {
+                    hit.setVisible(!hit.isVisible());
+                    return true;
+                }
+                if (left) {
+                    selectedId = hit.id();
+                    dragging = hit;
+                    resizing = null;
+                    clearSnapGuides();
+                    grabDX = (int) Math.round(event.x()) - hitPx;
+                    grabDY = (int) Math.round(event.y()) - hitPy;
+                    return true;
                 }
             }
         }
@@ -292,28 +325,133 @@ public final class JayverHudEditorScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
         if (resizing != null) {
-            // Anchor-locked corner resize: the pointer-down snapshot's origin
-            // (top-left) stays put while the scale tracks the pointer along
-            // both axes; setScale clamps to [0.5, 2.0] and clampToScreen
-            // adjusts x/y independently of the new width/height.
+            // Fixed corner-resize math: sx and sy are already absolute target scales.
             double dx = event.x() - resizePointerX;
             double dy = event.y() - resizePointerY;
             double startW = resizeBaseW * resizeStartScale;
             double startH = resizeBaseH * resizeStartScale;
             double sx = (startW + dx) / resizeBaseW;
             double sy = (startH + dy) / resizeBaseH;
-            resizing.setScale(resizeStartScale * (sx + sy) / 2.0);
+            resizing.setScale((sx + sy) / 2.0);
             resizing.setPixelPosition((int) Math.round(resizeOriginX),
                     (int) Math.round(resizeOriginY), width, height);
             resizing.clampToScreen(width, height);
             return true;
         }
         if (dragging != null) {
-            // GrabOffset drag: position = pointer − recorded offset, grid-snapped.
-            int targetX = (int) Math.round(event.x()) - grabDX;
-            int targetY = (int) Math.round(event.y()) - grabDY;
-            dragging.setPixelPosition(HudWidget.snapToGrid(targetX),
-                    HudWidget.snapToGrid(targetY), width, height);
+            int rawX = (int) Math.round(event.x()) - grabDX;
+            int rawY = (int) Math.round(event.y()) - grabDY;
+            int dw = (int) Math.ceil(dragging.scaledWidth());
+            int dh = (int) Math.ceil(dragging.scaledHeight());
+
+            int bestX = rawX;
+            int bestDistX = SNAP_THRESHOLD_PX + 1;
+            hasSnapX = false;
+
+            int bestY = rawY;
+            int bestDistY = SNAP_THRESHOLD_PX + 1;
+            hasSnapY = false;
+
+            // Screen center X/Y magnetic snap.
+            int screenCX = width / 2;
+            int screenCY = height / 2;
+            int dCX = Math.abs((rawX + dw / 2) - screenCX);
+            if (dCX < bestDistX) {
+                bestDistX = dCX;
+                bestX = screenCX - dw / 2;
+                hasSnapX = true;
+                snapGuideX = screenCX;
+                snapXIsCenter = true;
+            }
+            int dCY = Math.abs((rawY + dh / 2) - screenCY);
+            if (dCY < bestDistY) {
+                bestDistY = dCY;
+                bestY = screenCY - dh / 2;
+                hasSnapY = true;
+                snapGuideY = screenCY;
+                snapYIsCenter = true;
+            }
+
+            // Neighboring widget edge/center magnetic snap.
+            JayverClientState st = state();
+            if (st != null) {
+                for (HudWidget other : st.hud().all()) {
+                    if (other == dragging || !other.isVisible()) {
+                        continue;
+                    }
+                    int ox = other.pixelX(width);
+                    int oy = other.pixelY(height);
+                    int ow = (int) Math.ceil(other.scaledWidth());
+                    int oh = (int) Math.ceil(other.scaledHeight());
+
+                    // Horizontal candidates: L->L, L->R, R->L, R->R, C->C
+                    int[] otherXs = {ox, ox + ow, ox + ow / 2};
+                    for (int target : otherXs) {
+                        int dL = Math.abs(rawX - target);
+                        if (dL < bestDistX) {
+                            bestDistX = dL;
+                            bestX = target;
+                            hasSnapX = true;
+                            snapGuideX = target;
+                            snapXIsCenter = false;
+                        }
+                        int dR = Math.abs((rawX + dw) - target);
+                        if (dR < bestDistX) {
+                            bestDistX = dR;
+                            bestX = target - dw;
+                            hasSnapX = true;
+                            snapGuideX = target;
+                            snapXIsCenter = false;
+                        }
+                    }
+                    int dC = Math.abs((rawX + dw / 2) - (ox + ow / 2));
+                    if (dC < bestDistX) {
+                        bestDistX = dC;
+                        bestX = ox + ow / 2 - dw / 2;
+                        hasSnapX = true;
+                        snapGuideX = ox + ow / 2;
+                        snapXIsCenter = false;
+                    }
+
+                    // Vertical candidates: T->T, T->B, B->T, B->B, C->C
+                    int[] otherYs = {oy, oy + oh, oy + oh / 2};
+                    for (int target : otherYs) {
+                        int dT = Math.abs(rawY - target);
+                        if (dT < bestDistY) {
+                            bestDistY = dT;
+                            bestY = target;
+                            hasSnapY = true;
+                            snapGuideY = target;
+                            snapYIsCenter = false;
+                        }
+                        int dB = Math.abs((rawY + dh) - target);
+                        if (dB < bestDistY) {
+                            bestDistY = dB;
+                            bestY = target - dh;
+                            hasSnapY = true;
+                            snapGuideY = target;
+                            snapYIsCenter = false;
+                        }
+                    }
+                    int dYC = Math.abs((rawY + dh / 2) - (oy + oh / 2));
+                    if (dYC < bestDistY) {
+                        bestDistY = dYC;
+                        bestY = oy + oh / 2 - dh / 2;
+                        hasSnapY = true;
+                        snapGuideY = oy + oh / 2;
+                        snapYIsCenter = false;
+                    }
+                }
+            }
+
+            if (!hasSnapX) {
+                bestX = HudWidget.snapToGrid(rawX);
+            }
+            if (!hasSnapY) {
+                bestY = HudWidget.snapToGrid(rawY);
+            }
+
+            dragging.setPixelPosition(bestX, bestY, width, height);
             dragging.clampToScreen(width, height);
             return true;
         }
@@ -324,6 +462,7 @@ public final class JayverHudEditorScreen extends Screen {
     public boolean mouseReleased(MouseButtonEvent event) {
         dragging = null;
         resizing = null;
+        clearSnapGuides();
         return super.mouseReleased(event);
     }
 
@@ -331,15 +470,20 @@ public final class JayverHudEditorScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double amountX, double amountY) {
         JayverClientState state = state();
         if (state != null && amountY != 0) {
+            HudWidget hit = null;
             for (HudWidget widget : state.hud().all()) {
                 int px = widget.pixelX(width);
                 int py = widget.pixelY(height);
                 int pw = (int) Math.ceil(widget.scaledWidth());
                 int ph = (int) Math.ceil(widget.scaledHeight());
                 if (inside(mouseX, mouseY, px, py, pw, ph)) {
-                    widget.adjustScale(amountY);
-                    return true;
+                    hit = widget;
                 }
+            }
+            if (hit != null) {
+                hit.adjustScale(amountY);
+                hit.clampToScreen(width, height);
+                return true;
             }
         }
         return super.mouseScrolled(mouseX, mouseY, amountX, amountY);
@@ -368,10 +512,6 @@ public final class JayverHudEditorScreen extends Screen {
         return false;
     }
 
-    // ------------------------------------------------------------------
-    // Layout helpers
-    // ------------------------------------------------------------------
-
     private int doneX() {
         return width - 12 - BUTTON_W;
     }
@@ -381,7 +521,7 @@ public final class JayverHudEditorScreen extends Screen {
     }
 
     private int buttonY() {
-        return height - 32;
+        return height - 30;
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {

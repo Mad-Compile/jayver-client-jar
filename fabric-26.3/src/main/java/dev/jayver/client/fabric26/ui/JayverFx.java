@@ -29,6 +29,8 @@ public final class JayverFx {
 
     // Material Symbols Rounded icon font (assets/jayver/font/icons.json, Apache 2.0).
     public static final Identifier ICONS_FONT = Identifier.fromNamespaceAndPath("jayver", "icons");
+    public static final net.minecraft.network.chat.Style ICONS_STYLE =
+            net.minecraft.network.chat.Style.EMPTY.withFont(new FontDescription.Resource(ICONS_FONT));
     public static final String ICON_PERSON = "\uF0D3";
     public static final String ICON_GROUP = "\uEA21";
     public static final String ICON_SETTINGS = "\uE8B8";
@@ -52,11 +54,20 @@ public final class JayverFx {
     public static final String ICON_VISIBILITY = "\uE8F4";
     public static final String ICON_PALETTE = "\uE40A";
 
+    private static final float BUTTON_SHADOW_SPREAD_LOGICAL = 4.0f;
+    private static final float PANEL_SHADOW_SPREAD_LOGICAL = 8.0f;
+    private static final float HUD_GLASS_RADIUS_LOGICAL = 4.0f;
+
     private static final Map<Long, Identifier> FILL_CACHE = new HashMap<>();
     private static final Map<Long, Identifier> RING_CACHE = new HashMap<>();
     private static final Map<Long, Identifier> SHADOW_CACHE = new HashMap<>();
 
     private JayverFx() {
+    }
+
+    /** Creates a cached Material Symbols Rounded icon {@link Component} using {@link #ICONS_STYLE}. */
+    public static Component iconComponent(String glyph) {
+        return Component.literal(glyph).withStyle(ICONS_STYLE);
     }
 
     public static float guiScale() {
@@ -147,14 +158,62 @@ public final class JayverFx {
     }
 
     /**
-     * Layered tactile quiet-luxury button:
-     * 1. Soft 9-slice drop shadow
-     * 2. Anti-aliased dark translucent glass rounded fill
-     * 3. Top-to-bottom gradient hairline border (1px/2px physical)
-     * 4. Smooth hover & press interpolation
+     * Unified modern smoked-glass HUD surface shared across all HUD widgets in
+     * {@code PILL} mode (consistent radius, subtle hairline border, configurable opacity).
+     */
+    public static void hudGlass(GuiGraphicsExtractor ctx, float x, float y, float w, float h, float opacity) {
+        float clamped = Math.max(0.10f, Math.min(0.95f, opacity));
+        int fillA = Math.round(clamped * 255.0f);
+        int topBorderA = Math.round(Math.min(0.32f, clamped * 0.30f) * 255.0f);
+        int botBorderA = Math.round(Math.min(0.14f, clamped * 0.12f) * 255.0f);
+        hudGlassCustom(ctx, x, y, w, h, HUD_GLASS_RADIUS_LOGICAL,
+                (fillA << 24) | 0x0C0F15,
+                (topBorderA << 24) | 0xFFFFFF,
+                (botBorderA << 24) | 0xFFFFFF);
+    }
+
+    /** Custom-tinted rounded smoked-glass surface rendered in exact physical pixels. */
+    public static void hudGlassCustom(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                                      float radiusLogical, int fillArgb, int topBorderArgb, int botBorderArgb) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        float scale = guiScale();
+        int rx = px(x, scale);
+        int ry = px(y, scale);
+        int rw = Math.max(2, px(w, scale));
+        int rh = Math.max(2, px(h, scale));
+        int r = Math.max(1, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
+        int stroke = scale >= 3.0f ? 2 : 1;
+        var m = ctx.pose();
+        m.pushMatrix();
+        m.scale(1.0f / scale, 1.0f / scale);
+        if ((fillArgb >>> 24) != 0) {
+            drawFilledPhysical(ctx, rx, ry, rw, rh, r, fillArgb);
+        }
+        if ((topBorderArgb >>> 24) != 0 || (botBorderArgb >>> 24) != 0) {
+            drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, topBorderArgb, botBorderArgb);
+        }
+        m.popMatrix();
+    }
+
+    /**
+     * Layered tactile quiet-luxury button using a <b>fixed</b> shadow spread per
+     * radius/GUI-scale (animates only shadow alpha and 1px Y-offset so clicks
+     * never rasterize or upload textures on the render thread).
      */
     public static void tactileButton(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
                                      float radiusLogical, float hoverT, float pressT) {
+        tactileButton(ctx, x, y, w, h, radiusLogical, hoverT, pressT, 1.0f);
+    }
+
+    /** {@link #tactileButton} with overall {@code alphaMul} for screen open fade-in. */
+    public static void tactileButton(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                                     float radiusLogical, float hoverT, float pressT, float alphaMul) {
+        float am = Math.max(0.0f, Math.min(1.0f, alphaMul));
+        if (am <= 0.004f) {
+            return;
+        }
         float scale = guiScale();
         int rx = px(x, scale);
         int ry = px(y, scale);
@@ -166,43 +225,47 @@ public final class JayverFx {
         float ht = Math.max(0.0f, Math.min(1.0f, hoverT));
         float pt = Math.max(0.0f, Math.min(1.0f, pressT));
 
-        int shadowAlpha = Math.round(78 + ht * 32 - pt * 26);
-        int sp = Math.max(2, px(4.0f - pt * 1.5f, scale));
-        int fill = Ease.lerpColor(0xB80C0F15, 0xD4171D28, ht);
-        fill = Ease.lerpColor(fill, 0xE60F131B, pt);
+        int shadowAlpha = Math.round((78 + ht * 32 - pt * 28) * am);
+        // Fixed spread per radius/GUI-scale: zero mid-click NativeImage uploads.
+        int sp = Math.max(2, px(BUTTON_SHADOW_SPREAD_LOGICAL, scale));
+        int fill = Ease.lerpColor(0xBC0C0F15, 0xD8171E2A, ht);
+        fill = Ease.lerpColor(fill, 0xE810151E, pt);
+        fill = scaleAlpha(fill, am);
 
-        int topBorder = Ease.lerpColor(0x2EFFFFFF, 0x5AFFFFFF, ht);
-        topBorder = Ease.lerpColor(topBorder, 0x38FFFFFF, pt);
-        int botBorder = Ease.lerpColor(0x10FFFFFF, 0x22FFFFFF, ht);
-        botBorder = Ease.lerpColor(botBorder, 0x0EFFFFFF, pt);
+        int topBorder = Ease.lerpColor(0x30FFFFFF, 0x62FFFFFF, ht);
+        topBorder = Ease.lerpColor(topBorder, 0x3AFFFFFF, pt);
+        topBorder = scaleAlpha(topBorder, am);
+        int botBorder = Ease.lerpColor(0x10FFFFFF, 0x24FFFFFF, ht);
+        botBorder = Ease.lerpColor(botBorder, 0x10FFFFFF, pt);
+        botBorder = scaleAlpha(botBorder, am);
 
         var m = ctx.pose();
         m.pushMatrix();
         m.scale(1.0f / scale, 1.0f / scale);
 
-        // 1. Soft 9-slice drop shadow.
-        int syOff = Math.max(1, Math.round(scale * (1.0f - pt * 0.5f)));
-        blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
-                Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
-                rx - sp, ry - sp + syOff, rw + sp * 2, rh + sp * 2, shadowAlpha << 24);
+        // 1. Soft 9-slice drop shadow (animate alpha + 1px Y-offset only).
+        int syOff = Math.max(0, Math.round(scale - pt * Math.min(1.0f, scale)));
+        if (shadowAlpha > 0) {
+            blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
+                    Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
+                    rx - sp, ry - sp + syOff, rw + sp * 2, rh + sp * 2, shadowAlpha << 24);
+        }
 
-        // 2. Anti-aliased rounded fill.
+        // 2. Anti-aliased rounded fill (consolidated 3-rect interior + 4 corners).
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, fill);
 
-        // 3. Subtle top-to-bottom gradient hairline border.
+        // 3. Subtle top-to-bottom gradient hairline border + top inner specular sheen.
+        int sheenAlpha = Math.round((14 + ht * 16 - pt * 8) * am);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, topBorder, botBorder);
-
-        // 4. Subtle top inner specular sheen.
         int sheenW = rw - r * 2;
-        if (sheenW > 2) {
-            int sheenAlpha = Math.round(14 + ht * 16 - pt * 8);
+        if (sheenW > 2 && sheenAlpha > 0) {
             ctx.fill(rx + r, ry + stroke, rx + r + sheenW, ry + stroke + 1, (sheenAlpha << 24) | 0x00FFFFFF);
         }
 
         m.popMatrix();
     }
 
-    /** Elevated matte obsidian rounded panel with soft drop shadow and gradient hairline border. */
+    /** Elevated matte obsidian rounded panel with fixed-spread soft drop shadow and gradient hairline border. */
     public static void tactilePanel(GuiGraphicsExtractor ctx, float x, float y, float w, float h, float radiusLogical) {
         float scale = guiScale();
         int rx = px(x, scale);
@@ -210,7 +273,7 @@ public final class JayverFx {
         int rw = Math.max(6, px(w, scale));
         int rh = Math.max(6, px(h, scale));
         int r = Math.max(3, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
-        int sp = Math.max(4, px(8.0f, scale));
+        int sp = Math.max(4, px(PANEL_SHADOW_SPREAD_LOGICAL, scale));
         int stroke = scale >= 3.0f ? 2 : 1;
 
         var m = ctx.pose();
@@ -224,21 +287,41 @@ public final class JayverFx {
         m.popMatrix();
     }
 
+    private static int scaleAlpha(int argb, float mul) {
+        int a = Math.round(((argb >>> 24) & 0xFF) * mul);
+        return (Math.max(0, Math.min(255, a)) << 24) | (argb & 0x00FFFFFF);
+    }
+
+    /** Draws a pre-cached Material Symbols Rounded {@link Component} with zero allocations. */
+    public static void icon(GuiGraphicsExtractor ctx, Component cachedGlyph, int x, int y, int color) {
+        if (cachedGlyph == null) {
+            return;
+        }
+        ctx.text(Minecraft.getInstance().font, cachedGlyph, x, y, color, false);
+    }
+
     /** Draws a crisp Material Symbols Rounded vector icon glyph at logical coordinates. */
     public static void icon(GuiGraphicsExtractor ctx, String glyph, int x, int y, int color) {
         if (glyph == null || glyph.isEmpty()) {
             return;
         }
-        Component comp = Component.literal(glyph)
-                .withStyle(s -> s.withFont(new FontDescription.Resource(ICONS_FONT)));
-        ctx.text(Minecraft.getInstance().font, comp, x, y, color, false);
+        ctx.text(Minecraft.getInstance().font, Component.literal(glyph).withStyle(ICONS_STYLE), x, y, color, false);
+    }
+
+    /** Draws a pre-cached Material Symbols Rounded icon centered in a logical box (zero allocations). */
+    public static void iconCentered(GuiGraphicsExtractor ctx, Component cachedGlyph, int cachedWidth,
+                                    int boxX, int boxY, int boxW, int boxH, int color) {
+        if (cachedGlyph == null) {
+            return;
+        }
+        ctx.text(Minecraft.getInstance().font, cachedGlyph,
+                boxX + (boxW - cachedWidth) / 2, boxY + (boxH - 8) / 2, color, false);
     }
 
     /** Draws a Material Symbols Rounded icon centered inside a logical square of {@code size}. */
     public static void iconCentered(GuiGraphicsExtractor ctx, String glyph, int boxX, int boxY, int boxW, int boxH, int color) {
         Font font = Minecraft.getInstance().font;
-        Component comp = Component.literal(glyph)
-                .withStyle(s -> s.withFont(new FontDescription.Resource(ICONS_FONT)));
+        Component comp = Component.literal(glyph).withStyle(ICONS_STYLE);
         int gw = font.width(comp);
         ctx.text(font, comp, boxX + (boxW - gw) / 2, boxY + (boxH - 8) / 2, color, false);
     }
@@ -256,21 +339,18 @@ public final class JayverFx {
         int tex = r * 2;
         int innerW = w - 2 * r;
         int innerH = h - 2 * r;
-        // 9 mutually exclusive tiles — zero overlap.
+        // 4 exact corner quadrants (zero overlap).
         ctx.blit(RenderPipelines.GUI_TEXTURED, disc, x, y, 0F, 0F, r, r, r, r, tex, tex, argb);
         ctx.blit(RenderPipelines.GUI_TEXTURED, disc, x + w - r, y, (float) r, 0F, r, r, r, r, tex, tex, argb);
         ctx.blit(RenderPipelines.GUI_TEXTURED, disc, x, y + h - r, 0F, (float) r, r, r, r, r, tex, tex, argb);
         ctx.blit(RenderPipelines.GUI_TEXTURED, disc, x + w - r, y + h - r, (float) r, (float) r, r, r, r, r, tex, tex, argb);
+        // Consolidated 3 mutually exclusive interior fills (fewer draw calls than 5 separate rects).
         if (innerW > 0) {
-            ctx.fill(x + r, y, x + w - r, y + r, argb);
-            ctx.fill(x + r, y + h - r, x + w - r, y + h, argb);
+            ctx.fill(x + r, y, x + w - r, y + h, argb);
         }
         if (innerH > 0) {
             ctx.fill(x, y + r, x + r, y + h - r, argb);
             ctx.fill(x + w - r, y + r, x + w, y + h - r, argb);
-        }
-        if (innerW > 0 && innerH > 0) {
-            ctx.fill(x + r, y + r, x + w - r, y + h - r, argb);
         }
     }
 
