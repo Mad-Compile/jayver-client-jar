@@ -28,8 +28,8 @@ public final class JayverSettingsScreen extends Screen {
     private static final int MAX_PANEL_W = 520;
     private static final int MAX_PANEL_H = 320;
     private static final int ACTIVE_ACCENT = 0xFFE1E5EB;
-    private static final int ROW_H = 22;
-    private static final int ROW_STEP = 26;
+    private static final int ROW_H = 24;
+    private static final int ROW_STEP = 28;
     private static final int FOOTER_H = 22;
 
     private final Screen parent;
@@ -251,8 +251,8 @@ public final class JayverSettingsScreen extends Screen {
         float ht = motion.hover("row:" + index, hover, nowNs);
         JayverFx.tactileButton(context, x, y, w, ROW_H, 5.0f, ht, 0.0f);
 
-        int tw = 30;
-        int th = 12;
+        int tw = 34;
+        int th = 14;
         int toggleX = x + w - tw - 8;
         int toggleY = y + (ROW_H - th) / 2;
 
@@ -260,7 +260,7 @@ public final class JayverSettingsScreen extends Screen {
         Theme.ui(context, shown, x + 8, y + (ROW_H - 8) / 2, Theme.TEXT_PRIMARY);
 
         float t = motion.smooth("sw:" + index, value ? 1.0f : 0.0f, MotionState.HOVER_TAU_SEC, nowNs);
-        int track = Ease.lerpColor(0xFF1F242D, 0xFF184A39, t);
+        int track = Ease.lerpColor(0xFF1F242D, 0xFF3A414B, t);
         JayverFx.roundedFill(context, toggleX, toggleY, tw, th, 4.0f, track);
         int knobSize = th - 4;
         int travel = tw - knobSize - 4;
@@ -313,7 +313,7 @@ public final class JayverSettingsScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amountX, double amountY) {
         if (inside(mouseX, mouseY, listX, listY, listW, listH)) {
-            scrollY = Math.max(0, Math.min(scrollY - amountY * 22, maxScroll));
+            scrollY = Math.max(0, Math.min(scrollY - amountY * 26, maxScroll));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, amountX, amountY);

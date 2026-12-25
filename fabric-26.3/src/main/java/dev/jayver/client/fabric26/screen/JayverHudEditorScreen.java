@@ -162,9 +162,9 @@ public final class JayverHudEditorScreen extends Screen {
     private void panelButton(GuiGraphicsExtractor context, String label, int x, int y, int w, int h,
                              boolean active, int mouseX, int mouseY) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        int fill = active ? 0x5510B981 : (hover ? 0xCC1E2532 : 0xAA131720);
-        int topBorder = active ? 0xAA34D399 : (hover ? 0x55FFFFFF : 0x26FFFFFF);
-        int botBorder = active ? 0x6634D399 : (hover ? 0x22FFFFFF : 0x10FFFFFF);
+        int fill = active ? 0x55343B45 : (hover ? 0xCC1E2532 : 0xAA131720);
+        int topBorder = active ? 0xAA9AA5B2 : (hover ? 0x55FFFFFF : 0x26FFFFFF);
+        int botBorder = active ? 0x669AA5B2 : (hover ? 0x22FFFFFF : 0x10FFFFFF);
         JayverFx.hudGlassCustom(context, x, y, w, h, 4.0f, fill, topBorder, botBorder);
         int tw = Theme.uiWidth(label);
         Theme.ui(context, label, x + (w - tw) / 2, y + (h - 8) / 2,
