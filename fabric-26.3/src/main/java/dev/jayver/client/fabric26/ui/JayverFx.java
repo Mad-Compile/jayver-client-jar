@@ -4,13 +4,14 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.jayver.client.core.ui.Ease;
+import dev.jayver.client.fabric26.Theme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 
 import java.util.HashMap;
@@ -27,31 +28,53 @@ import java.util.Map;
  */
 public final class JayverFx {
 
-    // Material Symbols Rounded icon font (assets/jayver/font/icons.json, Apache 2.0).
-    public static final Identifier ICONS_FONT = Identifier.fromNamespaceAndPath("jayver", "icons");
-    public static final net.minecraft.network.chat.Style ICONS_STYLE =
-            net.minecraft.network.chat.Style.EMPTY.withFont(new FontDescription.Resource(ICONS_FONT));
-    public static final String ICON_PERSON = "\uF0D3";
-    public static final String ICON_GROUP = "\uEA21";
+    // Material Symbols Rounded icon fonts (cached in Theme.java — zero allocs).
+    public static final Identifier ICONS_FONT = Theme.ICON_FONT;
+    public static final Style ICONS_STYLE = Theme.ICON_STYLE;
+    public static final Style ICONS_LG_STYLE = Theme.ICON_LG_STYLE;
+
+    // Verified Material Symbols Rounded codepoints bundled in material-symbols-rounded.ttf.
     public static final String ICON_SETTINGS = "\uE8B8";
-    public static final String ICON_PUBLIC = "\uE80B";
+    public static final String ICON_SEARCH = "\uE8B6";
+    public static final String ICON_CLOSE = "\uE5CD";
+    public static final String ICON_BACK = "\uE5C4";
     public static final String ICON_GRID = "\uE9B0";
-    public static final String ICON_DASHBOARD = "\uE871";
+    public static final String ICON_EDIT = "\uE3C9";
+    public static final String ICON_LOGOUT = "\uE9BA";
+    public static final String ICON_GROUP = "\uE7EF";
+    public static final String ICON_VISIBILITY = "\uE8F4";
+    public static final String ICON_SPEED = "\uE9E4";
+    public static final String ICON_COMPASS = "\uE87A";
+    public static final String ICON_CLOCK = "\uE8B5";
+    public static final String ICON_CHAT = "\uE0B7";
+    public static final String ICON_KEYBOARD = "\uE312";
+    public static final String ICON_GAMEPAD = "\uEA28";
     public static final String ICON_TUNE = "\uE429";
+    public static final String ICON_FOLDER = "\uE2C7";
+    public static final String ICON_CHART = "\uE26B";
+    public static final String ICON_TROPHY = "\uEA23";
+    public static final String ICON_SPRINT = "\uE566";
+    public static final String ICON_SHIELD = "\uE9E0";
+    public static final String ICON_CROSSHAIR = "\uE55C";
+    public static final String ICON_SUN = "\uE430";
+    public static final String ICON_ZOOM = "\uE8FF";
+    public static final String ICON_CPU = "\uE322";
+    public static final String ICON_WIFI = "\uE63E";
+    public static final String ICON_LAYERS = "\uE53B";
+    public static final String ICON_REFRESH = "\uE5D5";
+
+    // Compatibility aliases used by existing Title Screen / Settings Screen.
+    public static final String ICON_PERSON = "\uF0D3";
+    public static final String ICON_PUBLIC = "\uE80B";
+    public static final String ICON_DASHBOARD = ICON_GRID;
     public static final String ICON_POWER = "\uF8C7";
     public static final String ICON_CROWN = "\uE7AF";
-    public static final String ICON_SEARCH = "\uEF7A";
-    public static final String ICON_KEYBOARD = "\uE312";
     public static final String ICON_IMAGE = "\uE3F4";
-    public static final String ICON_CLOSE = "\uE5CD";
     public static final String ICON_CHEVRON_RIGHT = "\uE5CC";
     public static final String ICON_EXPAND_MORE = "\uE5CF";
     public static final String ICON_WARNING = "\uF083";
     public static final String ICON_CHECK = "\uE668";
-    public static final String ICON_RESTART = "\uF053";
-    public static final String ICON_SHIELD = "\uE9E0";
-    public static final String ICON_SPEED = "\uE9E4";
-    public static final String ICON_VISIBILITY = "\uE8F4";
+    public static final String ICON_RESTART = ICON_REFRESH;
     public static final String ICON_PALETTE = "\uE40A";
 
     private static final float BUTTON_SHADOW_SPREAD_LOGICAL = 4.0f;
@@ -65,9 +88,56 @@ public final class JayverFx {
     private JayverFx() {
     }
 
-    /** Creates a cached Material Symbols Rounded icon {@link Component} using {@link #ICONS_STYLE}. */
+    /** Creates a cached 11px Material Symbols Rounded icon {@link Component}. */
     public static Component iconComponent(String glyph) {
         return Component.literal(glyph).withStyle(ICONS_STYLE);
+    }
+
+    /** Creates a cached 20px Material Symbols Rounded icon {@link Component}. */
+    public static Component iconLgComponent(String glyph) {
+        return Component.literal(glyph).withStyle(ICONS_LG_STYLE);
+    }
+
+    /** Allocation-free rounded solid fill in exact physical pixels. */
+    public static void fillRoundedRect(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                                       float radiusLogical, int argb) {
+        roundedFill(ctx, x, y, w, h, radiusLogical, argb);
+    }
+
+    /** Allocation-free 1px logical (or crisp physical) rounded hairline outline. */
+    public static void drawRoundedOutline(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                                          float radiusLogical, int argb) {
+        if ((argb >>> 24) == 0 || w <= 0 || h <= 0) {
+            return;
+        }
+        float scale = guiScale();
+        int rx = px(x, scale);
+        int ry = px(y, scale);
+        int rw = Math.max(2, px(w, scale));
+        int rh = Math.max(2, px(h, scale));
+        int r = Math.max(1, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
+        int stroke = scale >= 3.0f ? 2 : 1;
+        var m = ctx.pose();
+        m.pushMatrix();
+        m.scale(1.0f / scale, 1.0f / scale);
+        drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, Math.min(stroke, r), argb, argb);
+        m.popMatrix();
+    }
+
+    /** Convenience helper for a rounded smoked-obsidian surface with hairline outline and optional bottom footer strip. */
+    public static void card(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
+                            float radiusLogical, int fillArgb, int borderArgb) {
+        hudGlassCustom(ctx, x, y, w, h, radiusLogical, fillArgb, borderArgb, borderArgb);
+    }
+
+    /** Draws a pre-cached large (20px) Material Symbols icon centered inside a logical box. */
+    public static void iconLgCentered(GuiGraphicsExtractor ctx, Component cachedGlyph, int cachedWidth,
+                                      int boxX, int boxY, int boxW, int boxH, int color) {
+        if (cachedGlyph == null) {
+            return;
+        }
+        ctx.text(Minecraft.getInstance().font, cachedGlyph,
+                boxX + (boxW - cachedWidth) / 2, boxY + (boxH - 18) / 2, color, false);
     }
 
     public static float guiScale() {

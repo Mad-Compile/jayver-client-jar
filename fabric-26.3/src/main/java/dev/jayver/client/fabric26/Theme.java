@@ -6,34 +6,55 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 
 /**
- * Jayver brand palette and matte obsidian drawing primitives (MC 26.3).
+ * Jayver Client smoked-obsidian design system (MC 26.3).
  *
- * <ul>
- *   <li>obsidian canvas {@code #090a0c}</li>
- *   <li>matte obsidian surfaces {@code #101216} (idle) / {@code #1a1e25} (hover)</li>
- *   <li>primary {@code #f5f5f5} / muted {@code #8e94a0} text</li>
- *   <li>live accent {@code #34d399}</li>
- * </ul>
- *
- * <p>Rounded surfaces are drawn from runtime-generated, 4x-supersampled SDF
- * 9-slice textures ({@link JayverSurfaces}) — dense matte obsidian with a
- * crisp 1px hairline border and zero artificial glass glare.</p>
+ * <p>Minimal dark obsidian surfaces, subtle hairline borders, soft emerald
+ * accent reserved strictly for active/enabled states, bundled Inter &amp;
+ * Material Symbols Rounded TrueType fonts, and zero per-frame {@link Style}
+ * or {@link FontDescription} allocations.</p>
  */
 public final class Theme {
 
+    // Official Jayver Client logo mark (256x256 RGBA PNG).
+    public static final Identifier LOGO = Identifier.fromNamespaceAndPath("jayver", "textures/gui/jayver_logo.png");
+    public static final int LOGO_SRC = 256;
+
+    // Smoked-obsidian glass palette.
     public static final int OBSIDIAN = 0xFF090A0C;
-    public static final int GLASS_PANEL = 0xDE101216;
-    public static final int GLASS_PANEL_HOVER = 0xF01A1E25;
-    public static final int GLASS_BORDER = 0x1AFFFFFF;
-    public static final int GLASS_SPECULAR = 0x12FFFFFF;
-    public static final int TEXT_PRIMARY = 0xFFF5F5F5;
-    public static final int TEXT_MUTED = 0xFF8E94A0;
+    public static final int WINDOW_BG = 0xF00B0C0F;
+    public static final int SURFACE_BG = 0xE0111318;
+    public static final int SURFACE_HOVER = 0xEE1A1D25;
+    public static final int SURFACE_FOOTER = 0xE8181A20;
+    public static final int SURFACE_ACTIVE = 0xFF23262F;
+    public static final int SURFACE_RECESSED = 0xFF0F1116;
+    public static final int SURFACE_FROST = 0x1FFFFFFF;
+    public static final int BORDER_IDLE = 0x14FFFFFF;
+    public static final int BORDER_HOVER = 0x30FFFFFF;
+    public static final int BORDER_ENABLED = 0x6634D399;
+    public static final int BORDER_ENABLED_HOVER = 0x8834D399;
+    public static final int DIVIDER = 0x12FFFFFF;
+    public static final int ENABLED_FOOTER = 0xE816241F;
+    public static final int ENABLED_BADGE_BG = 0x2434D399;
+
+    public static final int TEXT_PRIMARY = 0xFFF4F6FA;
+    public static final int TEXT_SECONDARY = 0xFF949BA6;
+    public static final int TEXT_MUTED = 0xFF636A75;
     public static final int ACCENT_LIVE = 0xFF34D399;
+    public static final int EMERALD = 0xFF34D399;
+    public static final int WARN = 0xFFFBBF24;
+    public static final int DANGER = 0xFFF87171;
+
+    // Compatibility aliases for existing screens/HUD.
+    public static final int GLASS_PANEL = SURFACE_BG;
+    public static final int GLASS_PANEL_HOVER = SURFACE_HOVER;
+    public static final int GLASS_BORDER = BORDER_IDLE;
+    public static final int GLASS_SPECULAR = 0x12FFFFFF;
     public static final int SNAP_LINE = 0x50FFFFFF;
-    public static final int PILL_KNOB = 0xFFF5F5F5;
+    public static final int PILL_KNOB = TEXT_PRIMARY;
     public static final int PILL_TRACK = 0x26FFFFFF;
 
     private Theme() {
@@ -182,56 +203,109 @@ public final class Theme {
     }
 
     // ------------------------------------------------------------------
-    // Jayver UI font (assets/jayver/font/ui.json — Inter Medium with
-    // minecraft:default fallback for glyphs it lacks).
+    // Cached TrueType font descriptors & styles (zero per-frame allocs)
     // ------------------------------------------------------------------
 
+    public static final Identifier BRAND_FONT = Identifier.fromNamespaceAndPath("jayver", "brand");
     public static final Identifier UI_FONT = Identifier.fromNamespaceAndPath("jayver", "ui");
-    public static final net.minecraft.network.chat.Style UI_STYLE =
-            net.minecraft.network.chat.Style.EMPTY.withFont(new FontDescription.Resource(UI_FONT));
+    public static final Identifier UI_SMALL_FONT = Identifier.fromNamespaceAndPath("jayver", "ui_small");
+    public static final Identifier ICON_FONT = Identifier.fromNamespaceAndPath("jayver", "icons");
+    public static final Identifier ICON_LG_FONT = Identifier.fromNamespaceAndPath("jayver", "icons_lg");
+    public static final Identifier SEMI_FONT = UI_FONT;
 
-    /** Wraps a literal in the Jayver UI font using the cached {@link #UI_STYLE}. */
+    public static final FontDescription BRAND_DESC = new FontDescription.Resource(BRAND_FONT);
+    public static final FontDescription UI_DESC = new FontDescription.Resource(UI_FONT);
+    public static final FontDescription UI_SMALL_DESC = new FontDescription.Resource(UI_SMALL_FONT);
+    public static final FontDescription ICON_DESC = new FontDescription.Resource(ICON_FONT);
+    public static final FontDescription ICON_LG_DESC = new FontDescription.Resource(ICON_LG_FONT);
+
+    public static final Style BRAND_STYLE = Style.EMPTY.withFont(BRAND_DESC);
+    public static final Style UI_STYLE = Style.EMPTY.withFont(UI_DESC);
+    public static final Style UI_SMALL_STYLE = Style.EMPTY.withFont(UI_SMALL_DESC);
+    public static final Style ICON_STYLE = Style.EMPTY.withFont(ICON_DESC);
+    public static final Style ICON_LG_STYLE = Style.EMPTY.withFont(ICON_LG_DESC);
+    public static final Style SEMI_STYLE = UI_STYLE;
+
+    public static Component brand(String value) {
+        return Component.literal(value).withStyle(BRAND_STYLE);
+    }
+
+    public static void brand(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
+        context.text(textRenderer(), value, x, y, color, false);
+    }
+
+    public static void brand(GuiGraphicsExtractor context, String value, int x, int y, int color) {
+        context.text(textRenderer(), brand(value), x, y, color, false);
+    }
+
+    public static int brandWidth(String value) {
+        return textRenderer().width(brand(value));
+    }
+
     public static Component ui(String value) {
         return Component.literal(value).withStyle(UI_STYLE);
     }
 
-    /** Draws a pre-cached Jayver UI {@link Component} with zero allocations. */
     public static void ui(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
         context.text(textRenderer(), value, x, y, color, false);
     }
 
-    /** Draws {@code value} in the Jayver UI font. */
     public static void ui(GuiGraphicsExtractor context, String value, int x, int y, int color) {
         context.text(textRenderer(), ui(value), x, y, color, false);
     }
 
-    /** Width of {@code value} when drawn in the Jayver UI font. */
     public static int uiWidth(String value) {
         return textRenderer().width(ui(value));
     }
 
-    public static final Identifier SEMI_FONT = Identifier.fromNamespaceAndPath("jayver", "jayver-semibold");
-    public static final net.minecraft.network.chat.Style SEMI_STYLE =
-            net.minecraft.network.chat.Style.EMPTY.withFont(new FontDescription.Resource(SEMI_FONT));
+    public static Component uiSmall(String value) {
+        return Component.literal(value).withStyle(UI_SMALL_STYLE);
+    }
 
-    /** Wraps a literal in the Jayver SemiBold UI font using the cached {@link #SEMI_STYLE}. */
+    public static void uiSmall(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
+        context.text(textRenderer(), value, x, y, color, false);
+    }
+
+    public static void uiSmall(GuiGraphicsExtractor context, String value, int x, int y, int color) {
+        context.text(textRenderer(), uiSmall(value), x, y, color, false);
+    }
+
+    public static int uiSmallWidth(String value) {
+        return textRenderer().width(uiSmall(value));
+    }
+
     public static Component uiSemi(String value) {
         return Component.literal(value).withStyle(SEMI_STYLE);
     }
 
-    /** Draws a pre-cached Jayver SemiBold {@link Component} with zero allocations. */
     public static void uiSemi(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
         context.text(textRenderer(), value, x, y, color, false);
     }
 
-    /** Draws {@code value} in the Jayver SemiBold UI font. */
     public static void uiSemi(GuiGraphicsExtractor context, String value, int x, int y, int color) {
         context.text(textRenderer(), uiSemi(value), x, y, color, false);
     }
 
-    /** Width of {@code value} when drawn in the Jayver SemiBold UI font. */
     public static int uiSemiWidth(String value) {
         return textRenderer().width(uiSemi(value));
+    }
+
+    public static Component icon(String glyph) {
+        return Component.literal(glyph).withStyle(ICON_STYLE);
+    }
+
+    public static Component iconLg(String glyph) {
+        return Component.literal(glyph).withStyle(ICON_LG_STYLE);
+    }
+
+    /** Renders {@code jayver:textures/gui/jayver_logo.png} cleanly at {@code [x, y, size, size]}. */
+    public static void logo(GuiGraphicsExtractor context, int x, int y, int size) {
+        logo(context, x, y, size, 0xFFFFFFFF);
+    }
+
+    public static void logo(GuiGraphicsExtractor context, int x, int y, int size, int tintArgb) {
+        context.blit(RenderPipelines.GUI_TEXTURED, LOGO, x, y, 0F, 0F,
+                size, size, LOGO_SRC, LOGO_SRC, LOGO_SRC, LOGO_SRC, tintArgb);
     }
 
     /** Draws {@code primary} followed by {@code secondary} on the same line. */

@@ -9,11 +9,14 @@ import dev.jayver.client.core.keybinds.KeybindManager;
 import dev.jayver.client.core.modules.ClientModule;
 import dev.jayver.client.core.modules.ModuleCategory;
 import dev.jayver.client.core.modules.ModuleSettings;
+import dev.jayver.client.core.ui.BackgroundPool;
+import dev.jayver.client.core.ui.Ease;
 import dev.jayver.client.fabric26.InputCodeMapper;
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.JayverKeybinds;
 import dev.jayver.client.fabric26.Theme;
+import dev.jayver.client.fabric26.ui.JayverFx;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -22,67 +25,183 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * Authentic Dark Minecraft-Native Jayver overlay (MC 26.3).
- * Features beveled slate frames, recessed scissored list well, native
- * borderless {@link EditBox} search bar (full SDL3 text input, cursor,
- * selection, Ctrl+A/C/X/V, Backspace, Delete, and IME), zero-overlap layout,
- * full word-wrapped descriptions, clear [Options] drawers, inline/tab keybind
- * capture (keyboard + mouse incl. M4/M5), conflict badges, color swatches,
- * and pooled hit regions.
+ * Smoked-obsidian R-Shift Mod Menu (MC 26.3).
+ *
+ * <ul>
+ *   <li>Floating centered obsidian window with left 72px icon-rail sidebar.</li>
+ *   <li>Unified header bar with tab title, search icon, and native borderless
+ *       {@link EditBox} (preserving SDL3 {@code TextInputManager} lifecycle).</li>
+ *   <li>Responsive 4-column (3-col narrow) icon tile grid with inline
+ *       drill-down module options view and floating bottom category pill dock.</li>
+ *   <li>Cohesive Keybinds &amp; Settings tabs sharing the exact same design system.</li>
+ *   <li>Zero per-frame {@link net.minecraft.network.chat.Style}, {@code Hit}, or
+ *       icon {@link Component} allocations.</li>
+ * </ul>
  */
 public final class JayverOverlayScreen extends Screen {
 
-    private static final int MAX_PANEL_W = 780;
-    private static final int MAX_PANEL_H = 470;
-    private static final int RAIL_W = 116;
-    private static final int FOOTER_H = 22;
-    private static final int SETTING_H = 22;
-    private static final int CARD_GAP = 6;
-
-    private static final Component SEARCH_TITLE = Component.literal("Search modules");
-    private static final Component SEARCH_HINT =
-            Component.literal("Search modules...").withStyle(Style.EMPTY.withColor(Theme.MC_TEXT_SUBTLE));
+    private static final int RAIL_W = 72;
+    private static final int HEADER_H = 34;
+    private static final int TILE_H = 88;
+    private static final int TILE_FOOTER_H = 24;
+    private static final int TILE_GAP = 8;
+    private static final int DOCK_H = 28;
+    private static final int SETTING_ROW_H = 30;
+    private static final double HOVER_TAU_SEC = 0.050;
 
     private static final int[] COLOR_SWATCHES = {
-            0xFFFFFFFF, 0xFF4ADE80, 0xFF38BDF8, 0xFFFBBF24,
+            0xFFFFFFFF, 0xFF34D399, 0xFF38BDF8, 0xFFFBBF24,
             0xFFF87171, 0xFFFF5555, 0xFFA78BFA, 0xFFFB923C
     };
 
-    private enum Section { MODULES, HUD, KEYBINDS, SETTINGS }
+    // Cached static Components (zero per-frame allocs).
+    private static final Component SEARCH_TITLE = Component.literal("Search modules");
+    private static final Component LBL_MODS_RAIL = Theme.uiSmall("MODS");
+    private static final Component LBL_KEYBINDS_RAIL = Theme.uiSmall("KEYBINDS");
+    private static final Component LBL_EDIT_HUD_RAIL = Theme.uiSmall("EDIT HUD");
+    private static final Component LBL_SETTINGS_RAIL = Theme.uiSmall("SETTINGS");
 
-    private Section section = Section.MODULES;
+    private static final Component TITLE_MODS = Theme.ui("Mods");
+    private static final Component TITLE_KEYBINDS = Theme.ui("Keybinds");
+    private static final Component TITLE_SETTINGS = Theme.ui("Settings");
+    private static final Component LBL_RESET = Theme.ui("Reset");
+    private static final Component LBL_CONFIRM = Theme.ui("Confirm");
+    private static final Component LBL_BACK_MODS = Theme.ui("Back to Mods");
+    private static final Component LBL_EMPTY = Theme.ui("No modules match your search.");
+    private static final Component LBL_GLOBAL = Theme.uiSmall("GLOBAL");
+    private static final Component LBL_MODULES_HDR = Theme.uiSmall("MODULES");
+    private static final Component LBL_KEYBIND_HINT =
+            Theme.uiSmall("Click a bind to rebind  \u00b7  ESC cancels  \u00b7  Backspace/Del unbinds");
+    private static final Component LBL_CONFLICT = Theme.uiSmall("Conflict");
+    private static final Component LBL_SERVER_LOCK = Theme.uiSmall("Server Lock");
+
+    private static final Component IC_GRID = Theme.icon(JayverFx.ICON_GRID);
+    private static final Component IC_KEYBOARD = Theme.icon(JayverFx.ICON_KEYBOARD);
+    private static final Component IC_EDIT = Theme.icon(JayverFx.ICON_EDIT);
+    private static final Component IC_SETTINGS = Theme.icon(JayverFx.ICON_SETTINGS);
+    private static final Component IC_SEARCH = Theme.icon(JayverFx.ICON_SEARCH);
+    private static final Component IC_CLOSE = Theme.icon(JayverFx.ICON_CLOSE);
+    private static final Component IC_BACK = Theme.icon(JayverFx.ICON_BACK);
+    private static final Component IC_GAMEPAD = Theme.icon(JayverFx.ICON_GAMEPAD);
+    private static final Component IC_SPRINT = Theme.icon(JayverFx.ICON_SPRINT);
+    private static final Component IC_EYE = Theme.icon(JayverFx.ICON_VISIBILITY);
+    private static final Component IC_CHART = Theme.icon(JayverFx.ICON_CHART);
+    private static final Component IC_TUNE = Theme.icon(JayverFx.ICON_TUNE);
+
+    // Large (20px) module tile icon Components.
+    private static final Component LG_SPEED = Theme.iconLg(JayverFx.ICON_SPEED);
+    private static final Component LG_COMPASS = Theme.iconLg(JayverFx.ICON_COMPASS);
+    private static final Component LG_CLOCK = Theme.iconLg(JayverFx.ICON_CLOCK);
+    private static final Component LG_CROSSHAIR = Theme.iconLg(JayverFx.ICON_CROSSHAIR);
+    private static final Component LG_SUN = Theme.iconLg(JayverFx.ICON_SUN);
+    private static final Component LG_SPRINT = Theme.iconLg(JayverFx.ICON_SPRINT);
+    private static final Component LG_ZOOM = Theme.iconLg(JayverFx.ICON_ZOOM);
+    private static final Component LG_CHAT = Theme.iconLg(JayverFx.ICON_CHAT);
+    private static final Component LG_SHIELD = Theme.iconLg(JayverFx.ICON_SHIELD);
+    private static final Component LG_EYE = Theme.iconLg(JayverFx.ICON_VISIBILITY);
+    private static final Component LG_GAMEPAD = Theme.iconLg(JayverFx.ICON_GAMEPAD);
+    private static final Component LG_CHART = Theme.iconLg(JayverFx.ICON_CHART);
+    private static final Component LG_WIFI = Theme.iconLg(JayverFx.ICON_WIFI);
+    private static final Component LG_CPU = Theme.iconLg(JayverFx.ICON_CPU);
+    private static final Component LG_LAYERS = Theme.iconLg(JayverFx.ICON_LAYERS);
+    private static final Component LG_KEYBOARD = Theme.iconLg(JayverFx.ICON_KEYBOARD);
+
+    private static final Component[] CAT_LABELS = {
+            Theme.uiSmall("All"),
+            Theme.uiSmall("Combat"),
+            Theme.uiSmall("Movement"),
+            Theme.uiSmall("Visual"),
+            Theme.uiSmall("HUD"),
+            Theme.uiSmall("QoL")
+    };
+    private static final Component[] CAT_ICONS = {
+            IC_GRID, IC_GAMEPAD, IC_SPRINT, IC_EYE, IC_CHART, IC_TUNE
+    };
+    private static final ModuleCategory[] CAT_VALUES = {
+            null, ModuleCategory.COMBAT, ModuleCategory.MOVEMENT,
+            ModuleCategory.VISUAL, ModuleCategory.HUD, ModuleCategory.QOL
+    };
+
+    private static final String[][] GLOBAL_BINDS = {
+            {KeybindManager.GLOBAL_MENU, "Open Jayver Client Menu"},
+            {KeybindManager.GLOBAL_HUD_EDITOR, "Open HUD Editor"},
+            {KeybindManager.GLOBAL_ZOOM, "Smooth Zoom"},
+            {KeybindManager.GLOBAL_FREELOOK, "Freelook"},
+            {KeybindManager.GLOBAL_SNAPLOOK, "Snaplook (Rear View)"}
+    };
+
+    private static final String[] SETTINGS_LABELS = {
+            "Custom Title Screen", "Title Background Blur", "Obsidian Splash Screen",
+            "HUD Glass Pills", "Show 1% Low FPS", "Show Biome in Coords",
+            "24-hour Clock", "Keybind Toggle Feedback", "Keystrokes Embedded CPS",
+            "Armor Numeric Durability", "Dynamic FPS Limiter", "Disable Terrain Fog",
+            "Reduce Rain Particles", "Disable Entity Shadows",
+            "PvP Items: Totems", "PvP Items: Golden Apples", "PvP Items: Ender Pearls",
+            "PvP Items: Arrows", "PvP Items: End Crystals"
+    };
+
+    private enum Section { MODS, KEYBINDS, SETTINGS }
+
+    private Section section = Section.MODS;
     private ModuleCategory filterCategory; // null = All
-    private final Set<String> expanded = new HashSet<>();
+    private ClientModule activeModule; // non-null when inside inline Options drill-down
     private EditBox searchBox;
     private String searchQuery = "";
     private String capturingBindId;
     private boolean resetConfirmArmed;
     private long resetArmUntilMs;
 
-    // Pooled mutable hit slots to avoid per-frame Hit record allocations.
+    // Pooled mutable hit slots (zero per-frame Hit record allocations).
     private final List<HitSlot> hitPool = new ArrayList<>(64);
     private int hitCount;
-    private String hoverTooltip;
 
-    // Geometry.
-    private int panelX, panelY, panelW, panelH;
-    private int contentX, contentY, contentW;
-    private int searchX, searchY, searchW, searchH;
-    private int wellX, wellY, wellW, wellH;
-    private int footerY;
+    // Reusable buffers & caches.
+    private final List<ClientModule> filteredBuf = new ArrayList<>(24);
+    private final List<ClientModule> sortedBuf = new ArrayList<>(24);
+    private final Map<String, Component> uiCache = new HashMap<>(64);
+    private final Map<String, Component> smallCache = new HashMap<>(64);
+    private final Map<Component, Integer> widthCache = new IdentityHashMap<>(128);
+    private final Map<String, Float> hoverMap = new HashMap<>(16);
+    private final Map<String, Float> tileHoverMap = new HashMap<>(32);
+    private final Map<String, Float> hudHoverMap = new HashMap<>(16);
+    private final float[] catHover = new float[6];
+    private final float[] railHover = new float[4];
+
+    private int cachedModuleCount = -1;
+    private Component modCountBadge = Theme.uiSmall("0");
+    private int modCountBadgeW;
+    private Component searchHintComp = Theme.ui("Search mods\u2026").copy()
+            .withStyle(Theme.UI_STYLE.withColor(Theme.TEXT_MUTED));
+
+    // Cached icon widths (initialized lazily once).
+    private boolean iconWidthsReady;
+    private int wiGrid, wiKeyboard, wiEdit, wiSettings, wiSearch, wiClose, wiBack;
+    private int wReset, wConfirm, wBackMods, wEmpty, wConflict, wServerLock;
+    private final int[] catLabelW = new int[6];
+    private final int[] catIconW = new int[6];
+
+    // Layout geometry.
+    private int winX, winY, winW, winH;
+    private int mainX, mainY, mainW, mainH;
+    private int headerX, headerY, headerW;
+    private int searchBoxX, searchBoxY, searchBoxW;
+    private int viewX, viewY, viewW, viewH;
+    private int dockX, dockY, dockW;
     private double scrollY, maxScroll;
     private SliderDrag sliderDrag;
+    private long lastFrameNs;
 
     public JayverOverlayScreen() {
         super(Component.literal("Jayver Client"));
@@ -90,7 +209,7 @@ public final class JayverOverlayScreen extends Screen {
 
     private static final class HitSlot {
         int x, y, w, h;
-        boolean inWell;
+        boolean inView;
         Consumer<MouseButtonEvent> action;
 
         boolean contains(double mx, double my) {
@@ -98,7 +217,7 @@ public final class JayverOverlayScreen extends Screen {
         }
     }
 
-    private void addHit(int x, int y, int w, int h, boolean inWell, Consumer<MouseButtonEvent> action) {
+    private void addHit(int x, int y, int w, int h, boolean inView, Consumer<MouseButtonEvent> action) {
         HitSlot slot;
         if (hitCount < hitPool.size()) {
             slot = hitPool.get(hitCount);
@@ -110,7 +229,7 @@ public final class JayverOverlayScreen extends Screen {
         slot.y = y;
         slot.w = w;
         slot.h = h;
-        slot.inWell = inWell;
+        slot.inView = inView;
         slot.action = action;
         hitCount++;
     }
@@ -126,7 +245,7 @@ public final class JayverOverlayScreen extends Screen {
         if (searchBox == null) {
             return;
         }
-        boolean want = focused && section == Section.MODULES;
+        boolean want = focused && activeModule == null && section == Section.MODS;
         if (searchBox.isFocused() != want) {
             searchBox.setFocused(want);
         }
@@ -140,829 +259,926 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     protected void init() {
-        panelW = Math.min(MAX_PANEL_W, Math.max(260, width - 16));
-        panelH = Math.min(MAX_PANEL_H, Math.max(150, height - 16));
-        panelX = (width - panelW) / 2;
-        panelY = (height - panelH) / 2;
+        winW = Math.min(820, Math.max(540, Math.round(width * 0.70f)));
+        winW = Math.min(winW, Math.max(260, width - 16));
+        winH = Math.min(520, Math.max(340, Math.round(height * 0.78f)));
+        winH = Math.min(winH, Math.max(180, height - 16));
+        winX = (width - winW) / 2;
+        winY = (height - winH) / 2;
 
-        contentX = panelX + RAIL_W + 10;
-        contentY = panelY + 10;
-        contentW = panelW - RAIL_W - 20;
+        mainX = winX + RAIL_W + 14;
+        mainY = winY + 12;
+        mainW = winW - RAIL_W - 28;
+        mainH = winH - 24;
 
-        footerY = panelY + panelH - FOOTER_H - 9;
+        headerX = mainX;
+        headerY = mainY;
+        int rightClusterW = 54 + 6 + HEADER_H; // Reset + gap + Close
+        headerW = Math.max(120, mainW - rightClusterW - 6);
 
-        computeHeaderAndWell();
-        String previousQuery = searchBox != null ? searchBox.getValue() : searchQuery;
-        boolean wasFocused = searchBox != null && searchBox.isFocused() && section == Section.MODULES;
+        viewX = mainX;
+        viewY = mainY + HEADER_H + 10;
+        viewW = mainW;
+        viewH = Math.max(60, winY + winH - 12 - viewY);
 
-        searchBox = new EditBox(font, searchX + 6, searchY + 5,
-                Math.max(20, searchW - (previousQuery.isEmpty() ? 12 : 24)), 10, SEARCH_TITLE);
+        JayverClientState state = JayverClient26Mod.state();
+        int modCount = state == null ? 0 : state.registry().all().size();
+        if (modCount != cachedModuleCount) {
+            cachedModuleCount = modCount;
+            String cntStr = Integer.toString(modCount);
+            modCountBadge = Theme.uiSmall(cntStr);
+            modCountBadgeW = Theme.textRenderer().width(modCountBadge);
+            searchHintComp = Component.literal("Search " + modCount + " mods\u2026")
+                    .withStyle(Theme.UI_STYLE.withColor(Theme.TEXT_MUTED));
+        }
+
+        // Preserve query & focus across resize.
+        String prevQuery = searchBox != null ? searchBox.getValue() : searchQuery;
+        boolean wasFocused = searchBox != null && searchBox.isFocused()
+                && section == Section.MODS && activeModule == null;
+
+        searchBox = new EditBox(font, headerX + 64, headerY + 12, Math.max(40, headerW - 88), 10, SEARCH_TITLE);
         searchBox.setBordered(false);
         searchBox.setMaxLength(64);
-        searchBox.setTextColor(Theme.MC_TEXT);
-        searchBox.setTextColorUneditable(Theme.MC_TEXT_SUBTLE);
-        searchBox.setTextShadow(true);
-        searchBox.setHint(SEARCH_HINT);
-        searchBox.setValue(previousQuery);
+        searchBox.setTextColor(Theme.TEXT_PRIMARY);
+        searchBox.setTextColorUneditable(Theme.TEXT_MUTED);
+        searchBox.setTextShadow(false);
+        searchBox.setHint(searchHintComp);
+        searchBox.setValue(prevQuery);
         searchBox.setResponder(q -> {
             searchQuery = q;
             scrollY = 0;
         });
-        searchBox.setVisible(section == Section.MODULES);
+        searchBox.setVisible(section == Section.MODS && activeModule == null);
         addWidget(searchBox);
         if (wasFocused) {
             setSearchFocused(true);
         }
+        lastFrameNs = System.nanoTime();
     }
 
-    private void computeHeaderAndWell() {
-        searchX = contentX;
-        searchY = contentY + 16;
-        searchW = contentW;
-        searchH = 18;
-        if (section == Section.MODULES) {
-            int catRows = countCategoryRows();
-            wellX = contentX;
-            wellY = searchY + searchH + 5 + catRows * 20 + 3;
-            wellW = contentW;
-            wellH = Math.max(40, footerY - 8 - wellY);
-        } else if (section == Section.KEYBINDS) {
-            // Two-line header: title + muted hint sub-line beneath it so zero overlap at any width.
-            wellX = contentX;
-            wellY = contentY + 26;
-            wellW = contentW;
-            wellH = Math.max(40, footerY - 8 - wellY);
-        } else {
-            wellX = contentX;
-            wellY = contentY + 18;
-            wellW = contentW;
-            wellH = Math.max(40, footerY - 8 - wellY);
-        }
-    }
-
-    private int countCategoryRows() {
-        int rows = 1;
-        int cx = contentX + Theme.mcWidth("All") + 16;
-        for (ModuleCategory cat : ModuleCategory.values()) {
-            int pw = Theme.mcWidth(cat.label()) + 12;
-            if (cx > contentX && cx + pw > contentX + contentW) {
-                cx = contentX;
-                rows++;
-            }
-            cx += pw + 4;
-        }
-        return rows;
+    @Override
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        context.fill(0, 0, width, height, 0x8006070A);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+        ensureIconWidths();
         hitCount = 0;
-        hoverTooltip = null;
+        long nowNs = System.nanoTime();
+        double dt = lastFrameNs == 0L ? (1.0 / 60.0) : Math.max(0.0, Math.min(0.25, (nowNs - lastFrameNs) / 1.0e9));
+        lastFrameNs = nowNs;
+
         if (resetConfirmArmed && System.currentTimeMillis() > resetArmUntilMs) {
             resetConfirmArmed = false;
         }
-        computeHeaderAndWell();
 
-        // Subtle dark scrim behind beveled panel.
-        ctx.fill(0, 0, width, height, 0xAA07080B);
-        Theme.bevelPanel(ctx, panelX, panelY, panelW, panelH, Theme.MC_BODY);
+        // Floating smoked-obsidian main window with soft outer drop shadow.
+        JayverFx.shadow(ctx, winX, winY, winW, winH, 10.0f, 12.0f, 0x88000000);
+        JayverFx.card(ctx, winX, winY, winW, winH, 10.0f, Theme.WINDOW_BG, 0x1AFFFFFF);
 
-        drawRail(ctx, mouseX, mouseY);
+        drawRail(ctx, mouseX, mouseY, dt);
+        drawHeaderBar(ctx, mouseX, mouseY, delta, dt);
 
-        switch (section) {
-            case MODULES -> drawModules(ctx, mouseX, mouseY, delta);
-            case HUD -> drawHudPane(ctx, mouseX, mouseY);
-            case KEYBINDS -> drawKeybindsPane(ctx, mouseX, mouseY);
-            case SETTINGS -> drawSettingsPane(ctx, mouseX, mouseY);
-        }
-
-        drawFooter(ctx, mouseX, mouseY);
-
-        if (hoverTooltip != null && !hoverTooltip.isEmpty()) {
-            drawTooltip(ctx, hoverTooltip, mouseX, mouseY);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Left navigation rail
-    // ------------------------------------------------------------------
-
-    private void drawRail(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        int rx = panelX + 2;
-        int ry = panelY + 2;
-        int rw = RAIL_W - 2;
-        ctx.fill(rx, ry, rx + rw, panelY + panelH - 2, Theme.MC_WELL);
-        ctx.fill(rx + rw, ry, rx + rw + 1, panelY + panelH - 2, Theme.MC_OUTER_BORDER);
-
-        Theme.mcText(ctx, "JAYVER CLIENT", rx + 8, ry + 10, Theme.MC_TEXT);
-        int dotX = Math.min(rx + rw - 8, rx + 8 + Theme.mcWidth("JAYVER CLIENT") + 4);
-        ctx.fill(dotX, ry + 12, dotX + 3, ry + 15, Theme.MC_ACCENT);
-
-        String[] labels = {"Modules", "HUD", "Keybinds", "Settings"};
-        Section[] sections = {Section.MODULES, Section.HUD, Section.KEYBINDS, Section.SETTINGS};
-        int y = ry + 32;
-        for (int i = 0; i < labels.length; i++) {
-            int bx = rx + 6;
-            int bw = rw - 12;
-            int bh = 22;
-            boolean active = section == sections[i];
-            boolean hover = inside(mouseX, mouseY, bx, y, bw, bh);
-            Theme.bevelSlot(ctx, bx, y, bw, bh, hover, active);
-            Theme.mcText(ctx, labels[i], bx + 9, y + 7,
-                    active ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
-
-            final Section target = sections[i];
-            addHit(bx, y, bw, bh, false, c -> {
-                if (section != target) {
-                    section = target;
-                    scrollY = 0;
-                    capturingBindId = null;
-                    setSearchFocused(false);
-                    if (searchBox != null) {
-                        searchBox.setVisible(target == Section.MODULES);
-                    }
-                }
-            });
-            y += bh + 4;
-        }
-
-        // Current menu keybind indicator at rail bottom.
-        JayverClientState state = JayverClient26Mod.state();
-        String bindLabel = state == null ? "R-Shift" : state.keybinds().get(KeybindManager.GLOBAL_MENU).displayName();
-        Theme.mcText(ctx, "Menu:", rx + 10, panelY + panelH - 26, Theme.MC_TEXT_SUBTLE);
-        Theme.mcText(ctx, bindLabel, rx + 10, panelY + panelH - 15, Theme.MC_ACCENT);
-    }
-
-    // ------------------------------------------------------------------
-    // Modules section
-    // ------------------------------------------------------------------
-
-    private void drawModules(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-        List<ClientModule> modules = filteredModules();
-        Theme.mcText(ctx, "MODULES", contentX, contentY + 2, Theme.MC_TEXT);
-        String countText = modules.size() + " shown";
-        Theme.mcText(ctx, countText, contentX + contentW - Theme.mcWidth(countText), contentY + 2, Theme.MC_TEXT_SUBTLE);
-
-        // Unified dark-MC search box (strictly above wellY).
-        drawSearchBar(ctx, mouseX, mouseY, delta);
-
-        // Category filter bar (wraps cleanly on narrow widths / high GUI scales).
-        int catY = searchY + searchH + 5;
-        int cx = contentX;
-        int allW = Theme.mcWidth("All") + 12;
-        cx = drawCategoryPill(ctx, "All", null, cx, catY, mouseX, mouseY);
-        for (ModuleCategory cat : ModuleCategory.values()) {
-            int pw = Theme.mcWidth(cat.label()) + 12;
-            if (cx > contentX && cx + pw > contentX + contentW) {
-                cx = contentX;
-                catY += 20;
+        if (section == Section.MODS) {
+            if (activeModule != null) {
+                drawModuleOptionsView(ctx, activeModule, mouseX, mouseY, dt);
+            } else {
+                drawModsGridView(ctx, mouseX, mouseY, dt);
+                drawCategoryDock(ctx, mouseX, mouseY, dt);
             }
-            cx = drawCategoryPill(ctx, cat.label(), cat, cx, catY, mouseX, mouseY);
+        } else if (section == Section.KEYBINDS) {
+            drawKeybindsView(ctx, mouseX, mouseY, dt);
+        } else {
+            drawSettingsView(ctx, mouseX, mouseY, dt);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Left 72px Icon-Rail Sidebar
+    // ------------------------------------------------------------------
+
+    private void drawRail(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
+        // Subtle 1px vertical divider.
+        ctx.fill(winX + RAIL_W, winY + 10, winX + RAIL_W + 1, winY + winH - 10, Theme.DIVIDER);
+
+        // Top logo (26x26, ~16px top padding).
+        Theme.logo(ctx, winX + (RAIL_W - 26) / 2, winY + 16, 26);
+
+        // Main nav tiles (56x46).
+        int tileX = winX + (RAIL_W - 56) / 2;
+        int y = winY + 58;
+        drawRailTile(ctx, 0, tileX, y, 56, 46, IC_GRID, wiGrid, LBL_MODS_RAIL,
+                section == Section.MODS, true, mouseX, mouseY, dt, c -> switchSection(Section.MODS));
+        y += 52;
+        drawRailTile(ctx, 1, tileX, y, 56, 46, IC_KEYBOARD, wiKeyboard, LBL_KEYBINDS_RAIL,
+                section == Section.KEYBINDS, false, mouseX, mouseY, dt, c -> switchSection(Section.KEYBINDS));
+
+        // Thin horizontal divider near bottom.
+        int bottomStart = winY + winH - 16 - 46 * 2 - 6;
+        ctx.fill(winX + 12, bottomStart - 10, winX + RAIL_W - 12, bottomStart - 9, Theme.DIVIDER);
+
+        drawRailTile(ctx, 2, tileX, bottomStart, 56, 46, IC_EDIT, wiEdit, LBL_EDIT_HUD_RAIL,
+                false, false, mouseX, mouseY, dt, c -> {
+                    setSearchFocused(false);
+                    minecraft.gui.setScreen(new JayverHudEditorScreen(this));
+                });
+        drawRailTile(ctx, 3, tileX, bottomStart + 52, 56, 46, IC_SETTINGS, wiSettings, LBL_SETTINGS_RAIL,
+                section == Section.SETTINGS, false, mouseX, mouseY, dt, c -> switchSection(Section.SETTINGS));
+    }
+
+    private void drawRailTile(GuiGraphicsExtractor ctx, int idx, int x, int y, int w, int h,
+                              Component icon, int iconW, Component label, boolean active,
+                              boolean showCountBadge, int mouseX, int mouseY, double dt,
+                              Consumer<MouseButtonEvent> action) {
+        boolean hover = inside(mouseX, mouseY, x, y, w, h);
+        railHover[idx] = approach(railHover[idx], (hover || active) ? 1.0f : 0.0f, dt);
+        float t = railHover[idx];
+        if (active) {
+            JayverFx.fillRoundedRect(ctx, x, y, w, h, 8.0f, Theme.SURFACE_ACTIVE);
+        } else if (t > 0.02f) {
+            JayverFx.fillRoundedRect(ctx, x, y, w, h, 8.0f, scaleAlpha(0xFF1A1D25, t));
         }
 
-        // Recessed scissored list well.
-        Theme.bevelWell(ctx, wellX, wellY, wellW, wellH, false);
-        ctx.enableScissor(wellX + 2, wellY + 2, wellX + wellW - 2, wellY + wellH - 2);
+        int icColor = active ? Theme.TEXT_PRIMARY : Ease.lerpColor(0xFF8E95A2, Theme.TEXT_PRIMARY, t);
+        int lblW = cachedWidth(label);
+        ctx.text(Theme.textRenderer(), icon, x + (w - iconW) / 2, y + 12, icColor, false);
+        Theme.uiSmall(ctx, label, x + (w - lblW) / 2, y + 29, icColor);
+
+        if (showCountBadge) {
+            int bw = modCountBadgeW + 6;
+            int bx = x + w - bw - 3;
+            int by = y + 3;
+            JayverFx.fillRoundedRect(ctx, bx, by, bw, 11, 5.0f, 0x33636A75);
+            Theme.uiSmall(ctx, modCountBadge, bx + 3, by + 2, Theme.TEXT_SECONDARY);
+        }
+
+        addHit(x, y, w, h, false, action);
+    }
+
+    private void switchSection(Section target) {
+        if (section != target || activeModule != null) {
+            section = target;
+            activeModule = null;
+            scrollY = 0;
+            capturingBindId = null;
+            setSearchFocused(false);
+            if (searchBox != null) {
+                searchBox.setVisible(target == Section.MODS);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Top Header Bar (unified recessed title + search + Reset + Close)
+    // ------------------------------------------------------------------
+
+    private void drawHeaderBar(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, double dt) {
+        JayverFx.card(ctx, headerX, headerY, headerW, HEADER_H, 7.0f,
+                Theme.SURFACE_RECESSED, isSearchFocused() ? 0x36FFFFFF : 0x16FFFFFF);
+
+        Component titleComp = section == Section.MODS
+                ? TITLE_MODS
+                : (section == Section.KEYBINDS ? TITLE_KEYBINDS : TITLE_SETTINGS);
+        int titleW = cachedWidth(titleComp);
+        Theme.ui(ctx, titleComp, headerX + 12, headerY + (HEADER_H - 9) / 2, Theme.TEXT_PRIMARY);
+
+        if (section == Section.MODS && activeModule == null) {
+            int sepX = headerX + 12 + titleW + 10;
+            ctx.fill(sepX, headerY + 9, sepX + 1, headerY + HEADER_H - 9, Theme.DIVIDER);
+            int iconX = sepX + 10;
+            JayverFx.icon(ctx, IC_SEARCH, iconX, headerY + (HEADER_H - 11) / 2, Theme.TEXT_MUTED);
+
+            searchBoxX = iconX + wiSearch + 6;
+            searchBoxY = headerY + 13;
+            searchBoxW = Math.max(24, (headerX + headerW) - searchBoxX - (searchQuery.isEmpty() ? 10 : 26));
+            if (searchBox != null) {
+                searchBox.setX(searchBoxX);
+                searchBox.setY(searchBoxY);
+                searchBox.setWidth(searchBoxW);
+                searchBox.setVisible(true);
+                searchBox.extractWidgetRenderState(ctx, mouseX, mouseY, delta);
+            }
+            if (!searchQuery.isEmpty()) {
+                int cx = headerX + headerW - 20;
+                boolean ch = inside(mouseX, mouseY, cx - 3, headerY + 5, 20, HEADER_H - 10);
+                JayverFx.icon(ctx, IC_CLOSE, cx, headerY + (HEADER_H - 11) / 2,
+                        ch ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            }
+        } else if (activeModule != null) {
+            int sepX = headerX + 12 + titleW + 10;
+            ctx.fill(sepX, headerY + 9, sepX + 1, headerY + HEADER_H - 9, Theme.DIVIDER);
+            Theme.ui(ctx, cachedUi(activeModule.name()), sepX + 10, headerY + (HEADER_H - 9) / 2, Theme.TEXT_SECONDARY);
+        }
+
+        // Reset button.
+        int resetW = 54;
+        int resetX = headerX + headerW + 6;
+        boolean rHover = inside(mouseX, mouseY, resetX, headerY, resetW, HEADER_H);
+        float rt = stepHover("hdr:reset", rHover, dt);
+        int rFill = resetConfirmArmed ? 0x55EF4444 : Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, rt);
+        int rBorder = resetConfirmArmed ? 0x99F87171 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, rt);
+        JayverFx.card(ctx, resetX, headerY, resetW, HEADER_H, 7.0f, rFill, rBorder);
+        Component rLbl = resetConfirmArmed ? LBL_CONFIRM : LBL_RESET;
+        int rLblW = resetConfirmArmed ? wConfirm : wReset;
+        Theme.ui(ctx, rLbl, resetX + (resetW - rLblW) / 2, headerY + (HEADER_H - 9) / 2,
+                resetConfirmArmed ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, rt));
+        addHit(resetX, headerY, resetW, HEADER_H, false, c -> handleResetClick());
+
+        // Close button (34x34).
+        int closeX = resetX + resetW + 6;
+        boolean cHover = inside(mouseX, mouseY, closeX, headerY, HEADER_H, HEADER_H);
+        float ct = stepHover("hdr:close", cHover, dt);
+        JayverFx.card(ctx, closeX, headerY, HEADER_H, HEADER_H, 7.0f,
+                Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ct),
+                Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ct));
+        JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, closeX, headerY, HEADER_H, HEADER_H,
+                Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, ct));
+        addHit(closeX, headerY, HEADER_H, HEADER_H, false, c -> onClose());
+    }
+
+    private void handleResetClick() {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null) {
+            return;
+        }
+        if (!resetConfirmArmed) {
+            resetConfirmArmed = true;
+            resetArmUntilMs = System.currentTimeMillis() + 3000L;
+            return;
+        }
+        resetConfirmArmed = false;
+        if (section == Section.KEYBINDS) {
+            state.keybinds().resetDefaults();
+            JayverKeybinds.syncFromManager(state.keybinds());
+        } else {
+            for (ClientModule m : state.registry().all()) {
+                m.settings().loadFrom(m.settings().defaults());
+                m.setEnabled(false);
+            }
+            state.hud().resetToDefaults();
+        }
+        state.save();
+    }
+
+    // ------------------------------------------------------------------
+    // Mods 4-Column Icon Tile Grid
+    // ------------------------------------------------------------------
+
+    private void drawModsGridView(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null) {
+            return;
+        }
+        int gridBottomPad = DOCK_H + 14;
+        int clipBottom = viewY + viewH - gridBottomPad;
+
+        ctx.enableScissor(viewX - 2, viewY - 2, viewX + viewW + 2, clipBottom + 2);
+
+        int cols = viewW < 480 ? 3 : 4;
+        int tileW = (viewW - (cols - 1) * TILE_GAP) / cols;
+        int contentH = 0;
 
         if (filterCategory == ModuleCategory.HUD) {
-            drawHudCardsInWell(ctx, mouseX, mouseY);
-        } else {
-            int pad = 6;
-            int innerW = wellW - pad * 2 - 4;
-            int cols = innerW >= 420 ? 2 : 1;
-            int cardW = cols == 2 ? (innerW - CARD_GAP) / 2 : innerW;
-
-            int y = wellY + pad - (int) scrollY;
-            int totalH = pad;
-
-            for (int i = 0; i < modules.size(); i += cols) {
-                ClientModule left = modules.get(i);
-                ClientModule right = (cols == 2 && i + 1 < modules.size()) ? modules.get(i + 1) : null;
-                int lh = measureCardHeight(left, cardW);
-                int rh = right == null ? 0 : measureCardHeight(right, cardW);
-                int rowH = Math.max(lh, rh);
-
-                if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
-                    renderModuleCard(ctx, left, wellX + pad, y, cardW, mouseX, mouseY);
-                    if (right != null) {
-                        renderModuleCard(ctx, right, wellX + pad + cardW + CARD_GAP, y, cardW, mouseX, mouseY);
-                    }
+            int idx = 0;
+            int y = viewY - (int) scrollY;
+            int rows = 0;
+            for (HudWidget widget : state.hud().all()) {
+                int col = idx % cols;
+                int row = idx / cols;
+                rows = row + 1;
+                int tx = viewX + col * (tileW + TILE_GAP);
+                int ty = y + row * (TILE_H + TILE_GAP);
+                if (ty + TILE_H >= viewY - 12 && ty <= clipBottom + 12) {
+                    drawHudTile(ctx, state, widget, tx, ty, tileW, TILE_H, mouseX, mouseY, dt);
                 }
-                y += rowH + CARD_GAP;
-                totalH += rowH + CARD_GAP;
+                idx++;
             }
-            if (modules.isEmpty()) {
-                String msg = "No modules match your filter.";
-                Theme.mcText(ctx, msg, wellX + (wellW - Theme.mcWidth(msg)) / 2, wellY + 18, Theme.MC_TEXT_SUBTLE);
+            contentH = rows * TILE_H + Math.max(0, rows - 1) * TILE_GAP + 8;
+        } else {
+            fillFilteredModules(state);
+            int total = filteredBuf.size();
+            int rows = (total + cols - 1) / cols;
+            int y = viewY - (int) scrollY;
+            for (int i = 0; i < total; i++) {
+                ClientModule mod = filteredBuf.get(i);
+                int col = i % cols;
+                int row = i / cols;
+                int tx = viewX + col * (tileW + TILE_GAP);
+                int ty = y + row * (TILE_H + TILE_GAP);
+                if (ty + TILE_H >= viewY - 12 && ty <= clipBottom + 12) {
+                    drawModuleTile(ctx, state, mod, tx, ty, tileW, TILE_H, mouseX, mouseY, dt);
+                }
             }
-            maxScroll = Math.max(0, totalH + pad - wellH);
-            scrollY = Math.max(0, Math.min(scrollY, maxScroll));
+            if (total == 0) {
+                Theme.ui(ctx, LBL_EMPTY, viewX + (viewW - wEmpty) / 2, viewY + 26, Theme.TEXT_MUTED);
+            }
+            contentH = rows * TILE_H + Math.max(0, rows - 1) * TILE_GAP + 8;
         }
 
+        maxScroll = Math.max(0, contentH - (clipBottom - viewY));
+        scrollY = Math.max(0, Math.min(scrollY, maxScroll));
         ctx.disableScissor();
-        drawScrollbar(ctx);
+        drawThinScrollbar(ctx, viewX + viewW + 4, viewY, clipBottom - viewY);
     }
 
-    private void drawSearchBar(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-        boolean focused = isSearchFocused();
-        Theme.bevelWell(ctx, searchX, searchY, searchW, searchH, focused);
-        if (searchBox != null) {
-            searchBox.setX(searchX + 6);
-            searchBox.setY(searchY + 5);
-            searchBox.setWidth(Math.max(20, searchW - (searchQuery.isEmpty() ? 12 : 24)));
-            searchBox.setVisible(true);
-            searchBox.extractWidgetRenderState(ctx, mouseX, mouseY, delta);
-        }
-        if (!searchQuery.isEmpty()) {
-            int clearX = searchX + searchW - 16;
-            boolean ch = inside(mouseX, mouseY, clearX, searchY, 15, searchH);
-            Theme.mcText(ctx, "\u00d7", clearX + 4, searchY + 5, ch ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
-        }
-    }
-
-    private int drawCategoryPill(GuiGraphicsExtractor ctx, String label, ModuleCategory cat,
-                                 int x, int y, int mouseX, int mouseY) {
-        int w = Theme.mcWidth(label) + 12;
-        int h = 17;
-        boolean active = filterCategory == cat;
+    private void drawModuleTile(GuiGraphicsExtractor ctx, JayverClientState state, ClientModule mod,
+                                int x, int y, int w, int h, int mouseX, int mouseY, double dt) {
+        boolean locked = state.fairPlay().isLocked(mod.id());
+        boolean enabled = mod.isEnabled() && !locked;
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        Theme.bevelSlot(ctx, x, y, w, h, hover, active);
-        Theme.mcText(ctx, label, x + 6, y + 5, active ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
-        addHit(x, y, w, h, false, c -> {
-            filterCategory = cat;
-            scrollY = 0;
-        });
-        return x + w + 4;
-    }
+        float ht = stepHover(tileHoverMap, mod.id(), hover, dt);
 
-    private int measureCardHeight(ClientModule module, int cardW) {
-        List<String> lines = wrapText(module.description(), Math.max(40, cardW - 16), 2);
-        int headerH = 22 + lines.size() * 10 + 18; // title + wrapped lore + action bar
-        if (!expanded.contains(module.id())) {
-            return headerH;
+        int bg = Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ht);
+        int border = enabled
+                ? Ease.lerpColor(Theme.BORDER_ENABLED, Theme.BORDER_ENABLED_HOVER, ht)
+                : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht);
+        JayverFx.card(ctx, x, y, w, h, 8.0f, bg, border);
+
+        // Bottom 24px footer strip.
+        int footerY = y + h - TILE_FOOTER_H;
+        int footerFill = enabled ? Theme.ENABLED_FOOTER : Theme.SURFACE_FOOTER;
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
+        // Square off top edge of footer strip for clean seam.
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 1, Theme.DIVIDER);
+
+        // Top-left keybind pill ONLY if bound.
+        String bindId = KeybindManager.moduleBindId(mod.id());
+        Keybind bind = state.keybinds().get(bindId);
+        if (bind.isBound()) {
+            String keyLabel = bind.displayName();
+            Component kc = cachedSmall(keyLabel);
+            int kw = cachedWidth(kc) + 8;
+            JayverFx.fillRoundedRect(ctx, x + 6, y + 6, kw, 13, 4.0f, 0x26FFFFFF);
+            Theme.uiSmall(ctx, kc, x + 10, y + 9, Theme.TEXT_SECONDARY);
         }
-        int settingsCount = module.settings().descriptors().size() + 1; // +1 for inline Keybind row
-        return headerH + 4 + settingsCount * SETTING_H + 4;
-    }
 
-    private void renderModuleCard(GuiGraphicsExtractor ctx, ClientModule module, int x, int y, int w,
-                                  int mouseX, int mouseY) {
-        JayverClientState state = JayverClient26Mod.state();
-        boolean locked = state != null && state.fairPlay().isLocked(module.id());
-        boolean open = expanded.contains(module.id());
-        List<String> descLines = wrapText(module.description(), Math.max(40, w - 16), 2);
-        boolean overflowed = isOverflowing(module.description(), Math.max(40, w - 16), 2);
-        int headerH = 22 + descLines.size() * 10 + 18;
-        int totalH = measureCardHeight(module, w);
+        // Top-right gear button (18x18) ONLY if module has configurable options.
+        boolean hasOptions = !mod.settings().descriptors().isEmpty();
+        int gx = x + w - 22;
+        int gy = y + 4;
+        if (hasOptions) {
+            boolean gHover = inside(mouseX, mouseY, gx, gy, 18, 18);
+            if (gHover) {
+                JayverFx.fillRoundedRect(ctx, gx, gy, 18, 18, 5.0f, 0x24FFFFFF);
+            }
+            JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 18, 18,
+                    gHover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
+        }
 
-        boolean hoverHeader = inside(mouseX, mouseY, x, y, w, headerH);
-        Theme.bevelSlot(ctx, x, y, w, totalH, hoverHeader, module.isEnabled() && !locked);
+        // Center large Material icon (ICON_LG_STYLE).
+        Component lgIcon = moduleIcon(mod.id());
+        int icW = cachedWidth(lgIcon);
+        int icColor = enabled ? 0xFFFFFFFF : Ease.lerpColor(0xFF6D7480, 0xFFD0D5DF, ht);
+        JayverFx.iconLgCentered(ctx, lgIcon, icW, x, y + 6, w, h - TILE_FOOTER_H - 6, icColor);
 
-        // Title + toggle switch.
-        Theme.mcText(ctx, module.name(), x + 8, y + 7, locked ? Theme.MC_TEXT_SUBTLE : Theme.MC_TEXT);
+        // Centered module name in footer strip (+ tiny 5px emerald dot when enabled).
+        Component nameComp = cachedUi(mod.name());
+        int nw = cachedWidth(nameComp);
+        int dotSpace = enabled ? 9 : 0;
+        int startX = x + (w - (nw + dotSpace)) / 2;
+        if (enabled) {
+            JayverFx.fillRoundedRect(ctx, startX, footerY + (TILE_FOOTER_H - 5) / 2, 5, 5, 2.5f, Theme.EMERALD);
+        }
+        int txtColor = locked ? Theme.WARN : (enabled ? 0xFFFFFFFF : Ease.lerpColor(0xFFA0A7B4, Theme.TEXT_PRIMARY, ht));
+        Theme.ui(ctx, nameComp, startX + dotSpace, footerY + (TILE_FOOTER_H - 9) / 2, txtColor);
 
-        int toggleW = 30;
-        int toggleH = 13;
-        int toggleX = x + w - toggleW - 8;
-        int toggleY = y + 5;
+        // Server-lock badge if FairPlay restricted.
         if (locked) {
-            String badge = "Disabled by Server";
-            int bw = Theme.mcWidth(badge);
-            Theme.mcText(ctx, badge, x + w - bw - 8, y + 7, Theme.MC_WARN);
-        } else {
-            drawSwitch(ctx, toggleX, toggleY, toggleW, toggleH, module.isEnabled());
-            addHit(toggleX - 2, toggleY - 2, toggleW + 4, toggleH + 4, true, c -> {
-                JayverClientState s = JayverClient26Mod.state();
-                if (s != null) {
-                    module.toggle();
-                    s.save();
+            int lw = wServerLock + 8;
+            JayverFx.fillRoundedRect(ctx, x + 6, y + 6, lw, 13, 4.0f, 0x33FBBF24);
+            Theme.uiSmall(ctx, LBL_SERVER_LOCK, x + 10, y + 9, Theme.WARN);
+        }
+
+        // Register tile body hit BEFORE gear hit so reverse hit-testing gives gear priority.
+        addHit(x, y, w, h, true, c -> {
+            if (!locked) {
+                mod.toggle();
+                state.save();
+            }
+        });
+        if (hasOptions) {
+            addHit(gx, gy, 18, 18, true, c -> {
+                setSearchFocused(false);
+                activeModule = mod;
+                scrollY = 0;
+                if (searchBox != null) {
+                    searchBox.setVisible(false);
                 }
             });
         }
+    }
 
-        // Wrapped lore (up to 2 full lines).
-        int ly = y + 20;
-        for (String line : descLines) {
-            Theme.mcText(ctx, line, x + 8, ly, Theme.MC_TEXT_LORE);
-            ly += 10;
-        }
-        if (overflowed && hoverHeader) {
-            hoverTooltip = module.description();
-        }
+    private void drawHudTile(GuiGraphicsExtractor ctx, JayverClientState state, HudWidget widget,
+                             int x, int y, int w, int h, int mouseX, int mouseY, double dt) {
+        boolean enabled = widget.isVisible();
+        boolean hover = inside(mouseX, mouseY, x, y, w, h);
+        float ht = stepHover(hudHoverMap, widget.id(), hover, dt);
 
-        // Bottom control row: [Options ▾] + quick keybind badge.
-        int barY = y + headerH - 18;
-        String optLabel = open ? "Options \u25be" : "Options \u25b8";
-        int optW = Theme.mcWidth(optLabel) + 10;
-        boolean optHover = inside(mouseX, mouseY, x + 8, barY, optW, 13);
-        Theme.bevelSlot(ctx, x + 8, barY, optW, 13, optHover, open);
-        Theme.mcText(ctx, optLabel, x + 13, barY + 3, optHover || open ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
-        addHit(x + 8, barY, optW, 13, true, c -> {
-            if (!expanded.add(module.id())) {
-                expanded.remove(module.id());
-            }
+        int bg = Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ht);
+        int border = enabled
+                ? Ease.lerpColor(Theme.BORDER_ENABLED, Theme.BORDER_ENABLED_HOVER, ht)
+                : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht);
+        JayverFx.card(ctx, x, y, w, h, 8.0f, bg, border);
+
+        int footerY = y + h - TILE_FOOTER_H;
+        int footerFill = enabled ? Theme.ENABLED_FOOTER : Theme.SURFACE_FOOTER;
+        JayverFx.fillRoundedRect(ctx, x + 1, footerY, w - 2, TILE_FOOTER_H - 1, 7.0f, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 6, footerFill);
+        ctx.fill(x + 1, footerY, x + w - 1, footerY + 1, Theme.DIVIDER);
+
+        Component icon = hudIcon(widget.id());
+        JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, y + 6, w, h - TILE_FOOTER_H - 6,
+                enabled ? 0xFFFFFFFF : Ease.lerpColor(0xFF6D7480, 0xFFD0D5DF, ht));
+
+        Component name = cachedUi(widget.label());
+        int nw = cachedWidth(name);
+        int dotSpace = enabled ? 9 : 0;
+        int startX = x + (w - (nw + dotSpace)) / 2;
+        if (enabled) {
+            JayverFx.fillRoundedRect(ctx, startX, footerY + (TILE_FOOTER_H - 5) / 2, 5, 5, 2.5f, Theme.EMERALD);
+        }
+        Theme.ui(ctx, name, startX + dotSpace, footerY + (TILE_FOOTER_H - 9) / 2,
+                enabled ? 0xFFFFFFFF : Theme.TEXT_SECONDARY);
+
+        addHit(x, y, w, h, true, c -> {
+            widget.setVisible(!widget.isVisible());
+            state.save();
         });
+    }
 
-        if (state != null) {
-            String bindId = KeybindManager.moduleBindId(module.id());
-            boolean capturing = bindId.equals(capturingBindId);
-            Keybind bind = state.keybinds().get(bindId);
-            String bindTxt = capturing ? "> Press Key <" : bind.displayName();
-            boolean conflict = !capturing && !state.keybinds().conflictsFor(bindId).isEmpty();
-            int bw = Theme.mcWidth(bindTxt) + 10;
-            int bx = x + w - bw - 8;
-            boolean bh = inside(mouseX, mouseY, bx, barY, bw, 13);
-            Theme.bevelPanel(ctx, bx, barY, bw, 13,
-                    capturing ? 0xFF4A3A12 : (bh ? Theme.MC_SLOT_HOVER : Theme.MC_WELL));
-            Theme.mcText(ctx, bindTxt, bx + 5, barY + 3,
-                    capturing ? Theme.MC_WARN : (conflict ? Theme.MC_WARN : Theme.MC_TEXT_SUBTLE));
-            addHit(bx, barY, bw, 13, true, c -> {
-                setSearchFocused(false);
-                capturingBindId = capturing ? null : bindId;
-            });
+    // ------------------------------------------------------------------
+    // Floating Bottom Category Pill Dock
+    // ------------------------------------------------------------------
+
+    private void drawCategoryDock(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
+        int pad = 3;
+        int pillGap = 3;
+        int totalW = pad * 2;
+        for (int i = 0; i < CAT_LABELS.length; i++) {
+            totalW += 8 + catIconW[i] + 4 + catLabelW[i] + 8;
+            if (i + 1 < CAT_LABELS.length) totalW += pillGap;
         }
+        dockW = Math.min(viewW, totalW);
+        dockX = viewX + (viewW - dockW) / 2;
+        dockY = winY + winH - 12 - DOCK_H;
 
-        // Inline expandable settings drawer.
-        if (open) {
-            int sy = y + headerH + 2;
-            ctx.fill(x + 6, sy - 2, x + w - 6, sy - 1, Theme.MC_OUTER_BORDER);
-            for (ModuleSettings.Descriptor desc : module.settings().descriptors().values()) {
-                renderSettingRow(ctx, module, desc, x + 6, sy, w - 12, mouseX, mouseY);
-                sy += SETTING_H;
+        JayverFx.shadow(ctx, dockX, dockY, dockW, DOCK_H, 8.0f, 6.0f, 0x66000000);
+        JayverFx.card(ctx, dockX, dockY, dockW, DOCK_H, 8.0f, 0xF2111318, 0x1AFFFFFF);
+
+        int px = dockX + pad;
+        int ph = DOCK_H - pad * 2;
+        int py = dockY + pad;
+        for (int i = 0; i < CAT_LABELS.length; i++) {
+            ModuleCategory cat = CAT_VALUES[i];
+            int pw = 8 + catIconW[i] + 4 + catLabelW[i] + 8;
+            if (px + pw > dockX + dockW - pad) {
+                break;
             }
-            if (state != null) {
-                renderInlineKeybindRow(ctx, state, KeybindManager.moduleBindId(module.id()), x + 6, sy, w - 12, mouseX, mouseY);
+            boolean active = filterCategory == cat;
+            boolean hover = inside(mouseX, mouseY, px, py, pw, ph);
+            catHover[i] = approach(catHover[i], (hover || active) ? 1.0f : 0.0f, dt);
+
+            if (active) {
+                JayverFx.fillRoundedRect(ctx, px, py, pw, ph, 5.5f, 0xFF242730);
+            } else if (catHover[i] > 0.02f) {
+                JayverFx.fillRoundedRect(ctx, px, py, pw, ph, 5.5f, scaleAlpha(0xFF1A1D25, catHover[i]));
             }
+
+            int fg = active ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, catHover[i]);
+            JayverFx.icon(ctx, CAT_ICONS[i], px + 7, py + (ph - 11) / 2, fg);
+            Theme.uiSmall(ctx, CAT_LABELS[i], px + 7 + catIconW[i] + 4, py + (ph - 7) / 2, fg);
+
+            final ModuleCategory target = cat;
+            addHit(px, py, pw, ph, false, c -> {
+                filterCategory = target;
+                scrollY = 0;
+            });
+            px += pw + pillGap;
         }
     }
 
-    private void renderSettingRow(GuiGraphicsExtractor ctx, ClientModule module, ModuleSettings.Descriptor desc,
-                                  int x, int y, int w, int mouseX, int mouseY) {
-        String label = prettyKey(desc.key());
-        Theme.mcText(ctx, label, x + 4, y + 6, Theme.MC_TEXT_LORE);
+    // ------------------------------------------------------------------
+    // Inline Module Options Drill-Down
+    // ------------------------------------------------------------------
+
+    private void drawModuleOptionsView(GuiGraphicsExtractor ctx, ClientModule mod,
+                                       int mouseX, int mouseY, double dt) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null) {
+            return;
+        }
+        // Clean drill-down bar: Back button · Module Name + ON/OFF toggle + Keybind chip.
+        int barH = 30;
+        int backW = 10 + wiBack + 5 + wBackMods + 10;
+        boolean bHover = inside(mouseX, mouseY, viewX, viewY, backW, barH);
+        JayverFx.card(ctx, viewX, viewY, backW, barH, 6.0f,
+                bHover ? Theme.SURFACE_HOVER : Theme.SURFACE_BG,
+                bHover ? Theme.BORDER_HOVER : Theme.BORDER_IDLE);
+        JayverFx.icon(ctx, IC_BACK, viewX + 9, viewY + (barH - 11) / 2,
+                bHover ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+        Theme.ui(ctx, LBL_BACK_MODS, viewX + 9 + wiBack + 5, viewY + (barH - 9) / 2, Theme.TEXT_PRIMARY);
+        addHit(viewX, viewY, backW, barH, false, c -> {
+            activeModule = null;
+            scrollY = 0;
+            capturingBindId = null;
+            if (searchBox != null) {
+                searchBox.setVisible(section == Section.MODS);
+            }
+        });
+
+        // Right-aligned ON/OFF pill toggle + clickable Keybind chip.
+        boolean enabled = mod.isEnabled();
+        int toggleW = 46;
+        int tx = viewX + viewW - toggleW;
+        drawPillSwitch(ctx, tx, viewY + 5, toggleW, 20, enabled);
+        addHit(tx, viewY + 5, toggleW, 20, false, c -> {
+            if (!state.fairPlay().isLocked(mod.id())) {
+                mod.toggle();
+                state.save();
+            }
+        });
+
+        String bindId = KeybindManager.moduleBindId(mod.id());
+        Keybind bind = state.keybinds().get(bindId);
+        boolean capturing = bindId.equals(capturingBindId);
+        String bindTxt = capturing ? "Press Key\u2026" : bind.displayName();
+        Component bindComp = cachedSmall(bindTxt);
+        int bw = Math.max(54, cachedWidth(bindComp) + 18);
+        int bx = tx - 8 - bw;
+        JayverFx.card(ctx, bx, viewY + 5, bw, 20, 6.0f,
+                capturing ? 0x44FBBF24 : Theme.SURFACE_BG,
+                capturing ? 0xAAFBBF24 : Theme.BORDER_IDLE);
+        Theme.uiSmall(ctx, bindComp, bx + (bw - cachedWidth(bindComp)) / 2, viewY + 11,
+                capturing ? Theme.WARN : Theme.TEXT_PRIMARY);
+        addHit(bx, viewY + 5, bw, 20, false, c -> {
+            setSearchFocused(false);
+            capturingBindId = capturing ? null : bindId;
+        });
+
+        // Bind mode chip (TOGGLE / HOLD).
+        String modeStr = bind.mode().name();
+        Component modeComp = cachedSmall(modeStr);
+        int mw = cachedWidth(modeComp) + 14;
+        int mx = bx - 6 - mw;
+        JayverFx.card(ctx, mx, viewY + 5, mw, 20, 6.0f,
+                bind.mode() == BindMode.HOLD ? Theme.SURFACE_ACTIVE : Theme.SURFACE_BG, Theme.BORDER_IDLE);
+        Theme.uiSmall(ctx, modeComp, mx + 7, viewY + 11, Theme.TEXT_SECONDARY);
+        addHit(mx, viewY + 5, mw, 20, false, c -> {
+            BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
+            state.keybinds().setMode(bindId, next);
+            JayverKeybinds.syncFromManager(state.keybinds());
+            state.save();
+        });
+
+        // Scrollable list of module options.
+        int listY = viewY + barH + 10;
+        int listH = Math.max(40, viewY + viewH - listY);
+        ctx.enableScissor(viewX - 2, listY - 2, viewX + viewW + 2, listY + listH + 2);
+
+        int y = listY - (int) scrollY;
+        int totalH = 0;
+
+        // Description header line.
+        Component descComp = cachedSmall(mod.description());
+        Theme.uiSmall(ctx, descComp, viewX + 2, y + 2, Theme.TEXT_MUTED);
+        y += 18;
+        totalH += 18;
+
+        for (ModuleSettings.Descriptor desc : mod.settings().descriptors().values()) {
+            if (y + SETTING_ROW_H >= listY - 8 && y <= listY + listH + 8) {
+                drawSettingRow(ctx, state, mod, desc, viewX, y, viewW, SETTING_ROW_H, mouseX, mouseY);
+            }
+            y += SETTING_ROW_H + 5;
+            totalH += SETTING_ROW_H + 5;
+        }
+
+        maxScroll = Math.max(0, totalH - listH);
+        scrollY = Math.max(0, Math.min(scrollY, maxScroll));
+        ctx.disableScissor();
+        drawThinScrollbar(ctx, viewX + viewW + 4, listY, listH);
+    }
+
+    private void drawSettingRow(GuiGraphicsExtractor ctx, JayverClientState state, ClientModule module,
+                                ModuleSettings.Descriptor desc, int x, int y, int w, int h,
+                                int mouseX, int mouseY) {
+        JayverFx.card(ctx, x, y, w, h, 7.0f, Theme.SURFACE_BG, Theme.BORDER_IDLE);
+        Theme.ui(ctx, cachedUi(prettyKey(desc.key())), x + 12, y + (h - 9) / 2, Theme.TEXT_PRIMARY);
 
         switch (desc.kind()) {
             case BOOLEAN -> {
                 boolean val = module.settings().getBoolean(desc.key());
-                int tx = x + w - 34;
-                drawSwitch(ctx, tx, y + 4, 30, 13, val);
-                addHit(x, y, w, SETTING_H, true, c -> {
+                int sw = 34;
+                drawPillSwitch(ctx, x + w - sw - 10, y + (h - 16) / 2, sw, 16, val);
+                addHit(x, y, w, h, true, c -> {
                     module.settings().set(desc.key(), !module.settings().getBoolean(desc.key()));
-                    JayverClient26Mod.state().save();
+                    state.save();
                 });
             }
             case INT, DOUBLE -> {
                 double min = desc.min();
                 double max = desc.max();
-                double val = desc.kind() == ModuleSettings.Kind.INT
+                double current = desc.kind() == ModuleSettings.Kind.INT
                         ? module.settings().getInt(desc.key())
                         : module.settings().getDouble(desc.key());
+                double frac = max <= min ? 0.0 : Math.max(0.0, Math.min(1.0, (current - min) / (max - min)));
                 String shown = desc.kind() == ModuleSettings.Kind.INT
-                        ? Integer.toString((int) Math.round(val))
-                        : String.format(Locale.ROOT, "%.2f", val);
-                int valW = Theme.mcWidth(shown);
-                int labelEnd = x + 6 + Theme.mcWidth(label) + 6;
-                int trackW = Math.max(40, Math.min(110, x + w - valW - 10 - labelEnd));
-                int trackX = x + w - valW - 10 - trackW;
-                int trackY = y + 9;
-                drawSlider(ctx, trackX, trackY, trackW, val, min, max);
-                Theme.mcText(ctx, shown, x + w - valW - 4, y + 6, Theme.MC_TEXT);
+                        ? Integer.toString((int) Math.round(current))
+                        : String.format(Locale.ROOT, "%.2f", current);
+                Component valComp = cachedSmall(shown);
+                int vw = cachedWidth(valComp);
+                int trackW = Math.min(140, Math.max(60, w / 3));
+                int trackX = x + w - trackW - vw - 22;
+                int trackY = y + h / 2 - 2;
+                JayverFx.fillRoundedRect(ctx, trackX, trackY, trackW, 4, 2.0f, 0x26FFFFFF);
+                int fillW = Math.max(4, Math.round(trackW * (float) frac));
+                JayverFx.fillRoundedRect(ctx, trackX, trackY, fillW, 4, 2.0f, Theme.EMERALD);
+                int knobX = trackX + Math.round((trackW - 8) * (float) frac);
+                JayverFx.fillRoundedRect(ctx, knobX, trackY - 2, 8, 8, 4.0f, 0xFFFFFFFF);
+                Theme.uiSmall(ctx, valComp, x + w - vw - 12, y + (h - 7) / 2, Theme.TEXT_SECONDARY);
 
                 SliderDrag drag = new SliderDrag(module, desc.key(), trackX, trackW, min, max);
-                addHit(trackX - 4, y + 2, trackW + 8, SETTING_H - 4, true, c -> {
+                addHit(trackX - 6, y, trackW + 12, h, true, c -> {
                     sliderDrag = drag;
                     applySliderAt(drag, c.x());
                 });
             }
             case COLOR -> {
                 int current = module.settings().getColor(desc.key());
-                int sw = 11;
-                int sx = x + w - (COLOR_SWATCHES.length * (sw + 2)) - 2;
+                int sw = 14;
+                int sx = x + w - COLOR_SWATCHES.length * (sw + 4) - 8;
                 for (int swatch : COLOR_SWATCHES) {
-                    boolean active = (swatch & 0xFFFFFF) == (current & 0xFFFFFF);
-                    ctx.fill(sx - 1, y + 4, sx + sw + 1, y + 17, active ? Theme.MC_TEXT : Theme.MC_OUTER_BORDER);
-                    ctx.fill(sx, y + 5, sx + sw, y + 16, swatch);
+                    boolean active = (swatch & 0x00FFFFFF) == (current & 0x00FFFFFF);
+                    if (active) {
+                        JayverFx.drawRoundedOutline(ctx, sx - 2, y + (h - sw) / 2 - 2, sw + 4, sw + 4, 5.0f, 0xFFFFFFFF);
+                    }
+                    JayverFx.fillRoundedRect(ctx, sx, y + (h - sw) / 2, sw, sw, 4.0f, swatch);
                     final int pick = swatch;
-                    addHit(sx - 1, y + 4, sw + 2, 13, true, c -> {
+                    addHit(sx - 1, y + (h - sw) / 2 - 1, sw + 2, sw + 2, true, c -> {
                         module.settings().set(desc.key(), pick);
-                        JayverClient26Mod.state().save();
+                        state.save();
                     });
-                    sx += sw + 2;
+                    sx += sw + 4;
                 }
             }
             case STRING -> {
                 List<String> choices = desc.choices();
-                String val = module.settings().getString(desc.key());
-                if (choices.isEmpty()) {
-                    Theme.mcText(ctx, val, x + w - Theme.mcWidth(val) - 4, y + 6, Theme.MC_TEXT);
-                } else {
-                    String txt = val + " \u25b8";
-                    int bw = Theme.mcWidth(txt) + 10;
-                    int bx = x + w - bw - 4;
-                    boolean bh = inside(mouseX, mouseY, bx, y + 3, bw, 15);
-                    Theme.bevelSlot(ctx, bx, y + 3, bw, 15, bh, false);
-                    Theme.mcText(ctx, txt, bx + 5, y + 7, Theme.MC_TEXT);
-                    addHit(bx, y + 3, bw, 15, true, c -> {
-                        int idx = choices.indexOf(module.settings().getString(desc.key()));
-                        module.settings().set(desc.key(), choices.get((idx + 1) % choices.size()));
-                        JayverClient26Mod.state().save();
-                    });
+                if (!choices.isEmpty()) {
+                    String current = module.settings().getString(desc.key());
+                    int px = x + w - 10;
+                    for (int i = choices.size() - 1; i >= 0; i--) {
+                        String choice = choices.get(i);
+                        Component cc = cachedSmall(choice);
+                        int cw = cachedWidth(cc) + 14;
+                        px -= cw;
+                        boolean active = choice.equalsIgnoreCase(current);
+                        JayverFx.fillRoundedRect(ctx, px, y + 6, cw, h - 12, 5.0f,
+                                active ? Theme.SURFACE_ACTIVE : Theme.SURFACE_RECESSED);
+                        Theme.uiSmall(ctx, cc, px + 7, y + (h - 7) / 2,
+                                active ? 0xFFFFFFFF : Theme.TEXT_SECONDARY);
+                        final String pick = choice;
+                        addHit(px, y + 6, cw, h - 12, true, c -> {
+                            module.settings().set(desc.key(), pick);
+                            state.save();
+                        });
+                        px -= 4;
+                    }
                 }
             }
         }
     }
 
-    private void renderInlineKeybindRow(GuiGraphicsExtractor ctx, JayverClientState state, String bindId,
-                                        int x, int y, int w, int mouseX, int mouseY) {
-        Theme.mcText(ctx, "Keybind", x + 4, y + 6, Theme.MC_TEXT_LORE);
-        Keybind bind = state.keybinds().get(bindId);
+    // ------------------------------------------------------------------
+    // Keybinds View
+    // ------------------------------------------------------------------
+
+    private void drawKeybindsView(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state == null) {
+            return;
+        }
+        Theme.uiSmall(ctx, LBL_KEYBIND_HINT, viewX + 2, viewY, Theme.TEXT_MUTED);
+        int listY = viewY + 14;
+        int listH = Math.max(40, viewH - 14);
+
+        ctx.enableScissor(viewX - 2, listY - 2, viewX + viewW + 2, listY + listH + 2);
+        int y = listY - (int) scrollY;
+        int totalH = 0;
+        Set<String> conflicts = state.keybinds().conflicts();
+
+        Theme.uiSmall(ctx, LBL_GLOBAL, viewX + 2, y + 2, Theme.TEXT_MUTED);
+        y += 14;
+        totalH += 14;
+        for (String[] row : GLOBAL_BINDS) {
+            if (y + 28 >= listY - 12 && y <= listY + listH + 12) {
+                drawBindRow(ctx, state, row[0], row[1], viewX, y, viewW, 28,
+                        conflicts.contains(row[0]), mouseX, mouseY);
+            }
+            y += 32;
+            totalH += 32;
+        }
+
+        y += 8;
+        totalH += 8;
+        Theme.uiSmall(ctx, LBL_MODULES_HDR, viewX + 2, y + 2, Theme.TEXT_MUTED);
+        y += 14;
+        totalH += 14;
+
+        sortedBuf.clear();
+        sortedBuf.addAll(state.registry().all());
+        sortedBuf.sort(Comparator.comparing(ClientModule::name));
+        for (ClientModule mod : sortedBuf) {
+            if (KeybindManager.isGlobalBackedModule(mod.id())) {
+                continue;
+            }
+            String id = KeybindManager.moduleBindId(mod.id());
+            if (y + 28 >= listY - 12 && y <= listY + listH + 12) {
+                drawBindRow(ctx, state, id, mod.name(), viewX, y, viewW, 28,
+                        conflicts.contains(id), mouseX, mouseY);
+            }
+            y += 32;
+            totalH += 32;
+        }
+
+        maxScroll = Math.max(0, totalH - listH);
+        scrollY = Math.max(0, Math.min(scrollY, maxScroll));
+        ctx.disableScissor();
+        drawThinScrollbar(ctx, viewX + viewW + 4, listY, listH);
+    }
+
+    private void drawBindRow(GuiGraphicsExtractor ctx, JayverClientState state, String bindId, String label,
+                             int x, int y, int w, int h, boolean conflict, int mouseX, int mouseY) {
         boolean capturing = bindId.equals(capturingBindId);
-        String modeTxt = bind.mode().name();
-        int modeW = Theme.mcWidth(modeTxt) + 8;
-        String keyTxt = capturing ? "> Press Key <" : bind.displayName();
-        int keyW = Math.max(54, Theme.mcWidth(keyTxt) + 10);
+        boolean hover = inside(mouseX, mouseY, x, y, w, h);
+        JayverFx.card(ctx, x, y, w, h, 7.0f,
+                hover ? Theme.SURFACE_HOVER : Theme.SURFACE_BG,
+                capturing ? 0xAAFBBF24 : (conflict ? 0x66FBBF24 : Theme.BORDER_IDLE));
+        Theme.ui(ctx, cachedUi(label), x + 12, y + (h - 9) / 2, Theme.TEXT_PRIMARY);
 
-        int keyX = x + w - keyW - 4;
-        int modeX = keyX - modeW - 4;
+        Keybind bind = state.keybinds().get(bindId);
+        int keyW = 86;
+        int modeW = 54;
+        int keyX = x + w - keyW - 6;
+        int modeX = keyX - modeW - 6;
 
-        boolean mh = inside(mouseX, mouseY, modeX, y + 3, modeW, 15);
-        Theme.bevelSlot(ctx, modeX, y + 3, modeW, 15, mh, bind.mode() == BindMode.HOLD);
-        Theme.mcText(ctx, modeTxt, modeX + 4, y + 7, Theme.MC_TEXT);
-        addHit(modeX, y + 3, modeW, 15, true, c -> {
+        if (conflict && !capturing) {
+            Theme.uiSmall(ctx, LBL_CONFLICT, modeX - wConflict - 10, y + (h - 7) / 2, Theme.WARN);
+        }
+
+        Component modeComp = cachedSmall(bind.mode().name());
+        JayverFx.fillRoundedRect(ctx, modeX, y + 5, modeW, h - 10, 5.0f,
+                bind.mode() == BindMode.HOLD ? Theme.SURFACE_ACTIVE : Theme.SURFACE_RECESSED);
+        Theme.uiSmall(ctx, modeComp, modeX + (modeW - cachedWidth(modeComp)) / 2, y + (h - 7) / 2, Theme.TEXT_SECONDARY);
+        addHit(modeX, y + 5, modeW, h - 10, true, c -> {
             BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
             state.keybinds().setMode(bindId, next);
             JayverKeybinds.syncFromManager(state.keybinds());
             state.save();
         });
 
-        boolean kh = inside(mouseX, mouseY, keyX, y + 3, keyW, 15);
-        Theme.bevelPanel(ctx, keyX, y + 3, keyW, 15,
-                capturing ? 0xFF4A3A12 : (kh ? Theme.MC_SLOT_HOVER : Theme.MC_SLOT));
-        Theme.mcText(ctx, keyTxt, keyX + (keyW - Theme.mcWidth(keyTxt)) / 2, y + 7,
-                capturing ? Theme.MC_WARN : Theme.MC_TEXT);
-        addHit(keyX, y + 3, keyW, 15, true, c -> {
+        String keyTxt = capturing ? "Press Key\u2026" : bind.displayName();
+        Component keyComp = cachedSmall(keyTxt);
+        JayverFx.fillRoundedRect(ctx, keyX, y + 5, keyW, h - 10, 5.0f,
+                capturing ? 0x44FBBF24 : Theme.SURFACE_RECESSED);
+        Theme.uiSmall(ctx, keyComp, keyX + (keyW - cachedWidth(keyComp)) / 2, y + (h - 7) / 2,
+                capturing || conflict ? Theme.WARN : Theme.TEXT_PRIMARY);
+        addHit(keyX, y + 5, keyW, h - 10, true, c -> {
             setSearchFocused(false);
             capturingBindId = capturing ? null : bindId;
         });
     }
 
     // ------------------------------------------------------------------
-    // HUD pane
+    // Client Settings View
     // ------------------------------------------------------------------
 
-    private void drawHudPane(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        Theme.mcText(ctx, "HUD WIDGETS", contentX, contentY + 2, Theme.MC_TEXT);
-        if (contentW >= Theme.mcWidth("HUD WIDGETS") + Theme.mcWidth("drag positions in HUD Editor") + 16) {
-            Theme.mcText(ctx, "drag positions in HUD Editor", contentX + contentW - Theme.mcWidth("drag positions in HUD Editor"), contentY + 2, Theme.MC_TEXT_SUBTLE);
-        }
-
-        Theme.bevelWell(ctx, wellX, wellY, wellW, wellH, false);
-        ctx.enableScissor(wellX + 2, wellY + 2, wellX + wellW - 2, wellY + wellH - 2);
-        drawHudCardsInWell(ctx, mouseX, mouseY);
-        ctx.disableScissor();
-        drawScrollbar(ctx);
-    }
-
-    private void drawHudCardsInWell(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
+    private void drawSettingsView(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
         JayverClientState state = JayverClient26Mod.state();
         if (state == null) {
             return;
         }
-        int pad = 6;
-        int rowH = 24;
-        int y = wellY + pad - (int) scrollY;
-        int totalH = pad;
-        for (HudWidget widget : state.hud().all()) {
-            if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
-                boolean hover = inside(mouseX, mouseY, wellX + pad, y, wellW - pad * 2 - 4, rowH);
-                Theme.bevelSlot(ctx, wellX + pad, y, wellW - pad * 2 - 4, rowH, hover, widget.isVisible());
-                Theme.mcText(ctx, widget.label(), wellX + pad + 10, y + 8,
-                        widget.isVisible() ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
-                String scaleTxt = Math.round(widget.scale() * 100) + "%";
-                Theme.mcText(ctx, scaleTxt, wellX + wellW - 76, y + 8, Theme.MC_TEXT_SUBTLE);
-                drawSwitch(ctx, wellX + wellW - pad - 42, y + 5, 30, 13, widget.isVisible());
-                addHit(wellX + pad, y, wellW - pad * 2 - 4, rowH, true, c -> {
-                    widget.setVisible(!widget.isVisible());
+        var c = state.config().client;
+        ctx.enableScissor(viewX - 2, viewY - 2, viewX + viewW + 2, viewY + viewH + 2);
+
+        int y = viewY - (int) scrollY;
+        int totalH = 0;
+        int rowH = 28;
+
+        // Menu & Loading Background selector row.
+        if (y + rowH >= viewY - 12 && y <= viewY + viewH + 12) {
+            boolean hover = inside(mouseX, mouseY, viewX, y, viewW, rowH);
+            JayverFx.card(ctx, viewX, y, viewW, rowH, 7.0f,
+                    hover ? Theme.SURFACE_HOVER : Theme.SURFACE_BG, Theme.BORDER_IDLE);
+            Theme.ui(ctx, cachedUi("Menu & Loading Background"), viewX + 12, y + (rowH - 9) / 2, Theme.TEXT_PRIMARY);
+            Component bgComp = cachedSmall(BackgroundPool.displayName(c.backgroundMode));
+            int bw = cachedWidth(bgComp) + 14;
+            JayverFx.fillRoundedRect(ctx, viewX + viewW - bw - 8, y + 5, bw, rowH - 10, 5.0f, Theme.ENABLED_BADGE_BG);
+            Theme.uiSmall(ctx, bgComp, viewX + viewW - bw - 1, y + (rowH - 7) / 2, Theme.EMERALD);
+            addHit(viewX, y, viewW, rowH, true, click -> JayverBackgrounds.cycleMode(minecraft));
+        }
+        y += rowH + 4;
+        totalH += rowH + 4;
+
+        for (int i = 0; i < SETTINGS_LABELS.length; i++) {
+            if (y + rowH >= viewY - 12 && y <= viewY + viewH + 12) {
+                boolean hover = inside(mouseX, mouseY, viewX, y, viewW, rowH);
+                JayverFx.card(ctx, viewX, y, viewW, rowH, 7.0f,
+                        hover ? Theme.SURFACE_HOVER : Theme.SURFACE_BG, Theme.BORDER_IDLE);
+                Theme.ui(ctx, cachedUi(SETTINGS_LABELS[i]), viewX + 12, y + (rowH - 9) / 2, Theme.TEXT_PRIMARY);
+                drawPillSwitch(ctx, viewX + viewW - 42, y + (rowH - 16) / 2, 34, 16, getClientSetting(c, i));
+                final int idx = i;
+                addHit(viewX, y, viewW, rowH, true, click -> {
+                    toggleClientSetting(c, idx);
                     state.save();
                 });
             }
             y += rowH + 4;
             totalH += rowH + 4;
         }
-        maxScroll = Math.max(0, totalH + pad - wellH);
-        scrollY = Math.max(0, Math.min(scrollY, maxScroll));
-    }
 
-    // ------------------------------------------------------------------
-    // Keybinds pane
-    // ------------------------------------------------------------------
-
-    private void drawKeybindsPane(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        Theme.mcText(ctx, "KEYBINDS", contentX, contentY + 1, Theme.MC_TEXT);
-        String hint = Theme.textRenderer().plainSubstrByWidth("ESC cancels \u00b7 Backspace/Del unbinds \u00b7 M4/M5 supported", Math.max(40, contentW));
-        Theme.mcText(ctx, hint, contentX, contentY + 13, Theme.MC_TEXT_SUBTLE);
-
-        JayverClientState state = JayverClient26Mod.state();
-        if (state == null) {
-            return;
-        }
-
-        Theme.bevelWell(ctx, wellX, wellY, wellW, wellH, false);
-        ctx.enableScissor(wellX + 2, wellY + 2, wellX + wellW - 2, wellY + wellH - 2);
-
-        int pad = 6;
-        int rowH = 22;
-        int w = wellW - pad * 2 - 4;
-        int y = wellY + pad - (int) scrollY;
-        int totalH = pad;
-
-        Set<String> conflicts = state.keybinds().conflicts();
-
-        String[][] globals = {
-                {KeybindManager.GLOBAL_MENU, "Open Jayver Client Menu"},
-                {KeybindManager.GLOBAL_HUD_EDITOR, "Open HUD Editor"},
-                {KeybindManager.GLOBAL_ZOOM, "Smooth Zoom"},
-                {KeybindManager.GLOBAL_FREELOOK, "Freelook"},
-                {KeybindManager.GLOBAL_SNAPLOOK, "Snaplook (Rear View)"}
-        };
-        Theme.mcText(ctx, "GLOBAL", wellX + pad + 4, y + 2, Theme.MC_ACCENT);
-        y += 14;
-        totalH += 14;
-        for (String[] row : globals) {
-            if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
-                renderBindRow(ctx, state, row[0], row[1], wellX + pad, y, w, rowH,
-                        conflicts.contains(row[0]), mouseX, mouseY);
-            }
-            y += rowH + 3;
-            totalH += rowH + 3;
-        }
-
-        y += 6;
-        totalH += 6;
-        Theme.mcText(ctx, "MODULES", wellX + pad + 4, y + 2, Theme.MC_ACCENT);
-        y += 14;
-        totalH += 14;
-        List<ClientModule> modules = new ArrayList<>(state.registry().all());
-        modules.sort(Comparator.comparing(ClientModule::name));
-        for (ClientModule mod : modules) {
-            if (KeybindManager.isGlobalBackedModule(mod.id())) {
-                continue;
-            }
-            String id = KeybindManager.moduleBindId(mod.id());
-            if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
-                renderBindRow(ctx, state, id, mod.name(), wellX + pad, y, w, rowH,
-                        conflicts.contains(id), mouseX, mouseY);
-            }
-            y += rowH + 3;
-            totalH += rowH + 3;
-        }
-
-        maxScroll = Math.max(0, totalH + pad - wellH);
+        maxScroll = Math.max(0, totalH - viewH);
         scrollY = Math.max(0, Math.min(scrollY, maxScroll));
         ctx.disableScissor();
-        drawScrollbar(ctx);
+        drawThinScrollbar(ctx, viewX + viewW + 4, viewY, viewH);
     }
 
-    private void renderBindRow(GuiGraphicsExtractor ctx, JayverClientState state, String bindId, String label,
-                               int x, int y, int w, int h, boolean conflict, int mouseX, int mouseY) {
-        boolean capturing = bindId.equals(capturingBindId);
-        boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        Theme.bevelSlot(ctx, x, y, w, h, hover, capturing);
-        int maxLabelW = Math.max(40, w - 156);
-        if (conflict && !capturing) {
-            String warn = w >= 330 ? "\u26a0 Conflict" : "\u26a0";
-            int ww = Theme.mcWidth(warn);
-            Theme.mcText(ctx, warn, x + w - 152 - ww, y + 7, Theme.MC_WARN);
-            maxLabelW = Math.max(36, w - 160 - ww);
-            if (hover) {
-                hoverTooltip = "Shares this key/button with another active bind.";
+    private static boolean getClientSetting(JayverConfig.ClientSettings c, int idx) {
+        return switch (idx) {
+            case 0 -> c.customTitleScreen;
+            case 1 -> c.titleBackgroundBlur;
+            case 2 -> c.customSplashScreen;
+            case 3 -> c.hudStyle == JayverConfig.HudStyle.PILL;
+            case 4 -> c.showFpsLow;
+            case 5 -> c.showCoordsBiome;
+            case 6 -> c.clock24h;
+            case 7 -> c.bindFeedback;
+            case 8 -> c.keystrokesShowCps;
+            case 9 -> c.armorNumericDurability;
+            case 10 -> c.dynamicFpsLimiter;
+            case 11 -> c.disableTerrainFog;
+            case 12 -> c.reduceRainParticles;
+            case 13 -> c.disableEntityShadows;
+            case 14 -> c.pvpItemsTotems;
+            case 15 -> c.pvpItemsGapples;
+            case 16 -> c.pvpItemsPearls;
+            case 17 -> c.pvpItemsArrows;
+            case 18 -> c.pvpItemsCrystals;
+            default -> false;
+        };
+    }
+
+    private static void toggleClientSetting(JayverConfig.ClientSettings c, int idx) {
+        switch (idx) {
+            case 0 -> c.customTitleScreen = !c.customTitleScreen;
+            case 1 -> c.titleBackgroundBlur = !c.titleBackgroundBlur;
+            case 2 -> c.customSplashScreen = !c.customSplashScreen;
+            case 3 -> c.hudStyle = c.hudStyle == JayverConfig.HudStyle.PILL
+                    ? JayverConfig.HudStyle.NATIVE : JayverConfig.HudStyle.PILL;
+            case 4 -> c.showFpsLow = !c.showFpsLow;
+            case 5 -> c.showCoordsBiome = !c.showCoordsBiome;
+            case 6 -> c.clock24h = !c.clock24h;
+            case 7 -> c.bindFeedback = !c.bindFeedback;
+            case 8 -> c.keystrokesShowCps = !c.keystrokesShowCps;
+            case 9 -> c.armorNumericDurability = !c.armorNumericDurability;
+            case 10 -> c.dynamicFpsLimiter = !c.dynamicFpsLimiter;
+            case 11 -> c.disableTerrainFog = !c.disableTerrainFog;
+            case 12 -> c.reduceRainParticles = !c.reduceRainParticles;
+            case 13 -> c.disableEntityShadows = !c.disableEntityShadows;
+            case 14 -> c.pvpItemsTotems = !c.pvpItemsTotems;
+            case 15 -> c.pvpItemsGapples = !c.pvpItemsGapples;
+            case 16 -> c.pvpItemsPearls = !c.pvpItemsPearls;
+            case 17 -> c.pvpItemsArrows = !c.pvpItemsArrows;
+            case 18 -> c.pvpItemsCrystals = !c.pvpItemsCrystals;
+            default -> {
             }
         }
-        Theme.mcText(ctx, Theme.textRenderer().plainSubstrByWidth(label, maxLabelW), x + 8, y + 7, Theme.MC_TEXT);
-
-        Keybind bind = state.keybinds().get(bindId);
-        String modeTxt = bind.mode().name();
-        int modeW = 48;
-        int keyW = 90;
-        int keyX = x + w - keyW - 4;
-        int modeX = keyX - modeW - 4;
-
-        Theme.bevelSlot(ctx, modeX, y + 3, modeW, h - 6, inside(mouseX, mouseY, modeX, y + 3, modeW, h - 6),
-                bind.mode() == BindMode.HOLD);
-        Theme.mcText(ctx, modeTxt, modeX + (modeW - Theme.mcWidth(modeTxt)) / 2, y + 7, Theme.MC_TEXT);
-        addHit(modeX, y + 3, modeW, h - 6, true, c -> {
-            BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
-            state.keybinds().setMode(bindId, next);
-            JayverKeybinds.syncFromManager(state.keybinds());
-            state.save();
-        });
-
-        String keyTxt = capturing ? "> Press Key <" : bind.displayName();
-        Theme.bevelPanel(ctx, keyX, y + 3, keyW, h - 6,
-                capturing ? 0xFF4A3A12 : (conflict ? 0xFF3A2B10 : Theme.MC_WELL));
-        Theme.mcText(ctx, keyTxt, keyX + (keyW - Theme.mcWidth(keyTxt)) / 2, y + 7,
-                capturing ? Theme.MC_WARN : (conflict ? Theme.MC_WARN : Theme.MC_TEXT));
-        addHit(keyX, y + 3, keyW, h - 6, true, c -> {
-            setSearchFocused(false);
-            capturingBindId = capturing ? null : bindId;
-        });
     }
 
     // ------------------------------------------------------------------
-    // Settings pane
+    // Shared Primitives
     // ------------------------------------------------------------------
 
-    private void drawSettingsPane(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        Theme.mcText(ctx, "SETTINGS", contentX, contentY + 2, Theme.MC_TEXT);
-        if (contentW >= Theme.mcWidth("SETTINGS") + Theme.mcWidth("changes save instantly") + 16) {
-            Theme.mcText(ctx, "changes save instantly", contentX + contentW - Theme.mcWidth("changes save instantly"), contentY + 2, Theme.MC_TEXT_SUBTLE);
-        }
+    private void drawPillSwitch(GuiGraphicsExtractor ctx, int x, int y, int w, int h, boolean on) {
+        int track = on ? 0xFF1E4F3D : 0xFF23262F;
+        JayverFx.fillRoundedRect(ctx, x, y, w, h, h / 2.0f, track);
+        int knob = h - 4;
+        int kx = on ? (x + w - knob - 2) : (x + 2);
+        JayverFx.fillRoundedRect(ctx, kx, y + 2, knob, knob, knob / 2.0f, on ? Theme.EMERALD : 0xFF8E95A2);
+    }
 
-        JayverClientState state = JayverClient26Mod.state();
-        if (state == null) {
+    private void drawThinScrollbar(GuiGraphicsExtractor ctx, int x, int y, int h) {
+        if (maxScroll <= 0 || h <= 16) {
             return;
         }
-        var c = state.config().client;
-
-        String[] labels = {
-                "Custom Title Screen", "Title Background Blur", "Obsidian Splash Screen",
-                "HUD Glass Pills", "Show 1% Low FPS", "Show Biome in Coords",
-                "24-hour Clock", "Keybind Toggle Feedback", "Keystrokes Embedded CPS",
-                "Armor Numeric Durability", "Dynamic FPS Limiter", "Disable Terrain Fog",
-                "Reduce Rain Particles", "Disable Entity Shadows",
-                "PvP Items: Totems", "PvP Items: Golden Apples", "PvP Items: Ender Pearls",
-                "PvP Items: Arrows", "PvP Items: End Crystals"
-        };
-        boolean[] values = {
-                c.customTitleScreen, c.titleBackgroundBlur, c.customSplashScreen,
-                c.hudStyle == JayverConfig.HudStyle.PILL, c.showFpsLow, c.showCoordsBiome,
-                c.clock24h, c.bindFeedback, c.keystrokesShowCps,
-                c.armorNumericDurability, c.dynamicFpsLimiter, c.disableTerrainFog,
-                c.reduceRainParticles, c.disableEntityShadows,
-                c.pvpItemsTotems, c.pvpItemsGapples, c.pvpItemsPearls,
-                c.pvpItemsArrows, c.pvpItemsCrystals
-        };
-
-        Theme.bevelWell(ctx, wellX, wellY, wellW, wellH, false);
-        ctx.enableScissor(wellX + 2, wellY + 2, wellX + wellW - 2, wellY + wellH - 2);
-        int pad = 6;
-        int rowH = 22;
-        int y = wellY + pad - (int) scrollY;
-        int totalH = pad;
-        if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
-            int w = wellW - pad * 2 - 4;
-            boolean hover = inside(mouseX, mouseY, wellX + pad, y, w, rowH);
-            Theme.bevelSlot(ctx, wellX + pad, y, w, rowH, hover, false);
-            Theme.mcText(ctx, "Menu & Loading Background", wellX + pad + 8, y + 7, Theme.MC_TEXT);
-            String bgVal = dev.jayver.client.core.ui.BackgroundPool.displayName(c.backgroundMode) + " \u25b8";
-            Theme.mcText(ctx, bgVal, wellX + pad + w - Theme.mcWidth(bgVal) - 8, y + 7, Theme.MC_ACCENT);
-            addHit(wellX + pad, y, w, rowH, true, click -> JayverBackgrounds.cycleMode(minecraft));
-        }
-        y += rowH + 3;
-        totalH += rowH + 3;
-        for (int i = 0; i < labels.length; i++) {
-            if (y + rowH >= wellY - 20 && y <= wellY + wellH + 20) {
-                int w = wellW - pad * 2 - 4;
-                boolean hover = inside(mouseX, mouseY, wellX + pad, y, w, rowH);
-                Theme.bevelSlot(ctx, wellX + pad, y, w, rowH, hover, false);
-                Theme.mcText(ctx, labels[i], wellX + pad + 8, y + 7, Theme.MC_TEXT);
-                drawSwitch(ctx, wellX + pad + w - 38, y + 4, 30, 13, values[i]);
-                final int idx = i;
-                addHit(wellX + pad, y, w, rowH, true, click -> {
-                    switch (idx) {
-                        case 0 -> c.customTitleScreen = !c.customTitleScreen;
-                        case 1 -> c.titleBackgroundBlur = !c.titleBackgroundBlur;
-                        case 2 -> c.customSplashScreen = !c.customSplashScreen;
-                        case 3 -> c.hudStyle = c.hudStyle == JayverConfig.HudStyle.PILL
-                                ? JayverConfig.HudStyle.NATIVE : JayverConfig.HudStyle.PILL;
-                        case 4 -> c.showFpsLow = !c.showFpsLow;
-                        case 5 -> c.showCoordsBiome = !c.showCoordsBiome;
-                        case 6 -> c.clock24h = !c.clock24h;
-                        case 7 -> c.bindFeedback = !c.bindFeedback;
-                        case 8 -> c.keystrokesShowCps = !c.keystrokesShowCps;
-                        case 9 -> c.armorNumericDurability = !c.armorNumericDurability;
-                        case 10 -> c.dynamicFpsLimiter = !c.dynamicFpsLimiter;
-                        case 11 -> c.disableTerrainFog = !c.disableTerrainFog;
-                        case 12 -> c.reduceRainParticles = !c.reduceRainParticles;
-                        case 13 -> c.disableEntityShadows = !c.disableEntityShadows;
-                        case 14 -> c.pvpItemsTotems = !c.pvpItemsTotems;
-                        case 15 -> c.pvpItemsGapples = !c.pvpItemsGapples;
-                        case 16 -> c.pvpItemsPearls = !c.pvpItemsPearls;
-                        case 17 -> c.pvpItemsArrows = !c.pvpItemsArrows;
-                        case 18 -> c.pvpItemsCrystals = !c.pvpItemsCrystals;
-                    }
-                    state.save();
-                });
-            }
-            y += rowH + 3;
-            totalH += rowH + 3;
-        }
-        maxScroll = Math.max(0, totalH + pad - wellH);
-        scrollY = Math.max(0, Math.min(scrollY, maxScroll));
-        ctx.disableScissor();
-        drawScrollbar(ctx);
+        int thumbH = Math.max(18, Math.round((float) (h * h / (h + maxScroll))));
+        int thumbY = y + Math.round((float) ((scrollY / maxScroll) * (h - thumbH)));
+        JayverFx.fillRoundedRect(ctx, x, thumbY, 3, thumbH, 1.5f, 0x38FFFFFF);
     }
 
     // ------------------------------------------------------------------
-    // Shared controls & footer
-    // ------------------------------------------------------------------
-
-    private void drawFooter(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        int gap = 6;
-        int btnW = Math.max(70, (contentW - gap * 2) / 3);
-        String resetLabel = resetConfirmArmed ? "Confirm Reset?" : "Reset Defaults";
-        drawFooterButton(ctx, resetLabel, contentX, footerY, btnW, FOOTER_H, resetConfirmArmed, mouseX, mouseY, c -> {
-            if (!resetConfirmArmed) {
-                resetConfirmArmed = true;
-                resetArmUntilMs = System.currentTimeMillis() + 3_500L;
-                return;
-            }
-            resetConfirmArmed = false;
-            JayverClientState state = JayverClient26Mod.state();
-            if (state != null) {
-                for (ClientModule mod : state.registry().all()) {
-                    mod.setEnabled(false);
-                    mod.settings().loadFrom(mod.settings().defaults());
-                }
-                state.keybinds().resetDefaults();
-                JayverKeybinds.syncFromManager(state.keybinds());
-                state.hud().resetToDefaults();
-                state.hud().clampAll(width, height);
-                state.save();
-            }
-        });
-        drawFooterButton(ctx, "HUD Editor", contentX + btnW + gap, footerY, btnW, FOOTER_H, false, mouseX, mouseY,
-                c -> minecraft.gui.setScreen(new JayverHudEditorScreen(this)));
-        int doneW = contentW - (btnW + gap) * 2;
-        drawFooterButton(ctx, "Done", contentX + (btnW + gap) * 2, footerY, doneW, FOOTER_H, false, mouseX, mouseY,
-                c -> onClose());
-    }
-
-    private void drawFooterButton(GuiGraphicsExtractor ctx, String label, int x, int y, int w, int h,
-                                  boolean warn, int mouseX, int mouseY, Consumer<MouseButtonEvent> action) {
-        boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        Theme.bevelPanel(ctx, x, y, w, h, warn ? 0xFF5A2020 : (hover ? Theme.MC_SLOT_HOVER : Theme.MC_SLOT));
-        String shown = Theme.textRenderer().plainSubstrByWidth(label, Math.max(12, w - 6));
-        Theme.mcText(ctx, shown, x + (w - Theme.mcWidth(shown)) / 2, y + (h - 8) / 2,
-                warn ? Theme.MC_TEXT : (hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE));
-        addHit(x, y, w, h, false, action);
-    }
-
-    private void drawSwitch(GuiGraphicsExtractor ctx, int x, int y, int w, int h, boolean on) {
-        ctx.fill(x, y, x + w, y + h, Theme.MC_OUTER_BORDER);
-        ctx.fill(x + 1, y + 1, x + w - 1, y + h - 1, on ? 0xFF1F4E35 : Theme.MC_WELL);
-        int kw = 11;
-        int kx = on ? x + w - kw - 2 : x + 2;
-        ctx.fill(kx, y + 2, kx + kw, y + h - 2, on ? Theme.MC_ACCENT : Theme.MC_TEXT_SUBTLE);
-    }
-
-    private void drawSlider(GuiGraphicsExtractor ctx, int x, int y, int w, double value, double min, double max) {
-        double frac = max > min ? (value - min) / (max - min) : 0.0;
-        frac = Math.max(0.0, Math.min(1.0, frac));
-        ctx.fill(x, y, x + w, y + 4, Theme.MC_OUTER_BORDER);
-        ctx.fill(x + 1, y + 1, x + w - 1, y + 3, Theme.MC_WELL);
-        int fill = (int) Math.round((w - 2) * frac);
-        if (fill > 0) {
-            ctx.fill(x + 1, y + 1, x + 1 + fill, y + 3, Theme.MC_ACCENT);
-        }
-        int knobX = x + fill;
-        ctx.fill(knobX - 1, y - 2, knobX + 3, y + 6, Theme.MC_OUTER_BORDER);
-        ctx.fill(knobX, y - 1, knobX + 2, y + 5, Theme.MC_TEXT);
-    }
-
-    private void drawScrollbar(GuiGraphicsExtractor ctx) {
-        if (maxScroll <= 0) {
-            return;
-        }
-        int sx = wellX + wellW - 4;
-        int sy = wellY + 2;
-        int sh = wellH - 4;
-        ctx.fill(sx, sy, sx + 2, sy + sh, 0xFF1B1F28);
-        int thumbH = Math.max(18, (int) Math.round((double) sh * sh / (sh + maxScroll)));
-        int thumbY = sy + (int) Math.round((sh - thumbH) * (scrollY / maxScroll));
-        ctx.fill(sx, thumbY, sx + 2, thumbY + thumbH, Theme.MC_HIGHLIGHT);
-    }
-
-    private void drawTooltip(GuiGraphicsExtractor ctx, String text, int mx, int my) {
-        List<String> lines = wrapText(text, 220, 4);
-        int tw = 0;
-        for (String line : lines) {
-            tw = Math.max(tw, Theme.mcWidth(line));
-        }
-        int bw = tw + 12;
-        int bh = lines.size() * 10 + 8;
-        int bx = Math.min(width - bw - 4, mx + 10);
-        int by = Math.min(height - bh - 4, my + 10);
-        Theme.bevelPanel(ctx, bx, by, bw, bh, 0xF0101217);
-        int ly = by + 5;
-        for (String line : lines) {
-            Theme.mcText(ctx, line, bx + 6, ly, Theme.MC_TEXT_LORE);
-            ly += 10;
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Input handling (including keyboard & mouse button bind capture)
+    // Input Handling (preserving SDL3 EditBox lifecycle)
     // ------------------------------------------------------------------
 
     @Override
@@ -986,16 +1202,15 @@ public final class JayverOverlayScreen extends Screen {
             return super.mouseClicked(event, doubleClick);
         }
 
-        // Handle search bar and clear button before regular hit slots.
-        if (section == Section.MODULES && searchBox != null) {
-            if (!searchQuery.isEmpty() && inside(event.x(), event.y(), searchX + searchW - 16, searchY, 15, searchH)) {
+        if (section == Section.MODS && activeModule == null && searchBox != null) {
+            if (!searchQuery.isEmpty() && inside(event.x(), event.y(), headerX + headerW - 23, headerY + 5, 20, HEADER_H - 10)) {
                 searchBox.setValue("");
                 searchBox.moveCursorToEnd(false);
                 scrollY = 0;
-                setSearchFocused(true); // Keep focus cleanly after clearing.
+                setSearchFocused(true);
                 return true;
             }
-            if (inside(event.x(), event.y(), searchX, searchY, searchW, searchH)) {
+            if (inside(event.x(), event.y(), headerX, headerY, headerW, HEADER_H)) {
                 setSearchFocused(true);
                 if (inside(event.x(), event.y(), searchBox.getX(), searchBox.getY(),
                         searchBox.getWidth(), searchBox.getHeight())) {
@@ -1008,10 +1223,13 @@ public final class JayverOverlayScreen extends Screen {
         }
 
         setSearchFocused(false);
-        boolean overWell = inside(event.x(), event.y(), wellX, wellY, wellW, wellH);
+        int viewBottom = (section == Section.MODS && activeModule == null)
+                ? (viewY + viewH - DOCK_H - 14)
+                : (viewY + viewH);
+        boolean overView = inside(event.x(), event.y(), viewX, viewY, viewW, Math.max(0, viewBottom - viewY));
         for (int i = hitCount - 1; i >= 0; i--) {
             HitSlot hit = hitPool.get(i);
-            if (hit.inWell && !overWell) {
+            if (hit.inView && !overView) {
                 continue;
             }
             if (hit.contains(event.x(), event.y())) {
@@ -1049,8 +1267,8 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amountX, double amountY) {
-        if (inside(mouseX, mouseY, wellX, wellY, wellW, wellH)) {
-            scrollY = Math.max(0, Math.min(scrollY - amountY * 22, maxScroll));
+        if (inside(mouseX, mouseY, viewX, viewY, viewW, viewH)) {
+            scrollY = Math.max(0, Math.min(scrollY - amountY * 26, maxScroll));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, amountX, amountY);
@@ -1081,7 +1299,6 @@ public final class JayverOverlayScreen extends Screen {
 
         if (isSearchFocused()) {
             if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
-                // First Escape unfocuses search bar; second Escape closes the screen.
                 setSearchFocused(false);
                 return true;
             }
@@ -1090,6 +1307,14 @@ public final class JayverOverlayScreen extends Screen {
         }
 
         if (event.isEscape()) {
+            if (activeModule != null) {
+                activeModule = null;
+                scrollY = 0;
+                if (searchBox != null) {
+                    searchBox.setVisible(section == Section.MODS);
+                }
+                return true;
+            }
             onClose();
             return true;
         }
@@ -1126,16 +1351,113 @@ public final class JayverOverlayScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // Helpers
+    // Icon mapping & cached helpers
     // ------------------------------------------------------------------
 
-    private List<ClientModule> filteredModules() {
-        JayverClientState state = JayverClient26Mod.state();
-        if (state == null) {
-            return List.of();
+    private static Component moduleIcon(String id) {
+        return switch (id) {
+            case "fullbright" -> LG_SUN;
+            case "time_changer" -> LG_CLOCK;
+            case "weather_changer" -> LG_SUN;
+            case "smooth_zoom" -> LG_ZOOM;
+            case "toggle_sprint", "toggle_sneak" -> LG_SPRINT;
+            case "snaplook", "freelook" -> LG_COMPASS;
+            case "custom_crosshair" -> LG_CROSSHAIR;
+            case "custom_hitboxes" -> LG_CROSSHAIR;
+            case "hit_color", "viewmodel_tweak" -> LG_GAMEPAD;
+            case "no_hurt_cam", "low_fire" -> LG_SHIELD;
+            case "dynamic_fov" -> LG_SPEED;
+            case "chat_tab_qol" -> LG_CHAT;
+            case "particle_multiplier", "visual_clarity" -> LG_EYE;
+            default -> LG_LAYERS;
+        };
+    }
+
+    private static Component hudIcon(String id) {
+        return switch (id) {
+            case "fps" -> LG_SPEED;
+            case "frame_time" -> LG_CPU;
+            case "coords", "direction" -> LG_COMPASS;
+            case "clock" -> LG_CLOCK;
+            case "ping" -> LG_WIFI;
+            case "armor", "pvp_items" -> LG_SHIELD;
+            case "keystrokes" -> LG_KEYBOARD;
+            case "cps", "combo", "reach" -> LG_GAMEPAD;
+            case "target_hud" -> LG_CROSSHAIR;
+            case "effects", "cooldowns" -> LG_CHART;
+            default -> LG_CHART;
+        };
+    }
+
+    private void ensureIconWidths() {
+        if (iconWidthsReady) {
+            return;
         }
+        iconWidthsReady = true;
+        Font font = Theme.textRenderer();
+        wiGrid = font.width(IC_GRID);
+        wiKeyboard = font.width(IC_KEYBOARD);
+        wiEdit = font.width(IC_EDIT);
+        wiSettings = font.width(IC_SETTINGS);
+        wiSearch = font.width(IC_SEARCH);
+        wiClose = font.width(IC_CLOSE);
+        wiBack = font.width(IC_BACK);
+        wReset = font.width(LBL_RESET);
+        wConfirm = font.width(LBL_CONFIRM);
+        wBackMods = font.width(LBL_BACK_MODS);
+        wEmpty = font.width(LBL_EMPTY);
+        wConflict = font.width(LBL_CONFLICT);
+        wServerLock = font.width(LBL_SERVER_LOCK);
+        for (int i = 0; i < CAT_LABELS.length; i++) {
+            catLabelW[i] = font.width(CAT_LABELS[i]);
+            catIconW[i] = font.width(CAT_ICONS[i]);
+        }
+    }
+
+    private Component cachedUi(String text) {
+        Component c = uiCache.get(text);
+        if (c == null) {
+            c = Theme.ui(text);
+            uiCache.put(text, c);
+        }
+        return c;
+    }
+
+    private Component cachedSmall(String text) {
+        Component c = smallCache.get(text);
+        if (c == null) {
+            c = Theme.uiSmall(text);
+            smallCache.put(text, c);
+        }
+        return c;
+    }
+
+    private int cachedWidth(Component comp) {
+        Integer w = widthCache.get(comp);
+        if (w == null) {
+            w = Theme.textRenderer().width(comp);
+            widthCache.put(comp, w);
+        }
+        return w;
+    }
+
+    private float stepHover(String key, boolean hovered, double dt) {
+        return stepHover(hoverMap, key, hovered, dt);
+    }
+
+    private float stepHover(Map<String, Float> map, String key, boolean hovered, double dt) {
+        Float curObj = map.get(key);
+        float cur = curObj == null ? 0.0f : curObj;
+        float next = approach(cur, hovered ? 1.0f : 0.0f, dt);
+        if (curObj == null || next != cur) {
+            map.put(key, next);
+        }
+        return next;
+    }
+
+    private void fillFilteredModules(JayverClientState state) {
+        filteredBuf.clear();
         String q = searchQuery.trim().toLowerCase(Locale.ROOT);
-        List<ClientModule> out = new ArrayList<>();
         for (ClientModule m : state.registry().all()) {
             if (filterCategory != null && filterCategory != ModuleCategory.HUD && m.category() != filterCategory) {
                 continue;
@@ -1146,10 +1468,9 @@ public final class JayverOverlayScreen extends Screen {
                     && !m.id().toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
             }
-            out.add(m);
+            filteredBuf.add(m);
         }
-        out.sort(Comparator.comparing(ClientModule::name));
-        return out;
+        filteredBuf.sort(Comparator.comparing(ClientModule::name));
     }
 
     private void applySliderAt(SliderDrag drag, double mouseX) {
@@ -1165,73 +1486,27 @@ public final class JayverOverlayScreen extends Screen {
         }
     }
 
-    private static List<String> wrapText(String text, int maxWidth, int maxLines) {
-        Font font = Theme.textRenderer();
-        List<String> lines = new ArrayList<>();
-        if (text == null || text.isEmpty()) {
-            lines.add("");
-            return lines;
-        }
-        String[] words = text.split(" ");
-        StringBuilder current = new StringBuilder();
-        for (String word : words) {
-            String candidate = current.isEmpty() ? word : current + " " + word;
-            if (font.width(candidate) <= maxWidth || current.isEmpty()) {
-                current.setLength(0);
-                current.append(candidate);
-            } else {
-                lines.add(current.toString());
-                if (lines.size() == maxLines - 1) {
-                    current.setLength(0);
-                    current.append(word);
-                } else if (lines.size() >= maxLines) {
-                    break;
-                } else {
-                    current.setLength(0);
-                    current.append(word);
-                }
-            }
-        }
-        if (lines.size() < maxLines && !current.isEmpty()) {
-            lines.add(current.toString());
-        }
-        return lines;
-    }
-
-    private static boolean isOverflowing(String text, int maxWidth, int maxLines) {
-        if (text == null || text.isEmpty()) return false;
-        Font font = Theme.textRenderer();
-        int lines = 1;
-        StringBuilder current = new StringBuilder();
-        for (String word : text.split(" ")) {
-            String candidate = current.isEmpty() ? word : current + " " + word;
-            if (font.width(candidate) <= maxWidth || current.isEmpty()) {
-                current.setLength(0);
-                current.append(candidate);
-            } else {
-                lines++;
-                current.setLength(0);
-                current.append(word);
-                if (lines > maxLines) return true;
-            }
-        }
-        return false;
-    }
-
     private static String prettyKey(String key) {
         if (key == null || key.isEmpty()) return "";
         StringBuilder out = new StringBuilder(key.length() + 4);
         for (int i = 0; i < key.length(); i++) {
             char c = key.charAt(i);
-            if (i == 0) {
-                out.append(Character.toUpperCase(c));
-            } else if (Character.isUpperCase(c)) {
-                out.append(' ').append(c);
-            } else {
-                out.append(c);
-            }
+            if (i == 0) out.append(Character.toUpperCase(c));
+            else if (Character.isUpperCase(c)) out.append(' ').append(c);
+            else out.append(c);
         }
         return out.toString();
+    }
+
+    private static float approach(float current, float target, double dt) {
+        float factor = (float) (1.0 - Math.exp(-dt / HOVER_TAU_SEC));
+        float next = current + (target - current) * factor;
+        return Math.abs(target - next) < 0.002f ? target : next;
+    }
+
+    private static int scaleAlpha(int argb, float mul) {
+        int a = Math.round(((argb >>> 24) & 0xFF) * Math.max(0.0f, Math.min(1.0f, mul)));
+        return (a << 24) | (argb & 0x00FFFFFF);
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {
