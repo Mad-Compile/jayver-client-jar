@@ -74,11 +74,11 @@ public abstract class EntityRenderDispatcherMixin {
         boolean isOrb = entity instanceof ExperienceOrb;
         boolean isDecor = entity instanceof ArmorStand || entity instanceof ItemFrame || entity instanceof Painting;
 
-        // Conservative behind-camera fast-reject using cached per-frame look vector.
+        // Conservative behind-camera fast-reject using cached per-frame look vector (zero sqrt).
         if (perf.hasCamera && distSq > (isItem || isOrb || isDecor ? 64.0 : 144.0)) {
             double dot = dx * perf.camLookX + dy * perf.camLookY + dz * perf.camLookZ;
             double thresh = (isItem || isOrb || isDecor) ? -0.20 : -0.35;
-            if (dot < thresh * Math.sqrt(distSq)) {
+            if (dot < 0.0 && (dot * dot) > (thresh * thresh) * distSq) {
                 perf.markEntityCulled();
                 cir.setReturnValue(false);
                 return;

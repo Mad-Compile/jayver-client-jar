@@ -122,6 +122,8 @@ public final class JayverTitleScreen extends Screen {
             slotMods, slotHud, slotAccount, slotLang, slotSettings,
             slotSp, slotMp, slotOpt, slotFourth, slotQuit
     };
+    private final ButtonSlot[] centerSlots = {slotSp, slotMp, slotOpt, slotFourth};
+    private static final long CLICK_BEAT_NANOS = 45_000_000L;
 
     // Cached layout metrics.
     private boolean widthsCached;
@@ -151,9 +153,11 @@ public final class JayverTitleScreen extends Screen {
     // Motion & async video state.
     private JvfBackgroundPlayer jvfPlayer;
     private boolean jvfAttempted;
-    private Action pressedAction = Action.NONE;
+    private ButtonSlot pressedSlot;
+    private long pressStartNs;
     private Action pendingAction = Action.NONE;
     private long pendingAtNs;
+    private boolean dispatchScheduled;
     private int focusedCenterIdx = -1;
     private long lastFrameNs;
     private float openFade;
@@ -163,6 +167,12 @@ public final class JayverTitleScreen extends Screen {
         super(Component.literal("Jayver Client"));
     }
 
+    private void clearPending() {
+        pressedSlot = null;
+        pendingAction = Action.NONE;
+        dispatchScheduled = false;
+    }
+
     @Override
     protected void init() {
         super.init();
@@ -170,8 +180,7 @@ public final class JayverTitleScreen extends Screen {
         lastFrameNs = System.nanoTime();
         lastLayoutW = -1;
         accountOpen = false;
-        pressedAction = Action.NONE;
-        pendingAction = Action.NONE;
+        clearPending();
         focusedCenterIdx = -1;
         if (minecraft == null) {
             return;
@@ -194,6 +203,7 @@ public final class JayverTitleScreen extends Screen {
 
     @Override
     public void removed() {
+        clearPending();
         if (jvfPlayer != null) {
             jvfPlayer.close();
             jvfPlayer = null;
@@ -265,12 +275,6 @@ public final class JayverTitleScreen extends Screen {
 
         double dt = 1.0 / 60.0;
         long nowNs = System.nanoTime();
-        if (pendingAction != Action.NONE && nowNs >= pendingAtNs) {
-            Action target = pendingAction;
-            pendingAction = Action.NONE;
-            pressedAction = Action.NONE;
-            runAction(target);
-        }
         if (slotUpdateNanos != 0L) {
             dt = Math.max(0.0, Math.min(0.25, (nowNs - slotUpdateNanos) / 1.0e9));
         }
@@ -309,6 +313,28 @@ public final class JayverTitleScreen extends Screen {
         } finally {
             JayverDisplaySpace.end(context);
         }
+
+        // Dispatch strictly after finishing render extraction via schedule() (next event-loop turn).
+        if (pendingAction != Action.NONE && !dispatchScheduled && nowNs >= pendingAtNs) {
+            schedulePendingDispatch();
+        }
+    }
+
+    private void schedulePendingDispatch() {
+        if (minecraft == null) {
+            clearPending();
+            return;
+        }
+        dispatchScheduled = true;
+        minecraft.schedule(() -> {
+            if (minecraft != null && minecraft.gui.screen() == this && pendingAction != Action.NONE) {
+                Action target = pendingAction;
+                clearPending();
+                runAction(target);
+            } else {
+                clearPending();
+            }
+        });
     }
 
     private long slotUpdateNanos;
@@ -317,7 +343,7 @@ public final class JayverTitleScreen extends Screen {
                                  double dt, float fade, int yOff) {
         boolean hover = slotAccount.contains(mouseX, mouseY) || accountOpen;
         slotAccount.hoverT = approach(slotAccount.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
-        slotAccount.pressT = approach(slotAccount.pressT, pressedAction == Action.ACCOUNT ? 1.0f : 0.0f,
+        slotAccount.pressT = approach(slotAccount.pressT, pressedSlot == slotAccount ? 1.0f : 0.0f,
                 dt, MotionState.PRESS_TAU_SEC);
         int y = slotAccount.y + yOff;
         JayverFx.tactileButton(context, slotAccount.x, y, slotAccount.w, slotAccount.h,
@@ -399,7 +425,7 @@ public final class JayverTitleScreen extends Screen {
         }
         boolean hover = slot.contains(mouseX, mouseY) || kbFocused;
         slot.hoverT = approach(slot.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
-        slot.pressT = approach(slot.pressT, pressedAction == slot.action ? 1.0f : 0.0f,
+        slot.pressT = approach(slot.pressT, pressedSlot == slot ? 1.0f : 0.0f,
                 dt, MotionState.PRESS_TAU_SEC);
 
         int y = slot.y + yOff;
@@ -610,6 +636,29 @@ public final class JayverTitleScreen extends Screen {
         }
     }
 
+    private void triggerWithBeat(ButtonSlot slot, long elapsedNs) {
+        if (pendingAction != Action.NONE || slot == null || !slot.active || slot.action == Action.NONE) {
+            return;
+        }
+        JayverFx.playClick();
+        if (slot.action == Action.ACCOUNT) {
+            pressedSlot = null;
+            runAction(Action.ACCOUNT);
+            return;
+        }
+        long remainingNs = CLICK_BEAT_NANOS - Math.max(0L, elapsedNs);
+        if (remainingNs <= 0L) {
+            Action target = slot.action;
+            clearPending();
+            runAction(target);
+        } else {
+            pressedSlot = slot;
+            pendingAction = slot.action;
+            pendingAtNs = System.nanoTime() + remainingNs;
+            dispatchScheduled = false;
+        }
+    }
+
     private boolean isOfflineSession() {
         if (minecraft == null || minecraft.getUser() == null) {
             return true;
@@ -649,6 +698,9 @@ public final class JayverTitleScreen extends Screen {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return super.mouseClicked(event, doubleClick);
         }
+        if (pendingAction != Action.NONE) {
+            return true;
+        }
         focusedCenterIdx = -1;
         double mx = JayverDisplaySpace.mouseX(event.x());
         double my = JayverDisplaySpace.mouseY(event.y());
@@ -664,15 +716,9 @@ public final class JayverTitleScreen extends Screen {
         for (int i = allSlots.length - 1; i >= 0; i--) {
             ButtonSlot slot = allSlots[i];
             if (slot.contains(mx, my)) {
-                pressedAction = slot.action;
+                pressedSlot = slot;
+                pressStartNs = System.nanoTime();
                 slot.pressT = Math.max(slot.pressT, 0.85f);
-                JayverFx.playClick();
-                if (slot.action == Action.ACCOUNT) {
-                    runAction(slot.action);
-                } else {
-                    pendingAction = slot.action;
-                    pendingAtNs = System.nanoTime() + 55_000_000L;
-                }
                 return true;
             }
         }
@@ -681,27 +727,34 @@ public final class JayverTitleScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (pendingAction != Action.NONE) {
+            return true;
+        }
         if (accountOpen && event.isEscape()) {
             accountOpen = false;
             return true;
         }
         if (!accountOpen && event.key() == InputConstants.KEY_TAB) {
-            focusedCenterIdx = (focusedCenterIdx + 1) % 4;
-            return true;
+            int n = centerSlots.length;
+            for (int step = 1; step <= n; step++) {
+                int candidate = (focusedCenterIdx + step) % n;
+                if (centerSlots[candidate].active) {
+                    focusedCenterIdx = candidate;
+                    return true;
+                }
+            }
+            focusedCenterIdx = -1;
+            return false;
         }
-        if (!accountOpen && focusedCenterIdx >= 0
+        if (!accountOpen && focusedCenterIdx >= 0 && focusedCenterIdx < centerSlots.length
                 && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_SPACE)) {
-            ButtonSlot target = switch (focusedCenterIdx) {
-                case 0 -> slotSp;
-                case 1 -> slotMp;
-                case 2 -> slotOpt;
-                default -> slotFourth;
-            };
-            pressedAction = target.action;
-            target.pressT = 0.85f;
-            JayverFx.playClick();
-            pendingAction = target.action;
-            pendingAtNs = System.nanoTime() + 55_000_000L;
+            ButtonSlot target = centerSlots[focusedCenterIdx];
+            if (!target.active) {
+                return false;
+            }
+            pressStartNs = System.nanoTime();
+            target.pressT = Math.max(target.pressT, 0.85f);
+            triggerWithBeat(target, 0L);
             return true;
         }
         return super.keyPressed(event);
@@ -709,8 +762,21 @@ public final class JayverTitleScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (pendingAction == Action.NONE) {
-            pressedAction = Action.NONE;
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            if (pendingAction != Action.NONE) {
+                return true;
+            }
+            ButtonSlot slot = pressedSlot;
+            if (slot != null) {
+                double mx = JayverDisplaySpace.mouseX(event.x());
+                double my = JayverDisplaySpace.mouseY(event.y());
+                if (slot.contains(mx, my)) {
+                    triggerWithBeat(slot, System.nanoTime() - pressStartNs);
+                } else {
+                    pressedSlot = null;
+                }
+                return true;
+            }
         }
         return super.mouseReleased(event);
     }

@@ -133,6 +133,7 @@ public final class JayverClientState {
     private String noticeText;
     private boolean hudNeedsReapply;
     private float lastPlayerHealth = -1.0f;
+    private Object lastLevel;
 
     private JayverClientState(ConfigStore store, JayverConfig config, ModuleRegistry registry,
                               KeybindManager keybinds, FairPlayManager fairPlay,
@@ -332,6 +333,10 @@ public final class JayverClientState {
             lastPlayerHealth = -1.0f;
             combat.clear();
         }
+        if (client.level == null || client.level != lastLevel) {
+            perf.clearCamera();
+            lastLevel = client.level;
+        }
         perf.update(client, this);
         autoGgModule.tick(client);
         if (waypointsModule.tickDeathCheck(client, config)) {
@@ -373,6 +378,7 @@ public final class JayverClientState {
 
     public void onJoinServer(String serverAddress) {
         dev.jayver.client.fabric26.screen.JvfBackgroundPlayer.closeActive();
+        perf.clearCamera();
         fairPlay.onJoin(serverAddress);
         combat.clear();
         chatTabQolModule.resetRepeats();
@@ -381,6 +387,7 @@ public final class JayverClientState {
     }
 
     public void onDisconnect() {
+        lastLevel = null;
         fairPlay.onDisconnect();
         combat.clear();
         chatTabQolModule.resetRepeats();
@@ -391,6 +398,7 @@ public final class JayverClientState {
     }
 
     public void shutdown() {
+        lastLevel = null;
         perf.reset();
         save();
         if (ipc != null) {

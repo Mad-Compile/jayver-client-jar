@@ -1913,7 +1913,7 @@ public final class JayverOverlayScreen extends Screen {
             return true;
         }
 
-        if (event.key() == InputConstants.KEY_TAB) {
+        if (event.key() == InputConstants.KEY_TAB && activeModule == null && activeHudWidget == null) {
             JayverFx.playClick();
             Section next = switch (section) {
                 case MODS -> Section.KEYBINDS;

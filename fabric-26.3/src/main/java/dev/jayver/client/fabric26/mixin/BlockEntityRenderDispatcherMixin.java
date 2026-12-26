@@ -77,7 +77,7 @@ public abstract class BlockEntityRenderDispatcherMixin {
             }
             if (perf.hasCamera && distSq > 144.0) {
                 double dot = dx * perf.camLookX + dy * perf.camLookY + dz * perf.camLookZ;
-                if (dot < -0.30 * Math.sqrt(distSq)) {
+                if (dot < 0.0 && (dot * dot) > (0.30 * 0.30) * distSq) {
                     perf.markBlockEntityCulled();
                     cir.setReturnValue(null);
                     return;

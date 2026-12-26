@@ -38,7 +38,12 @@ public abstract class AbstractSignRendererMixin<S extends SignRenderState> {
             return;
         }
 
-        // Back-face cull using PoseStack's camera-relative translation & orthonormal normal Z axis.
+        // Back-face cull using PoseStack's camera-relative translation and face normal Z axis.
+        // Bytecode proof (StandingSignRenderer & HangingSignRenderer): both apply
+        // scale(s, -s, s) (s=0.010416667f standing/wall, s=0.0140625f hanging).
+        // PoseStack.Pose.mulPose computes normal = (pose^-1)^T, so col2 (m20,m21,m22)
+        // points outward for BOTH front and back faces, but has length 1/s (~96.0 or ~71.11).
+        // Compare squared distance behind the plane against normLenSq (0.10-block margin, zero sqrt).
         if (poseStack != null) {
             PoseStack.Pose last = poseStack.last();
             Matrix4f pose = last.pose();
@@ -51,10 +56,13 @@ public abstract class AbstractSignRendererMixin<S extends SignRenderState> {
                 float nx = norm.m20();
                 float ny = norm.m21();
                 float nz = norm.m22();
-                float dot = tx * nx + ty * ny + tz * nz;
-                if (dot > 0.08f) {
-                    ci.cancel();
-                    return;
+                float normLenSq = nx * nx + ny * ny + nz * nz;
+                if (normLenSq > 1.0e-6f) {
+                    float dot = tx * nx + ty * ny + tz * nz;
+                    if (dot > 0.0f && (dot * dot) > 0.01f * normLenSq) {
+                        ci.cancel();
+                        return;
+                    }
                 }
             }
         }

@@ -3,6 +3,7 @@ package dev.jayver.client.fabric26.screen;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
@@ -31,7 +32,9 @@ import java.util.concurrent.locks.LockSupport;
  * the header/index, allocating native buffers, and decoding all JPEG frames
  * happen on the {@code Jayver-JVF-Decoder} daemon thread. The render thread
  * only copies decoded RGBA bytes and calls {@link DynamicTexture#upload()}
- * when a new frame arrives.</p>
+ * when a new frame arrives. GPU texture registration and release always run
+ * on the render thread even if {@link #close()} or {@link #closeActive()}
+ * is invoked from another thread.</p>
  */
 public final class JvfBackgroundPlayer implements AutoCloseable {
 
@@ -61,14 +64,17 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
     private int uploadedFrame = -1;
 
     private final AtomicBoolean running = new AtomicBoolean(true);
+    private final AtomicBoolean closed = new AtomicBoolean(false);
     private volatile boolean paused;
     private volatile boolean failed;
     private final Thread worker;
 
-    // Render-thread only.
-    private LinearDynamicTexture texture;
+    // Render-thread texture ownership (volatile so off-thread close() sees registered state).
+    private volatile LinearDynamicTexture texture;
     private long pixelAddress;
-    private boolean closed;
+
+    // Render-thread only: tracks which player currently owns textureId in TextureManager.
+    private static JvfBackgroundPlayer registeredOwner;
 
     private static final java.util.concurrent.atomic.AtomicReference<JvfBackgroundPlayer> ACTIVE =
             new java.util.concurrent.atomic.AtomicReference<>();
@@ -88,7 +94,7 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
         this.worker.start();
     }
 
-    /** Guarantees title video decoding stops and GPU/native buffers release when entering a world. */
+    /** Guarantees title video decoding stops and GPU/native buffers release safely when entering a world. */
     public static void closeActive() {
         JvfBackgroundPlayer current = ACTIVE.getAndSet(null);
         if (current != null) {
@@ -139,46 +145,74 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
      * {@code null} before frame {@code 0} has finished decoding).
      */
     public Identifier updateAndGetTexture() {
-        if (closed || failed) {
+        if (closed.get() || failed || !RenderSystem.isOnRenderThread()) {
             return null;
         }
         boolean shouldUpload = false;
         int targetFrame;
+        LinearDynamicTexture texToUpload = null;
         synchronized (frameLock) {
+            if (closed.get() || failed) {
+                return null;
+            }
             targetFrame = decodedFrame;
             if (targetFrame >= 0 && targetFrame != uploadedFrame && rgbaAddress != 0L) {
-                if (texture == null) {
+                LinearDynamicTexture tex = texture;
+                if (tex == null) {
                     NativeImage image = new NativeImage(NativeImage.Format.RGBA, width, height, false);
                     pixelAddress = image.getPointer();
-                    texture = new LinearDynamicTexture("jayver_title_bg_jvf", image);
-                    textureManager.register(textureId, texture);
+                    tex = new LinearDynamicTexture("jayver_title_bg_jvf", image);
+                    texture = tex;
+                    registeredOwner = this;
+                    textureManager.register(textureId, tex);
                 }
                 MemoryUtil.memCopy(rgbaAddress, pixelAddress, rgbaByteCount);
+                texToUpload = tex;
                 shouldUpload = true;
             }
         }
-        if (shouldUpload && texture != null) {
-            texture.upload();
+        if (shouldUpload && texToUpload != null && !closed.get()) {
+            texToUpload.upload();
             uploadedFrame = targetFrame;
         }
-        return texture != null ? textureId : null;
+        return (!closed.get() && texture != null) ? textureId : null;
     }
 
     @Override
     public void close() {
         ACTIVE.compareAndSet(this, null);
-        if (closed) {
+        if (!closed.compareAndSet(false, true)) {
             return;
         }
-        closed = true;
         running.set(false);
         worker.interrupt();
-        if (texture != null) {
-            textureManager.release(textureId);
+        if (RenderSystem.isOnRenderThread()) {
+            releaseTextureOnRenderThread();
+        } else {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.schedule(this::releaseTextureOnRenderThread);
+            }
+        }
+        releaseRef();
+    }
+
+    private void releaseTextureOnRenderThread() {
+        LinearDynamicTexture tex;
+        synchronized (frameLock) {
+            tex = texture;
             texture = null;
             pixelAddress = 0L;
         }
-        releaseRef();
+        if (tex == null) {
+            return;
+        }
+        if (registeredOwner == this) {
+            registeredOwner = null;
+            textureManager.release(textureId);
+        } else {
+            tex.close();
+        }
     }
 
     private void loadAndDecodeLoop() {

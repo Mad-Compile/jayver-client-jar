@@ -68,7 +68,7 @@ public final class RenderPerfState {
     public float camLookX;
     public float camLookY;
     public float camLookZ;
-    public boolean hasCamera;
+    public volatile boolean hasCamera;
 
     private final AtomicInteger chunkUploadsThisFrame = new AtomicInteger(0);
     private volatile long chunkSliceStartNanos;
@@ -97,9 +97,13 @@ public final class RenderPerfState {
         hasCamera = true;
     }
 
-    /** Fast zero-allocation behind-camera check using the cached per-frame camera pose. */
+    public void clearCamera() {
+        hasCamera = false;
+    }
+
+    /** Fast zero-allocation, zero-sqrt behind-camera check using the cached per-frame camera pose. */
     public boolean isBehindCamera(double x, double y, double z, double minDistSq, double dotThreshold) {
-        if (!hasCamera) {
+        if (!hasCamera || dotThreshold >= 0.0) {
             return false;
         }
         double dx = x - camX;
@@ -110,7 +114,7 @@ public final class RenderPerfState {
             return false;
         }
         double dot = dx * camLookX + dy * camLookY + dz * camLookZ;
-        return dot < dotThreshold * Math.sqrt(distSq);
+        return dot < 0.0 && (dot * dot) > (dotThreshold * dotThreshold) * distSq;
     }
 
     public void update(Minecraft mc, JayverClientState state) {
@@ -363,6 +367,7 @@ public final class RenderPerfState {
 
     public void reset() {
         stabilizer.reset();
+        hasCamera = false;
         lastAppliedBiomeBlend = -1;
         culledEntitiesLastFrame = 0;
         culledBlockEntitiesLastFrame = 0;
