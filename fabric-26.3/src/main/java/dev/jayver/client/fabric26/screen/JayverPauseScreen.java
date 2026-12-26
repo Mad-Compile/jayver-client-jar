@@ -4,12 +4,15 @@ import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.jayver.client.core.ui.Ease;
 import dev.jayver.client.core.ui.MotionState;
+import dev.jayver.client.fabric26.JayverClient26Mod;
+import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
 import dev.jayver.client.fabric26.ui.JayverDisplaySpace;
 import dev.jayver.client.fabric26.ui.JayverFx;
 import dev.jayver.client.fabric26.ui.JayverLogoCache;
 import dev.jayver.client.fabric26.ui.JayverText;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.achievement.StatsScreen;
 import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
@@ -65,16 +68,14 @@ public final class JayverPauseScreen extends Screen {
     private static final String LBL_SWITCH_WARN = "Leave the server first to switch account.";
     private static final String LBL_LAUNCHER_NOTE = "Manage accounts in Jayver Launcher.";
 
-    private static final String TIP_MOD_MENU = "Mod Menu";
+    private static final String TIP_CUSTOM_GUI = "Switch to Vanilla GUI";
     private static final String TIP_HUD = "Edit HUD";
-    private static final String TIP_OPTIONS = "Options";
-    private static final String TIP_SETTINGS = "Jayver Settings";
     private static final String TIP_ADV = "Advancements";
     private static final String TIP_STATS = "Statistics";
     private static final String TIP_SHOTS = "Screenshots";
 
     private enum Action {
-        NONE, MODS, HUD, OPTIONS, JAYVER_SETTINGS, ACCOUNT,
+        NONE, TOGGLE_CUSTOM_GUI, HUD, OPTIONS, JAYVER_SETTINGS, ACCOUNT,
         BACK, MULTIPLAYER, QUIT_WORLD,
         ADVANCEMENTS, STATS, SCREENSHOTS
     }
@@ -100,15 +101,12 @@ public final class JayverPauseScreen extends Screen {
 
     private final Slot slotTopLogo = new Slot();
     private final Slot slotAccount = new Slot();
-    private final Slot slotTopMods = new Slot();
     private final Slot slotTopHud = new Slot();
-    private final Slot slotTopOpts = new Slot();
     private final Slot slotCenterBack = new Slot();
     private final Slot slotCenterJayver = new Slot();
     private final Slot slotCenterMp = new Slot();
     private final Slot slotCenterOpts = new Slot();
     private final Slot slotCenterQuit = new Slot();
-    private final Slot slotBotTune = new Slot();
     private final Slot slotBotAdv = new Slot();
     private final Slot slotBotStats = new Slot();
     private final Slot slotBotShots = new Slot();
@@ -117,17 +115,17 @@ public final class JayverPauseScreen extends Screen {
             slotCenterBack, slotCenterJayver, slotCenterMp, slotCenterOpts, slotCenterQuit
     };
     private final Slot[] topIconSlots = {
-            slotTopLogo, slotTopMods, slotTopHud, slotTopOpts
+            slotTopLogo, slotTopHud
     };
     private final Slot[] dockSlots = {
-            slotBotTune, slotBotAdv, slotBotStats, slotBotShots
+            slotBotAdv, slotBotStats, slotBotShots
     };
 
     private float cachedMetricsScale = -1.0f;
     private float wBrand, wPlaying, wSwitchWarn, wLauncherNote;
     private float wBack, wJayver, wMp, wOpts, wDisconnect, wSaveQuit;
-    private float wiBack, wiGroup, wiSettings, wiLogout, wiGrid, wiLayout, wiTune, wiTrophy, wiChart, wiFolder;
-    private float wtModMenu, wtHud, wtOptions, wtSettings, wtAdv, wtStats, wtShots;
+    private float wiBack, wiGroup, wiSettings, wiLogout, wiLayout, wiTrophy, wiChart, wiFolder;
+    private float wtCustomGui, wtHud, wtAdv, wtStats, wtShots;
 
     private int lastLayoutW = -1;
     private int lastLayoutH = -1;
@@ -165,6 +163,23 @@ public final class JayverPauseScreen extends Screen {
         dispatchScheduled = false;
     }
 
+    private void resetSlotMotion() {
+        slotAccount.hoverT = 0.0f;
+        slotAccount.pressT = 0.0f;
+        for (Slot s : centerSlots) {
+            s.hoverT = 0.0f;
+            s.pressT = 0.0f;
+        }
+        for (Slot s : topIconSlots) {
+            s.hoverT = 0.0f;
+            s.pressT = 0.0f;
+        }
+        for (Slot s : dockSlots) {
+            s.hoverT = 0.0f;
+            s.pressT = 0.0f;
+        }
+    }
+
     @Override
     protected void init() {
         super.init();
@@ -172,6 +187,7 @@ public final class JayverPauseScreen extends Screen {
         openFade = 0.0f;
         dropFade = 0.0f;
         clearPending();
+        resetSlotMotion();
         focusedCenterIdx = -1;
         lastFrameNs = System.nanoTime();
         accountOpen = false;
@@ -180,17 +196,14 @@ public final class JayverPauseScreen extends Screen {
     @Override
     public void removed() {
         clearPending();
+        resetSlotMotion();
         super.removed();
     }
 
     @Override
     public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // Animated live GPU background blur + dark radial vignette scrim so world/HUD never bleed harshly.
-        long nowNs = System.nanoTime();
-        double dt = lastFrameNs == 0L ? (1.0 / 60.0) : Math.max(0.0, Math.min(0.25, (nowNs - lastFrameNs) / 1.0e9));
-        lastFrameNs = nowNs;
-        openFade = approach(openFade, 1.0f, dt, OPEN_TAU_SEC);
-
+        // Live GPU background blur + dark radial vignette scrim.
+        // Do not update lastFrameNs here; extractRenderState owns frame dt so hover/press decay stays smooth.
         if (minecraft != null && minecraft.level != null) {
             extractBlurredBackground(context);
         }
@@ -221,12 +234,15 @@ public final class JayverPauseScreen extends Screen {
             // Subtle open scale/lift on the central hero + action stack (0.96 -> 1.0).
             float centerScale = 0.96f + 0.04f * fade;
 
+            boolean windowActive = minecraft == null || minecraft.isWindowActive();
+            if (!windowActive) {
+                pressedSlot = null;
+            }
+
             // Top chrome (anchors cleanly to corners without drifting).
             drawCornerIconButton(context, slotTopLogo, mx, my, dt, fade);
             drawAccountPill(context, mx, my, dt, fade);
-            drawCornerIconButton(context, slotTopMods, mx, my, dt, fade);
             drawCornerIconButton(context, slotTopHud, mx, my, dt, fade);
-            drawCornerIconButton(context, slotTopOpts, mx, my, dt, fade);
 
             // Center hero + balanced 2x2 action stack with smooth scale-in.
             var m = context.pose();
@@ -380,11 +396,12 @@ public final class JayverPauseScreen extends Screen {
                 scaleAlpha(0xCC0C0F15, fade), scaleAlpha(0x34FFFFFF, fade), scaleAlpha(0x14FFFFFF, fade));
         JayverFx.topSpecular(context, dockX, dockY, dockW, 11.0f, scaleAlpha(0x20FFFFFF, fade));
 
+        boolean windowActive = minecraft == null || minecraft.isWindowActive();
         for (int i = 0; i < dockSlots.length; i++) {
             Slot s = dockSlots[i];
-            boolean hover = !accountOpen && s.contains(mouseX, mouseY);
+            boolean hover = windowActive && !accountOpen && s.contains(mouseX, mouseY);
             s.hoverT = approach(s.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
-            s.pressT = approach(s.pressT, pressedSlot == s ? 1.0f : 0.0f,
+            s.pressT = approach(s.pressT, (windowActive && pressedSlot == s) ? 1.0f : 0.0f,
                     dt, MotionState.PRESS_TAU_SEC);
 
             var m = context.pose();
@@ -398,12 +415,12 @@ public final class JayverPauseScreen extends Screen {
                 m.translate(-cx, -cy);
             }
             if (s.hoverT > 0.01f || s.pressT > 0.01f) {
-                int hoverFill = Ease.lerpColor(0x00FFFFFF, 0x22FFFFFF, s.hoverT);
+                int hoverFill = Ease.lerpColor(0x00FFFFFF, 0x18FFFFFF, s.hoverT);
                 int bgFill = Ease.lerpColor(hoverFill, 0xCC06080C, s.pressT);
                 JayverFx.roundedFill(context, s.x, s.y, s.w, s.h, 8.0f, scaleAlpha(bgFill, fade));
                 if (s.pressT > 0.02f) {
                     JayverFx.roundedGradientBorder(context, s.x, s.y, s.w, s.h, 8.0f, 1,
-                            scaleAlpha(0x36FFFFFF, s.pressT * fade), scaleAlpha(0x16FFFFFF, s.pressT * fade));
+                            scaleAlpha(0x2EFFFFFF, s.pressT * fade), scaleAlpha(0x14FFFFFF, s.pressT * fade));
                 }
             }
             int icBase = Ease.lerpColor(ICON_IDLE, ICON_HOVER, s.hoverT);
@@ -493,17 +510,13 @@ public final class JayverPauseScreen extends Screen {
         wiGroup = JayverText.width(JayverText.ICONS, JayverFx.ICON_GROUP, UI_ICON_SIZE, scale);
         wiSettings = JayverText.width(JayverText.ICONS, JayverFx.ICON_SETTINGS, UI_ICON_SIZE, scale);
         wiLogout = JayverText.width(JayverText.ICONS, JayverFx.ICON_LOGOUT, UI_ICON_SIZE, scale);
-        wiGrid = JayverText.width(JayverText.ICONS, JayverFx.ICON_GRID, UI_ICON_SIZE, scale);
         wiLayout = JayverText.width(JayverText.ICONS, JayverFx.ICON_LAYOUT, UI_ICON_SIZE, scale);
-        wiTune = JayverText.width(JayverText.ICONS, JayverFx.ICON_TUNE, UI_ICON_SIZE, scale);
         wiTrophy = JayverText.width(JayverText.ICONS, JayverFx.ICON_TROPHY, UI_ICON_SIZE, scale);
         wiChart = JayverText.width(JayverText.ICONS, JayverFx.ICON_CHART, UI_ICON_SIZE, scale);
         wiFolder = JayverText.width(JayverText.ICONS, JayverFx.ICON_FOLDER, UI_ICON_SIZE, scale);
 
-        wtModMenu = JayverText.width(JayverText.MEDIUM, TIP_MOD_MENU, TIP_SIZE, scale);
+        wtCustomGui = JayverText.width(JayverText.MEDIUM, TIP_CUSTOM_GUI, TIP_SIZE, scale);
         wtHud = JayverText.width(JayverText.MEDIUM, TIP_HUD, TIP_SIZE, scale);
-        wtOptions = JayverText.width(JayverText.MEDIUM, TIP_OPTIONS, TIP_SIZE, scale);
-        wtSettings = JayverText.width(JayverText.MEDIUM, TIP_SETTINGS, TIP_SIZE, scale);
         wtAdv = JayverText.width(JayverText.MEDIUM, TIP_ADV, TIP_SIZE, scale);
         wtStats = JayverText.width(JayverText.MEDIUM, TIP_STATS, TIP_SIZE, scale);
         wtShots = JayverText.width(JayverText.MEDIUM, TIP_SHOTS, TIP_SIZE, scale);
@@ -528,19 +541,15 @@ public final class JayverPauseScreen extends Screen {
         shownUser = user;
         userW = JayverText.width(JayverText.SEMIBOLD, shownUser, UI_TEXT_SIZE, scale);
 
-        // Top-left logo button.
-        setLogoSlot(slotTopLogo, Action.MODS, MARGIN, MARGIN, BTN_SQ, BTN_SQ, 22, TIP_MOD_MENU, wtModMenu);
+        // Top-left logo button: toggles Jayver custom GUI on/off.
+        setLogoSlot(slotTopLogo, Action.TOGGLE_CUSTOM_GUI, MARGIN, MARGIN, BTN_SQ, BTN_SQ, 22, TIP_CUSTOM_GUI, wtCustomGui);
 
-        // Top-right row: Account pill + Mods + HUD Editor + Options.
-        int optsX = dw - MARGIN - BTN_SQ;
-        int hudX = optsX - TOP_GAP - BTN_SQ;
-        int modsX = hudX - TOP_GAP - BTN_SQ;
-        setIconSlot(slotTopOpts, Action.OPTIONS, JayverFx.ICON_SETTINGS, wiSettings, optsX, MARGIN, BTN_SQ, BTN_SQ, TIP_OPTIONS, wtOptions);
+        // Top-right row: Account pill + Edit HUD (no duplicate Settings/Options buttons).
+        int hudX = dw - MARGIN - BTN_SQ;
         setIconSlot(slotTopHud, Action.HUD, JayverFx.ICON_LAYOUT, wiLayout, hudX, MARGIN, BTN_SQ, BTN_SQ, TIP_HUD, wtHud);
-        setIconSlot(slotTopMods, Action.MODS, JayverFx.ICON_GRID, wiGrid, modsX, MARGIN, BTN_SQ, BTN_SQ, TIP_MOD_MENU, wtModMenu);
 
         int accW = Math.min(260, 11 + 22 + 9 + Math.round(userW) + 16);
-        int accX = modsX - TOP_GAP - accW;
+        int accX = hudX - TOP_GAP - accW;
         slotAccount.action = Action.ACCOUNT;
         slotAccount.x = accX;
         slotAccount.y = MARGIN;
@@ -587,18 +596,16 @@ public final class JayverPauseScreen extends Screen {
                 local ? LBL_SAVE_QUIT : LBL_DISCONNECT, local ? wSaveQuit : wDisconnect,
                 false, 0, cx + halfW + btnGap, cy, rightHalfW, btnH);
 
-        // Sleek grouped bottom-right utility dock (stays clear of vanilla hotbar).
+        // Sleek grouped bottom-right utility dock (Advancements, Statistics, Screenshots).
         int dockPad = 5;
         int dockBtn = 36;
         int dockGap = 4;
-        dockW = dockPad * 2 + dockBtn * 4 + dockGap * 3;
+        dockW = dockPad * 2 + dockBtn * 3 + dockGap * 2;
         dockH = dockPad * 2 + dockBtn;
         dockX = dw - MARGIN - dockW;
         dockY = dh - MARGIN - dockH;
         int dx = dockX + dockPad;
         int dy = dockY + dockPad;
-        setIconSlot(slotBotTune, Action.JAYVER_SETTINGS, JayverFx.ICON_TUNE, wiTune, dx, dy, dockBtn, dockBtn, TIP_SETTINGS, wtSettings);
-        dx += dockBtn + dockGap;
         setIconSlot(slotBotAdv, Action.ADVANCEMENTS, JayverFx.ICON_TROPHY, wiTrophy, dx, dy, dockBtn, dockBtn, TIP_ADV, wtAdv);
         dx += dockBtn + dockGap;
         setIconSlot(slotBotStats, Action.STATS, JayverFx.ICON_CHART, wiChart, dx, dy, dockBtn, dockBtn, TIP_STATS, wtStats);
@@ -682,8 +689,15 @@ public final class JayverPauseScreen extends Screen {
         }
         switch (action) {
             case BACK -> minecraft.gui.setScreen(null);
-            case MODS -> minecraft.gui.setScreen(new JayverOverlayScreen(JayverOverlayScreen.Section.MODS, this));
-            case JAYVER_SETTINGS -> minecraft.gui.setScreen(new JayverOverlayScreen(JayverOverlayScreen.Section.SETTINGS, this));
+            case TOGGLE_CUSTOM_GUI -> {
+                JayverClientState state = JayverClient26Mod.state();
+                if (state != null) {
+                    state.config().client.customTitleScreen = false;
+                    state.save();
+                }
+                minecraft.gui.setScreen(new PauseScreen(true));
+            }
+            case JAYVER_SETTINGS -> minecraft.gui.setScreen(new JayverOverlayScreen(JayverOverlayScreen.Section.MODS, this));
             case HUD -> minecraft.gui.setScreen(new JayverHudEditorScreen(this));
             case MULTIPLAYER -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
             case OPTIONS -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options));
@@ -701,6 +715,8 @@ public final class JayverPauseScreen extends Screen {
                 }
             }
             case SCREENSHOTS -> {
+                slotBotShots.hoverT = 0.0f;
+                slotBotShots.pressT = 0.0f;
                 Path shots = minecraft.gameDirectory.toPath().resolve("screenshots");
                 try {
                     Files.createDirectories(shots);
