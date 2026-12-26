@@ -527,6 +527,7 @@ public final class JayverFx {
         tactileButton(ctx, x, y, w, h, radiusLogical, hoverT, pressT, 1.0f);
     }
 
+    public static final float BUTTON_HOVER_SCALE_DELTA = 0.014f; // 1.0 -> 1.014 subtle hover bloom
     public static final float BUTTON_PRESS_SCALE_DELTA = 0.028f; // 1.0 -> 0.972
     public static final float BUTTON_PRESS_Y_LOGICAL = 1.25f;
 
@@ -579,33 +580,35 @@ public final class JayverFx {
         int baseRw = Math.max(4, pxAt(x + w, tx, scale) - baseRx);
         int baseRh = Math.max(4, pxAt(y + h, ty, scale) - baseRy);
 
-        // Crisp physical press-down (inward scale + subtle Y-depress).
-        float pressScale = 1.0f - BUTTON_PRESS_SCALE_DELTA * pt;
-        int rw = Math.max(4, Math.round(baseRw * pressScale));
-        int rh = Math.max(4, Math.round(baseRh * pressScale));
+        // Subtle outward hover bloom + crisp physical press-down (inward scale + Y-depress).
+        float hoverScale = 1.0f + BUTTON_HOVER_SCALE_DELTA * ht * (1.0f - pt);
+        float activeBtnScale = hoverScale - BUTTON_PRESS_SCALE_DELTA * pt;
+        int rw = Math.max(4, Math.round(baseRw * activeBtnScale));
+        int rh = Math.max(4, Math.round(baseRh * activeBtnScale));
         int rx = baseRx + (baseRw - rw) / 2;
         int ry = baseRy + (baseRh - rh) / 2 + Math.round(BUTTON_PRESS_Y_LOGICAL * pt * scale);
         int r = Math.max(2, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
         int stroke = hairStroke(scale);
 
-        int shadowAlpha = Math.round((82 + ht * 34 - pt * 46) * am);
-        // Fixed spread per radius/scale: zero mid-click NativeImage uploads.
+        int shadowAlpha = Math.round((82 + ht * 48 - pt * 48) * am);
+        // Fixed spread per radius/scale: zero mid-hover/click NativeImage uploads.
         int sp = Math.max(2, px(BUTTON_SHADOW_SPREAD_LOGICAL, scale));
-        int fill = Ease.lerpColor(0xBC0C0F15, 0xD818202D, ht);
-        fill = Ease.lerpColor(fill, 0xF0090C12, pt);
+        int fill = Ease.lerpColor(0xBC0C0F15, 0xE6222C3E, ht);
+        fill = Ease.lerpColor(fill, 0xF2090C12, pt);
         fill = scaleAlpha(fill, am);
 
-        int topBorder = Ease.lerpColor(0x30FFFFFF, 0x68FFFFFF, ht);
-        topBorder = Ease.lerpColor(topBorder, 0x26FFFFFF, pt);
+        // Crisp Minecraft-style bright white hover outline smoothly interpolated by hoverT.
+        int topBorder = Ease.lerpColor(0x32FFFFFF, 0xF4FFFFFF, ht);
+        topBorder = Ease.lerpColor(topBorder, 0x4CFFFFFF, pt);
         topBorder = scaleAlpha(topBorder, am);
-        int botBorder = Ease.lerpColor(0x12FFFFFF, 0x26FFFFFF, ht);
-        botBorder = Ease.lerpColor(botBorder, 0x18FFFFFF, pt);
+        int botBorder = Ease.lerpColor(0x14FFFFFF, 0xCCFFFFFF, ht);
+        botBorder = Ease.lerpColor(botBorder, 0x2CFFFFFF, pt);
         botBorder = scaleAlpha(botBorder, am);
 
         enterPhysical(ctx, gui);
 
-        // 1. Soft 9-slice drop shadow (sinks closer and dims cleanly on press).
-        int syOff = Math.max(0, Math.round((1.5f - pt * 1.25f) * scale));
+        // 1. Soft 9-slice drop shadow (lifts subtly on hover, sinks and dims cleanly on press).
+        int syOff = Math.max(0, Math.round((1.5f + ht * 1.15f - pt * 1.75f) * scale));
         if (shadowAlpha > 0) {
             blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
                     Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
@@ -615,12 +618,24 @@ public final class JayverFx {
         // 2. Anti-aliased rounded fill (consolidated 3-rect interior + 4 corners).
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, fill);
 
-        // 3. Top-to-bottom gradient hairline border + top inner specular sheen (dims when depressed).
-        int sheenAlpha = Math.round((16 + ht * 18) * (1.0f - 0.72f * pt) * am);
+        // 3. Outer crisp white hover focus halo (cached ringDisc per radius/stroke).
+        if (ht > 0.02f) {
+            float haloFactor = ht * (1.0f - 0.65f * pt) * am;
+            int haloTopA = Math.round(78.0f * haloFactor);
+            int haloBotA = Math.round(48.0f * haloFactor);
+            if (haloTopA > 1) {
+                drawGradientRingPhysical(ctx, rx - stroke, ry - stroke, rw + stroke * 2, rh + stroke * 2,
+                        r + stroke, stroke, (haloTopA << 24) | 0x00FFFFFF, (haloBotA << 24) | 0x00FFFFFF);
+            }
+        }
+
+        // 4. Crisp gradient border + lit top inner specular sheen (brightens on hover, dims on press).
+        int sheenAlpha = Math.round((18 + ht * 74) * (1.0f - 0.72f * pt) * am);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, topBorder, botBorder);
         int sheenW = rw - r * 2;
+        int sheenH = Math.max(1, stroke);
         if (sheenW > 2 && sheenAlpha > 0) {
-            ctx.fill(rx + r, ry + stroke, rx + r + sheenW, ry + stroke + 1, (sheenAlpha << 24) | 0x00FFFFFF);
+            ctx.fill(rx + r, ry + stroke, rx + r + sheenW, ry + stroke + sheenH, (sheenAlpha << 24) | 0x00FFFFFF);
         }
 
         ctx.pose().popMatrix();

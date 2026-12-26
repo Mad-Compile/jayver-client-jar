@@ -300,9 +300,13 @@ public final class JayverHudEditorScreen extends Screen {
     private void drawTinyIconBtn(GuiGraphicsExtractor ctx, int x, int y, int w, int h,
                                  String icon, float hoverT, float fade) {
         JayverFx.hudGlassCustom(ctx, x, y, w, h, 5.0f,
-                scaleAlpha(Ease.lerpColor(0xFF171B24, 0xFF232936, hoverT), fade),
-                scaleAlpha(Ease.lerpColor(0x22FFFFFF, 0x44FFFFFF, hoverT), fade),
-                scaleAlpha(0x10FFFFFF, fade));
+                scaleAlpha(Ease.lerpColor(0xFF171B24, 0xFF252E3E, hoverT), fade),
+                scaleAlpha(Ease.lerpColor(0x24FFFFFF, 0xE8FFFFFF, hoverT), fade),
+                scaleAlpha(Ease.lerpColor(0x12FFFFFF, 0xB0FFFFFF, hoverT), fade));
+        if (hoverT > 0.02f) {
+            JayverFx.topSpecular(ctx, x, y, w, 5.0f,
+                    scaleAlpha((Math.round(hoverT * 64.0f) << 24) | 0x00FFFFFF, fade));
+        }
         JayverText.iconCentered(ctx, icon, ICON_SIZE, x, y, w, h,
                 scaleAlpha(Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, hoverT), fade));
     }
@@ -311,14 +315,20 @@ public final class JayverHudEditorScreen extends Screen {
                                String icon, float iconW, String label, float labelW,
                                boolean accent, float hoverT, float fade) {
         int fill = accent
-                ? Ease.lerpColor(0xFF248F66, 0xFF2DB37E, hoverT)
-                : Ease.lerpColor(0xFF171B24, 0xFF222836, hoverT);
+                ? Ease.lerpColor(0xFF248F66, 0xFF32C78E, hoverT)
+                : Ease.lerpColor(0xFF171B24, 0xFF252E3E, hoverT);
         int topB = accent
-                ? Ease.lerpColor(0x66FFFFFF, 0x99FFFFFF, hoverT)
-                : Ease.lerpColor(0x24FFFFFF, 0x44FFFFFF, hoverT);
-        int botB = accent ? 0x3310503A : 0x10FFFFFF;
+                ? Ease.lerpColor(0x66FFFFFF, 0xF4FFFFFF, hoverT)
+                : Ease.lerpColor(0x26FFFFFF, 0xE8FFFFFF, hoverT);
+        int botB = accent
+                ? Ease.lerpColor(0x3310503A, 0xCCFFFFFF, hoverT)
+                : Ease.lerpColor(0x12FFFFFF, 0xB0FFFFFF, hoverT);
         JayverFx.hudGlassCustom(ctx, x, y, w, h, 5.5f,
                 scaleAlpha(fill, fade), scaleAlpha(topB, fade), scaleAlpha(botB, fade));
+        if (hoverT > 0.02f) {
+            JayverFx.topSpecular(ctx, x, y, w, 5.5f,
+                    scaleAlpha((Math.round(hoverT * 68.0f) << 24) | 0x00FFFFFF, fade));
+        }
         float gap = 5.0f;
         float contentW = iconW + gap + labelW;
         float sx = x + (w - contentW) * 0.5f;
