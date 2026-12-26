@@ -2091,6 +2091,7 @@ public final class JayverOverlayScreen extends Screen {
             case "motion_blur", "chunk_overlay" -> JayverFx.ICON_VISIBILITY;
             case "waypoints" -> JayverFx.ICON_ORBIT;
             case "screenshot_plus" -> JayverFx.ICON_MONITOR;
+            case "jayver_nametags" -> JayverFx.ICON_PERSON;
             default -> JayverFx.ICON_LAYERS;
         };
     }

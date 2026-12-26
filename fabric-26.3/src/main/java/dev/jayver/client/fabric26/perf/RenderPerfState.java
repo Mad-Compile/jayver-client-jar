@@ -331,6 +331,13 @@ public final class RenderPerfState {
         renderedXpOrbsThisFrame = 0;
         chunkUploadsThisFrame.set(0);
         chunkSliceStartNanos = System.nanoTime();
+        JayverPulse.nextBlockEntityFrame();
+    }
+
+    /** Starts a fresh 1.8ms render-thread chunk upload slice without resetting frame counters. */
+    public void beginChunkUploadSlice() {
+        chunkUploadsThisFrame.set(0);
+        chunkSliceStartNanos = System.nanoTime();
     }
 
     /** Render-thread count + 1.8ms time-slice guard for chunk buffer uploads. */

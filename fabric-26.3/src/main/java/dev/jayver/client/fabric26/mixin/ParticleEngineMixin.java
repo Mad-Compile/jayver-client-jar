@@ -43,7 +43,7 @@ public abstract class ParticleEngineMixin {
     private void jayver$optimizeParticles(ParticleOptions options, double x, double y, double z,
                                           double vx, double vy, double vz,
                                           CallbackInfoReturnable<Particle> cir) {
-        if (options == null) {
+        if (options == null || dev.jayver.client.fabric26.perf.JayverPulse.SAFE_MODE) {
             return;
         }
         JayverClientState state = JayverClient26Mod.state();

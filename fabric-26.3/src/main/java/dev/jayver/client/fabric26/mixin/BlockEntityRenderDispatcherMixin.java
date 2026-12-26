@@ -2,6 +2,7 @@ package dev.jayver.client.fabric26.mixin;
 
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
+import dev.jayver.client.fabric26.perf.JayverPulse;
 import dev.jayver.client.fabric26.perf.OcclusionCuller;
 import dev.jayver.client.fabric26.perf.PerfCompat;
 import dev.jayver.client.fabric26.perf.RenderPerfState;
@@ -39,7 +40,7 @@ public abstract class BlockEntityRenderDispatcherMixin {
             E blockEntity, float partialTicks,
             ModelFeatureRenderer.CrumblingOverlay crumblingOverlay, boolean hasTime,
             CallbackInfoReturnable<S> cir) {
-        if (blockEntity == null || !PerfCompat.shouldRunOcclusionCulling()) {
+        if (blockEntity == null || JayverPulse.SAFE_MODE || !PerfCompat.shouldRunOcclusionCulling()) {
             return;
         }
         JayverClientState state = JayverClient26Mod.state();
@@ -53,11 +54,22 @@ public abstract class BlockEntityRenderDispatcherMixin {
         if (blockEntity instanceof BeaconBlockEntity) {
             return;
         }
-        BlockEntityRenderer<E, S> renderer = this.getRenderer(blockEntity);
-        if (renderer == null || renderer.shouldRenderOffScreen()) {
+        BlockPos pos = blockEntity.getBlockPos();
+        long posKey = pos.asLong();
+        int cachedVis = JayverPulse.getBlockEntityVisibility(posKey);
+        if (cachedVis == 1) {
             return;
         }
-        BlockPos pos = blockEntity.getBlockPos();
+        if (cachedVis == 2) {
+            perf.markBlockEntityCulled();
+            cir.setReturnValue(null);
+            return;
+        }
+        BlockEntityRenderer<E, S> renderer = this.getRenderer(blockEntity);
+        if (renderer == null || renderer.shouldRenderOffScreen()) {
+            JayverPulse.putBlockEntityVisibility(posKey, false);
+            return;
+        }
         Vec3 cam = this.cameraPos;
         if (cam != null) {
             double bx = pos.getX() + 0.5;
@@ -68,9 +80,11 @@ public abstract class BlockEntityRenderDispatcherMixin {
             double dz = bz - cam.z;
             double distSq = dx * dx + dy * dy + dz * dz;
             if (distSq <= 16.0) {
+                JayverPulse.putBlockEntityVisibility(posKey, false);
                 return;
             }
             if (distSq > perf.maxBlockEntityDistSq) {
+                JayverPulse.putBlockEntityVisibility(posKey, true);
                 perf.markBlockEntityCulled();
                 cir.setReturnValue(null);
                 return;
@@ -78,6 +92,7 @@ public abstract class BlockEntityRenderDispatcherMixin {
             if (perf.hasCamera && distSq > 144.0) {
                 double dot = dx * perf.camLookX + dy * perf.camLookY + dz * perf.camLookZ;
                 if (dot < 0.0 && (dot * dot) > (0.30 * 0.30) * distSq) {
+                    JayverPulse.putBlockEntityVisibility(posKey, true);
                     perf.markBlockEntityCulled();
                     cir.setReturnValue(null);
                     return;
@@ -86,7 +101,9 @@ public abstract class BlockEntityRenderDispatcherMixin {
         }
         OcclusionCuller culler = OcclusionCuller.instance();
         culler.registerBlockEntity(blockEntity);
-        if (culler.isBlockEntityOccluded(pos.asLong())) {
+        boolean occluded = culler.isBlockEntityOccluded(posKey);
+        JayverPulse.putBlockEntityVisibility(posKey, occluded);
+        if (occluded) {
             perf.markBlockEntityCulled();
             cir.setReturnValue(null);
         }

@@ -39,7 +39,7 @@ public abstract class EntityRenderDispatcherMixin {
                                                       double camX, double camY, double camZ,
                                                       float partialTicks,
                                                       CallbackInfoReturnable<Boolean> cir) {
-        if (entity == null || !PerfCompat.shouldRunOcclusionCulling()) {
+        if (entity == null || dev.jayver.client.fabric26.perf.JayverPulse.SAFE_MODE || !PerfCompat.shouldRunOcclusionCulling()) {
             return;
         }
         JayverClientState state = JayverClient26Mod.state();

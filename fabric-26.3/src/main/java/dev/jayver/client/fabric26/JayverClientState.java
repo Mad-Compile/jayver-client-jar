@@ -35,6 +35,7 @@ import dev.jayver.client.fabric26.modules.FpsStabilizerModule;
 import dev.jayver.client.fabric26.modules.FreelookModule;
 import dev.jayver.client.fabric26.modules.FullbrightModule;
 import dev.jayver.client.fabric26.modules.HitColorModule;
+import dev.jayver.client.fabric26.modules.JayverNametagsModule;
 import dev.jayver.client.fabric26.modules.LowFireModule;
 import dev.jayver.client.fabric26.modules.MotionBlurModule;
 import dev.jayver.client.fabric26.modules.NoHurtCamModule;
@@ -51,6 +52,7 @@ import dev.jayver.client.fabric26.modules.ViewmodelTweakModule;
 import dev.jayver.client.fabric26.modules.VisualClarityModule;
 import dev.jayver.client.fabric26.modules.WaypointsModule;
 import dev.jayver.client.fabric26.modules.WeatherChangerModule;
+import dev.jayver.client.fabric26.perf.JayverPulse;
 import dev.jayver.client.fabric26.perf.RenderPerfState;
 import dev.jayver.client.fabric26.screen.JayverHudEditorScreen;
 import net.fabricmc.loader.api.FabricLoader;
@@ -118,6 +120,7 @@ public final class JayverClientState {
     private final QuickChatMacrosModule quickChatMacrosModule;
     private final WaypointsModule waypointsModule;
     private final ScreenshotPlusModule screenshotPlusModule;
+    private final JayverNametagsModule nametagsModule;
 
     private static final long SNAPSHOT_INTERVAL_NANOS = 250_000_000L; // 4 Hz real telemetry refresh
 
@@ -151,7 +154,8 @@ public final class JayverClientState {
                               BowIndicatorModule bowIndicator, MotionBlurModule motionBlur,
                               ChunkOverlayModule chunkOverlay, CleanScreenModule cleanScreen,
                               AutoGgModule autoGg, QuickChatMacrosModule quickChatMacros,
-                              WaypointsModule waypoints, ScreenshotPlusModule screenshotPlus) {
+                              WaypointsModule waypoints, ScreenshotPlusModule screenshotPlus,
+                              JayverNametagsModule nametags) {
         this.store = store;
         this.config = config;
         this.registry = registry;
@@ -189,6 +193,7 @@ public final class JayverClientState {
         this.quickChatMacrosModule = quickChatMacros;
         this.waypointsModule = waypoints;
         this.screenshotPlusModule = screenshotPlus;
+        this.nametagsModule = nametags;
     }
 
     public static JayverClientState boot() {
@@ -228,6 +233,7 @@ public final class JayverClientState {
         QuickChatMacrosModule quickChatMacros = new QuickChatMacrosModule();
         WaypointsModule waypoints = new WaypointsModule();
         ScreenshotPlusModule screenshotPlus = new ScreenshotPlusModule();
+        JayverNametagsModule nametags = new JayverNametagsModule();
 
         ModuleRegistry registry = new ModuleRegistry();
         registry.register(fpsBoost);
@@ -262,6 +268,7 @@ public final class JayverClientState {
         registry.register(quickChatMacros);
         registry.register(waypoints);
         registry.register(screenshotPlus);
+        registry.register(nametags);
 
         for (Map.Entry<String, JayverConfig.ModuleState> entry : config.modules.entrySet()) {
             registry.get(entry.getKey()).ifPresent(module -> {
@@ -283,7 +290,7 @@ public final class JayverClientState {
                 fullbright, timeChanger, weatherChanger, visualClarity, chatTabQol,
                 fpsBoost, entityCulling, renderOptimizer, fpsStabilizer,
                 blockOverlay, damageVignette, bowIndicator, motionBlur,
-                chunkOverlay, cleanScreen, autoGg, quickChatMacros, waypoints, screenshotPlus);
+                chunkOverlay, cleanScreen, autoGg, quickChatMacros, waypoints, screenshotPlus, nametags);
 
         for (HudWidget widget : HudDefaults.widgets()) {
             state.hud.register(widget);
@@ -379,6 +386,7 @@ public final class JayverClientState {
     public void onJoinServer(String serverAddress) {
         dev.jayver.client.fabric26.screen.JvfBackgroundPlayer.closeActive();
         perf.clearCamera();
+        JayverPulse.clearNametags();
         fairPlay.onJoin(serverAddress);
         combat.clear();
         chatTabQolModule.resetRepeats();
@@ -388,6 +396,7 @@ public final class JayverClientState {
 
     public void onDisconnect() {
         lastLevel = null;
+        JayverPulse.clearNametags();
         fairPlay.onDisconnect();
         combat.clear();
         chatTabQolModule.resetRepeats();
@@ -590,6 +599,7 @@ public final class JayverClientState {
     public QuickChatMacrosModule quickChatMacrosModule() { return quickChatMacrosModule; }
     public WaypointsModule waypointsModule() { return waypointsModule; }
     public ScreenshotPlusModule screenshotPlusModule() { return screenshotPlusModule; }
+    public JayverNametagsModule nametagsModule() { return nametagsModule; }
     public RenderPerfState perf() { return perf; }
     public JayverIpcClient ipc() { return ipc; }
 }

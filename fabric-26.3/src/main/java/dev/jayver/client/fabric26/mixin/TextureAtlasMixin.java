@@ -27,7 +27,7 @@ public abstract class TextureAtlasMixin {
 
     @Inject(method = "cycleAnimationFrames", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$smartAnimationStride(CallbackInfo ci) {
-        if (!PerfCompat.shouldManageAnimations()) {
+        if (dev.jayver.client.fabric26.perf.JayverPulse.SAFE_MODE || !PerfCompat.shouldManageAnimations()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

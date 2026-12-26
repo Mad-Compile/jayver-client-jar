@@ -29,7 +29,7 @@ public abstract class SectionRenderDispatcherMixin {
         jayver$skipPairedIndex = false;
         JayverClientState state = JayverClient26Mod.state();
         if (state != null) {
-            state.perf().beginFrame();
+            state.perf().beginChunkUploadSlice();
         }
     }
 
@@ -40,6 +40,10 @@ public abstract class SectionRenderDispatcherMixin {
                     ordinal = 0),
             require = 0)
     private boolean jayver$budgetVertexUpload(UberGpuBuffer buffer, GpuDevice device, StagingBuffer.Uploader uploader) {
+        if (dev.jayver.client.fabric26.perf.JayverPulse.SAFE_MODE) {
+            jayver$skipPairedIndex = false;
+            return buffer.uploadStagedAllocations(device, uploader);
+        }
         JayverClientState state = JayverClient26Mod.state();
         if (state != null && !state.perf().allowChunkUpload()) {
             jayver$skipPairedIndex = true;

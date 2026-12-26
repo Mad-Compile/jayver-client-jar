@@ -61,4 +61,23 @@ public abstract class EntityRendererMixin<T extends Entity> {
         }
         cir.setReturnValue(false);
     }
+
+    @Inject(
+            method = "extractNameTags(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;FDD)V",
+            at = @At("TAIL"),
+            require = 0
+    )
+    private void jayver$decorateNametag(T entity, EntityRenderState renderState, float partialTick,
+                                        double maxDist, double scoreDist, CallbackInfo ci) {
+        if (renderState == null || renderState.nameTag == null
+                || !(entity instanceof net.minecraft.world.entity.player.Player player)) {
+            return;
+        }
+        JayverClientState clientState = JayverClient26Mod.state();
+        if (clientState == null) {
+            return;
+        }
+        renderState.nameTag = dev.jayver.client.fabric26.nametags.JayverUserCache.decoratePlayerNametag(
+                Minecraft.getInstance(), player, renderState.nameTag, clientState.nametagsModule());
+    }
 }
