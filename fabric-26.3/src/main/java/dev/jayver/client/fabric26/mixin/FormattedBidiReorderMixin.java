@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.StringDecomposer;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -23,7 +24,7 @@ import java.util.Optional;
 @Mixin(FormattedBidiReorder.class)
 public abstract class FormattedBidiReorderMixin {
 
-    private static final Optional<Object> NON_ASCII_SENTINEL = Optional.of(Boolean.FALSE);
+    @Unique private static final Optional<Object> NON_ASCII_SENTINEL = Optional.of(Boolean.FALSE);
 
     @Inject(method = "reorder", at = @At("HEAD"), cancellable = true, require = 0)
     private static void jayver$asciiReorderFastPath(FormattedText text, boolean defaultRightToLeft,
@@ -31,15 +32,40 @@ public abstract class FormattedBidiReorderMixin {
         if (JayverPulse.SAFE_MODE || defaultRightToLeft || text == null) {
             return;
         }
-        // Single-pass scan: abort immediately on any non-ASCII code unit.
-        Optional<Object> nonAscii = text.visit((style, str) ->
-                JayverPulse.isAscii(str) ? Optional.empty() : NON_ASCII_SENTINEL, Style.EMPTY);
+        // Single-pass scan using thread-local scratch (zero list/array allocs for 0 or 1 ASCII spans).
+        JayverPulse.AsciiScan scan = JayverPulse.acquireAsciiScan();
+        Optional<Object> nonAscii = text.visit((style, str) -> {
+            if (!JayverPulse.isAscii(str)) {
+                return NON_ASCII_SENTINEL;
+            }
+            if (!str.isEmpty()) {
+                if (scan.spanCount == 0) {
+                    scan.firstText = str;
+                    scan.firstStyle = style;
+                }
+                scan.spanCount++;
+            }
+            return Optional.empty();
+        }, Style.EMPTY);
         if (nonAscii.isPresent()) {
+            scan.reset();
             return;
         }
-        // Snapshot immutable spans so the returned FormattedCharSequence is stable across repeated calls.
-        List<String> texts = new ArrayList<>(4);
-        List<Style> styles = new ArrayList<>(4);
+        int count = scan.spanCount;
+        String singleText = scan.firstText;
+        Style singleStyle = scan.firstStyle;
+        scan.reset();
+        if (count == 0) {
+            cir.setReturnValue(FormattedCharSequence.EMPTY);
+            return;
+        }
+        if (count == 1) {
+            cir.setReturnValue(sink -> StringDecomposer.iterate(singleText, singleStyle, sink));
+            return;
+        }
+        // Multi-span fallback: snapshot immutable spans so repeated iterations stay consistent.
+        List<String> texts = new ArrayList<>(count);
+        List<Style> styles = new ArrayList<>(count);
         text.visit((style, str) -> {
             if (!str.isEmpty()) {
                 texts.add(str);
@@ -47,17 +73,6 @@ public abstract class FormattedBidiReorderMixin {
             }
             return Optional.empty();
         }, Style.EMPTY);
-
-        if (texts.isEmpty()) {
-            cir.setReturnValue(FormattedCharSequence.EMPTY);
-            return;
-        }
-        if (texts.size() == 1) {
-            String singleText = texts.get(0);
-            Style singleStyle = styles.get(0);
-            cir.setReturnValue(sink -> StringDecomposer.iterate(singleText, singleStyle, sink));
-            return;
-        }
         String[] textArr = texts.toArray(new String[0]);
         Style[] styleArr = styles.toArray(new Style[0]);
         cir.setReturnValue(sink -> {

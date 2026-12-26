@@ -109,6 +109,11 @@ public abstract class VulkanRenderPassMixin {
         jayver$scissorValid = true;
     }
 
+    @Inject(method = "disableScissor", at = @At("HEAD"), require = 0)
+    private void jayver$invalidateScissor(CallbackInfo ci) {
+        jayver$scissorValid = false;
+    }
+
     @Redirect(
             method = "setPipeline",
             at = @At(value = "INVOKE",

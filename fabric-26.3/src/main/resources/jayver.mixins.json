@@ -54,6 +54,7 @@
     "VulkanCommandEncoderMixin",
     "VulkanRenderPassMixin",
     "VulkanTransientMemoryMixin",
+    "WaterFogEnvironmentMixin",
     "WeatherEffectRendererMixin",
     "WingsLayerMixin"
   ],

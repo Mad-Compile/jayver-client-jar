@@ -10,6 +10,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -37,11 +38,15 @@ public abstract class VulkanTransientMemoryMixin {
     @Shadow private boolean anyCommandRecorded;
     @Shadow private VkCommandBuffer commandBuffer;
 
+    @Unique private boolean jayver$lazyActive;
+
     @Inject(method = "beginSubmit", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$deferTransientBegin(CallbackInfo ci) {
-        if (JayverPulse.SAFE_MODE) {
+        if (!JayverPulse.isLazyTransientEnabled()) {
+            jayver$lazyActive = false;
             return;
         }
+        jayver$lazyActive = true;
         this.anyCommandRecorded = false;
         ci.cancel();
     }
@@ -52,7 +57,7 @@ public abstract class VulkanTransientMemoryMixin {
             require = 0
     )
     private void jayver$ensureTransientCmdForCopy(CallbackInfo ci) {
-        if (JayverPulse.SAFE_MODE) {
+        if (!jayver$lazyActive) {
             return;
         }
         if (this.commandBuffer == null) {
@@ -62,9 +67,10 @@ public abstract class VulkanTransientMemoryMixin {
 
     @Inject(method = "endSubmit", at = @At("HEAD"), cancellable = true, require = 0)
     private void jayver$finishLazyTransientSubmit(CallbackInfo ci) {
-        if (JayverPulse.SAFE_MODE) {
+        if (!jayver$lazyActive) {
             return;
         }
+        jayver$lazyActive = false;
         this.cpuBlockAllocator.rotate().run();
         Runnable stagingRelease = this.stagingBlockAllocator.rotate();
         this.encoder.queueForDestroy(stagingRelease::run);
@@ -75,7 +81,10 @@ public abstract class VulkanTransientMemoryMixin {
             this.gpuBlockAllocator.rotate().run();
         }
         // Rotating gpuMappedBlockAllocator triggers recordGpuMappedCopy for any cpu != gpu blocks.
-        this.gpuMappedBlockAllocator.rotate();
+        Runnable gm = this.gpuMappedBlockAllocator.rotate();
+        if (gm != null) {
+            this.encoder.queueForDestroy(gm::run);
+        }
 
         VkCommandBuffer cmd = this.commandBuffer;
         if (cmd != null) {

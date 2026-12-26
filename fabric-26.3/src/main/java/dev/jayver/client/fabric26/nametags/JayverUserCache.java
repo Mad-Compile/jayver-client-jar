@@ -50,7 +50,10 @@ public final class JayverUserCache {
     private static final Component BADGE_PREFIX = Component.empty().append(BADGE_GLYPH).append(BADGE_SPACE);
 
     private static final ConcurrentHashMap<UUID, Boolean> REMOTE_USERS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, TabCacheEntry> TAB_CACHE = new ConcurrentHashMap<>();
     private static final Set<UUID> PENDING_BATCH = ConcurrentHashMap.newKeySet();
+
+    private record TabCacheEntry(Component base, Component decorated) {}
 
     private JayverUserCache() {
     }
@@ -75,6 +78,7 @@ public final class JayverUserCache {
     public static void put(UUID uuid, boolean isJayver) {
         if (uuid != null) {
             REMOTE_USERS.put(uuid, isJayver);
+            TAB_CACHE.remove(uuid);
             PENDING_BATCH.remove(uuid);
         }
     }
@@ -91,8 +95,13 @@ public final class JayverUserCache {
         }
     }
 
+    public static void clearTabCache() {
+        TAB_CACHE.clear();
+    }
+
     public static void clear() {
         REMOTE_USERS.clear();
+        TAB_CACHE.clear();
         PENDING_BATCH.clear();
     }
 
@@ -164,14 +173,21 @@ public final class JayverUserCache {
         return out;
     }
 
-    /** Prepends the Jayver badge glyph to a tab list display name without altering scores or ping. */
+    /** Prepends the Jayver badge glyph to a tab list display name using a cached component per player UUID. */
     public static Component decorateTabName(PlayerInfo info, Component baseName, JayverNametagsModule mod) {
         if (info == null || baseName == null || mod == null || !mod.isEnabled() || !mod.showBadgeTab()) {
             return baseName;
         }
-        if (!isJayverUser(info.getProfile().id())) {
+        UUID uuid = info.getProfile().id();
+        if (!isJayverUser(uuid)) {
             return baseName;
         }
-        return Component.empty().append(BADGE_PREFIX).append(baseName);
+        TabCacheEntry entry = TAB_CACHE.get(uuid);
+        if (entry != null && (entry.base == baseName || entry.base.equals(baseName))) {
+            return entry.decorated;
+        }
+        Component decorated = Component.empty().append(BADGE_PREFIX).append(baseName);
+        TAB_CACHE.put(uuid, new TabCacheEntry(baseName, decorated));
+        return decorated;
     }
 }

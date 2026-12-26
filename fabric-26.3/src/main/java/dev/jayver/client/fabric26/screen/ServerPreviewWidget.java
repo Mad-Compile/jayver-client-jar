@@ -204,6 +204,12 @@ public final class ServerPreviewWidget {
                         }),
                         EventLoopGroupHolder.remote(nativeTransport)
                 );
+                if (closed || generation.get() != gen) {
+                    try {
+                        pinger.removeAll();
+                    } catch (Throwable ignored) {
+                    }
+                }
             } catch (UnknownHostException ex) {
                 mc.execute(() -> {
                     if (!closed && generation.get() == gen) {

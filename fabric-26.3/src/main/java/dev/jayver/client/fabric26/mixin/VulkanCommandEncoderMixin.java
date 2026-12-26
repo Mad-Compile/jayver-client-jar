@@ -11,9 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.lang.reflect.Field;
 import java.util.Arrays;
-import java.util.List;
 
 /**
  * Exposes submission stage-0 command buffer prepending for lazy
@@ -26,11 +24,8 @@ import java.util.List;
 public abstract class VulkanCommandEncoderMixin implements JayverPulse.VulkanEncoderExt {
 
     @Unique private static final int JAYVER_BV_MAX_CAP = 1024;
-    @Unique private static final Field JAYVER_STAGES_FIELD = jayver$lookupField(VulkanQueue.Submission.class, "stages");
-    @Unique private static volatile Field jayver$cmdBufsField;
 
     @Shadow private VulkanQueue.Submission submissionBuilder;
-    @Shadow public abstract void execute(VkCommandBuffer commandBuffer);
 
     @Unique private long[] jayver$bvBuffers = new long[64];
     @Unique private long[] jayver$bvOffsets = new long[64];
@@ -39,47 +34,9 @@ public abstract class VulkanCommandEncoderMixin implements JayverPulse.VulkanEnc
     @Unique private long[] jayver$bvViews = new long[64];
     @Unique private int jayver$bvCount;
 
-    @Unique
-    private static Field jayver$lookupField(Class<?> cls, String name) {
-        try {
-            Field f = cls.getDeclaredField(name);
-            f.setAccessible(true);
-            return f;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
     @Override
-    @SuppressWarnings("unchecked")
     public void jayver$prependTransientCommandBuffer(VkCommandBuffer cmd) {
-        if (cmd == null) {
-            return;
-        }
-        VulkanQueue.Submission sub = this.submissionBuilder;
-        if (sub != null && JAYVER_STAGES_FIELD != null) {
-            try {
-                List<Object> stages = (List<Object>) JAYVER_STAGES_FIELD.get(sub);
-                if (stages != null && !stages.isEmpty()) {
-                    Object firstStage = stages.get(0);
-                    Field cbf = jayver$cmdBufsField;
-                    if (cbf == null) {
-                        cbf = jayver$lookupField(firstStage.getClass(), "commandBuffers");
-                        jayver$cmdBufsField = cbf;
-                    }
-                    if (cbf != null) {
-                        List<VkCommandBuffer> list = (List<VkCommandBuffer>) cbf.get(firstStage);
-                        if (list != null) {
-                            list.add(0, cmd);
-                            return;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-                // Fall back to regular submission ordering below.
-            }
-        }
-        this.execute(cmd);
+        JayverPulse.prependSubmissionCommandBuffer(this.submissionBuilder, cmd);
     }
 
     @Override

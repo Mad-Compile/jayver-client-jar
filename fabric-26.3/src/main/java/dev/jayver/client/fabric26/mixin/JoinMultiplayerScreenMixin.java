@@ -46,22 +46,29 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
         private static final int FOOTER_HALF_WIDTH = 154; // 4 * 74 + 3 * 4 = 308 -> half = 154
 
         private final Screen owner;
+        private int cachedW = -1;
+        private int cachedH = -1;
+        private float cachedScale = -1.0f;
+        private float cachedLabelW = 54.0f;
         private float hoverAnim;
         private long lastNs;
 
         JayverWatermarkWidget(Screen owner) {
             super(0, 0, 1, 1, Component.literal("Jayver Client"));
             this.owner = owner;
-            updateLayout();
+            updateLayout(Math.max(1.0f, JayverFx.guiScale()));
         }
 
-        private void updateLayout() {
-            float scale = Math.max(1.0f, JayverFx.guiScale());
-            float labelW = JayverText.width(JayverText.BOLD, LABEL, LABEL_SIZE, scale);
-            if (labelW <= 1.0f) {
-                labelW = 54.0f;
+        private void updateLayout(float scale) {
+            if (owner.width == cachedW && owner.height == cachedH && Math.abs(scale - cachedScale) < 0.001f) {
+                return;
             }
-            int w = Math.max((int) Math.ceil(MARK_SIZE), (int) Math.ceil(labelW)) + 4;
+            cachedW = owner.width;
+            cachedH = owner.height;
+            cachedScale = scale;
+            float labelW = JayverText.width(JayverText.BOLD, LABEL, LABEL_SIZE, scale);
+            cachedLabelW = labelW > 1.0f ? labelW : 54.0f;
+            int w = Math.max((int) Math.ceil(MARK_SIZE), (int) Math.ceil(cachedLabelW)) + 4;
             int h = (int) Math.ceil(MARK_SIZE + GAP + LABEL_SIZE + 2.0f);
             int x = owner.width - MARGIN - w;
             int y = owner.height - MARGIN - h;
@@ -76,7 +83,8 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
 
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-            updateLayout();
+            float scale = Math.max(1.0f, JayverFx.guiScale());
+            updateLayout(scale);
             if (!this.visible) {
                 return;
             }
@@ -91,7 +99,6 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
             float lift = -1.5f * hoverAnim;
             int alpha = Math.round(145.0f + 110.0f * hoverAnim);
             int color = (alpha << 24) | 0x00F4F6FA;
-            float scale = Math.max(1.0f, JayverFx.guiScale());
 
             JayverText.beginScale(scale);
             try {
@@ -99,8 +106,7 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
                 float markY = getY() + lift;
                 JayverLogoCache.drawMark(graphics, markX, markY, MARK_SIZE, color);
 
-                float labelW = JayverText.width(JayverText.BOLD, LABEL, LABEL_SIZE, scale);
-                float labelX = getX() + (getWidth() - labelW) * 0.5f;
+                float labelX = getX() + (getWidth() - cachedLabelW) * 0.5f;
                 float baselineY = markY + MARK_SIZE + GAP + LABEL_SIZE * 0.78f;
                 JayverText.draw(graphics, JayverText.BOLD, LABEL, labelX, baselineY, LABEL_SIZE, color);
             } finally {

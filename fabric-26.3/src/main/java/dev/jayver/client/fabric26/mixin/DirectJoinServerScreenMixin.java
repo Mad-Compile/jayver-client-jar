@@ -29,6 +29,7 @@ public abstract class DirectJoinServerScreenMixin extends Screen implements Serv
     @Shadow private EditBox ipEdit;
 
     @Unique private ServerPreviewWidget jayver$preview;
+    @Unique private int jayver$appliedShift;
 
     protected DirectJoinServerScreenMixin(Component title) {
         super(title);
@@ -36,6 +37,7 @@ public abstract class DirectJoinServerScreenMixin extends Screen implements Serv
 
     @Inject(method = "init", at = @At("TAIL"), require = 0)
     private void jayver$shiftButtonsForPreview(CallbackInfo ci) {
+        jayver$appliedShift = 0;
         if (this.ipEdit == null) {
             return;
         }
@@ -58,6 +60,7 @@ public abstract class DirectJoinServerScreenMixin extends Screen implements Serv
         if (maxBottom > 0 && maxBottom + shift > this.height - 4) {
             shift = Math.max(0, this.height - 4 - maxBottom);
         }
+        jayver$appliedShift = shift;
         if (shift > 0) {
             for (GuiEventListener child : this.children()) {
                 if (child instanceof AbstractWidget widget
@@ -72,7 +75,7 @@ public abstract class DirectJoinServerScreenMixin extends Screen implements Serv
     @Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
     private void jayver$renderServerPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                             float partialTick, CallbackInfo ci) {
-        if (jayver$preview == null || this.ipEdit == null) {
+        if (jayver$preview == null || this.ipEdit == null || jayver$appliedShift < JAYVER_PREVIEW_H + 4) {
             return;
         }
         int x = this.width / 2 - 100;

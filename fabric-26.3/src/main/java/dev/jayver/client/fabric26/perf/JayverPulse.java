@@ -5,9 +5,12 @@ import dev.jayver.client.fabric26.ui.JayverLogoCache;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Jayver Pulse runtime hub: global safe-mode kill-switch, pure-ASCII text
@@ -19,7 +22,13 @@ import java.util.Objects;
  */
 public final class JayverPulse {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger("jayver");
+
     public static final boolean SAFE_MODE = Boolean.getBoolean("jayver.perf.safe");
+    private static final AtomicBoolean LAZY_TRANSIENT_DISABLED = new AtomicBoolean(false);
+    private static volatile boolean submissionReflectChecked;
+    private static java.lang.reflect.Field stagesField;
+    private static java.lang.reflect.Field cmdBufsField;
 
     private static final int WIDTH_CACHE_SIZE = 2048; // power of 2
     private static final int WIDTH_CACHE_MASK = WIDTH_CACHE_SIZE - 1;
@@ -57,6 +66,95 @@ public final class JayverPulse {
 
     public static boolean active() {
         return !SAFE_MODE;
+    }
+
+    /** Resolves and validates VulkanQueue.Submission reflection handles once up front. */
+    private static boolean ensureSubmissionHandles() {
+        if (submissionReflectChecked) {
+            return stagesField != null && cmdBufsField != null;
+        }
+        synchronized (JayverPulse.class) {
+            if (submissionReflectChecked) {
+                return stagesField != null && cmdBufsField != null;
+            }
+            try {
+                Class<?> subClass = Class.forName(
+                        "com.mojang.renderpearl.backend.vulkan.VulkanQueue$Submission");
+                Class<?> stageClass = Class.forName(
+                        "com.mojang.renderpearl.backend.vulkan.VulkanQueue$Submission$SubmitStage");
+                java.lang.reflect.Field sf = subClass.getDeclaredField("stages");
+                sf.setAccessible(true);
+                java.lang.reflect.Field cf = stageClass.getDeclaredField("commandBuffers");
+                cf.setAccessible(true);
+                if (!java.util.List.class.isAssignableFrom(sf.getType())
+                        || !java.util.List.class.isAssignableFrom(cf.getType())) {
+                    disableLazyTransient("unexpected field types on VulkanQueue.Submission", null);
+                } else {
+                    stagesField = sf;
+                    cmdBufsField = cf;
+                }
+            } catch (Throwable ex) {
+                disableLazyTransient("could not resolve VulkanQueue.Submission stage fields", ex);
+            } finally {
+                submissionReflectChecked = true;
+            }
+            return stagesField != null && cmdBufsField != null;
+        }
+    }
+
+    public static boolean isLazyTransientEnabled() {
+        if (SAFE_MODE || LAZY_TRANSIENT_DISABLED.get()) {
+            return false;
+        }
+        return ensureSubmissionHandles();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean prependSubmissionCommandBuffer(Object submissionBuilder, VkCommandBuffer cmd) {
+        if (cmd == null) {
+            return true;
+        }
+        if (!isLazyTransientEnabled()) {
+            return false;
+        }
+        if (submissionBuilder == null) {
+            disableLazyTransient("submissionBuilder is null", null);
+            return false;
+        }
+        try {
+            java.util.List<Object> stages = (java.util.List<Object>) stagesField.get(submissionBuilder);
+            if (stages == null || stages.isEmpty()) {
+                disableLazyTransient("submission stages list is empty", null);
+                return false;
+            }
+            Object firstStage = stages.get(0);
+            if (firstStage == null) {
+                disableLazyTransient("first SubmitStage is null", null);
+                return false;
+            }
+            java.util.List<VkCommandBuffer> list =
+                    (java.util.List<VkCommandBuffer>) cmdBufsField.get(firstStage);
+            if (list == null) {
+                disableLazyTransient("SubmitStage.commandBuffers is null", null);
+                return false;
+            }
+            list.add(0, cmd);
+            return true;
+        } catch (Throwable ex) {
+            disableLazyTransient("failed to prepend transient command buffer at stage 0", ex);
+            return false;
+        }
+    }
+
+    /** Permanently disables the lazy transient command buffer optimization, logging once. */
+    public static void disableLazyTransient(String reason, Throwable cause) {
+        if (LAZY_TRANSIENT_DISABLED.compareAndSet(false, true)) {
+            if (cause != null) {
+                LOGGER.warn("Disabling lazy Vulkan transient submit optimization ({}): {}", reason, cause.toString());
+            } else {
+                LOGGER.warn("Disabling lazy Vulkan transient submit optimization: {}", reason);
+            }
+        }
     }
 
     /** Returns {@code true} when every character is strictly 7-bit ASCII ({@code < 0x80}). */
@@ -123,7 +221,7 @@ public final class JayverPulse {
      * Looks up a decorated player nametag component from a short-TTL primitive-backed cache.
      */
     public static Component getCachedNametag(int entityId, int latencyMs, int flags, Component baseName, long nowMs) {
-        if (SAFE_MODE || baseName == null) {
+        if (SAFE_MODE || baseName == null || !RenderSystem.isOnRenderThread()) {
             return null;
         }
         int slot = mix(entityId) & NAMETAG_CACHE_MASK;
@@ -139,7 +237,7 @@ public final class JayverPulse {
 
     public static void putCachedNametag(int entityId, int latencyMs, int flags,
                                         Component baseName, Component decorated, long nowMs) {
-        if (SAFE_MODE || baseName == null || decorated == null) {
+        if (SAFE_MODE || baseName == null || decorated == null || !RenderSystem.isOnRenderThread()) {
             return;
         }
         int slot = mix(entityId) & NAMETAG_CACHE_MASK;
@@ -155,6 +253,9 @@ public final class JayverPulse {
      * Advances the per-frame block-entity visibility cache stamp (called once per frame).
      */
     public static void nextBlockEntityFrame() {
+        if (!RenderSystem.isOnRenderThread()) {
+            return;
+        }
         int next = beFrameStamp + 1;
         if (next == 0) {
             Arrays.fill(BE_FRAME, 0);
@@ -165,7 +266,7 @@ public final class JayverPulse {
 
     /** Returns {@code 0} on miss, {@code 1} for visible, {@code 2} for culled in the current frame. */
     public static int getBlockEntityVisibility(long posKey) {
-        if (SAFE_MODE) {
+        if (SAFE_MODE || !RenderSystem.isOnRenderThread()) {
             return 0;
         }
         int slot = mix((int) (posKey ^ (posKey >>> 32))) & BE_CACHE_MASK;
@@ -176,7 +277,7 @@ public final class JayverPulse {
     }
 
     public static void putBlockEntityVisibility(long posKey, boolean culled) {
-        if (SAFE_MODE) {
+        if (SAFE_MODE || !RenderSystem.isOnRenderThread()) {
             return;
         }
         int slot = mix((int) (posKey ^ (posKey >>> 32))) & BE_CACHE_MASK;
@@ -191,6 +292,7 @@ public final class JayverPulse {
         Arrays.fill(NT_OUT, null);
         Arrays.fill(BE_POS, Long.MIN_VALUE);
         Arrays.fill(BE_FRAME, 0);
+        dev.jayver.client.fabric26.nametags.JayverUserCache.clearTabCache();
     }
 
     public static void clearWidthCache() {
@@ -202,6 +304,27 @@ public final class JayverPulse {
         clearWidthCache();
         clearNametags();
         JayverLogoCache.clear();
+    }
+
+    private static final ThreadLocal<AsciiScan> ASCII_SCAN = ThreadLocal.withInitial(AsciiScan::new);
+
+    public static AsciiScan acquireAsciiScan() {
+        AsciiScan s = ASCII_SCAN.get();
+        s.reset();
+        return s;
+    }
+
+    /** Thread-local scratch state for single-span ASCII FormattedBidiReorder fast path. */
+    public static final class AsciiScan {
+        public String firstText;
+        public net.minecraft.network.chat.Style firstStyle;
+        public int spanCount;
+
+        public void reset() {
+            firstText = null;
+            firstStyle = null;
+            spanCount = 0;
+        }
     }
 
     private static int mix(int h) {

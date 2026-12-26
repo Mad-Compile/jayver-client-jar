@@ -44,20 +44,24 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         if (mod == null || !mod.isEnabled() || !mod.ownNametag()) {
             return;
         }
-        if (mc.gui.hud.isHidden() || entity.isInvisibleTo(mc.player)) {
+        if (mc.gui == null || mc.gui.hud == null || mc.gui.hud.isHidden() || entity.isInvisibleTo(mc.player)) {
             cir.setReturnValue(false);
             return;
         }
-        var activeScreen = mc.gui != null ? mc.gui.screen() : null;
+        var activeScreen = mc.gui.screen();
         if (activeScreen instanceof InventoryScreen) {
             // InventoryScreenMixin draws the unclipped 2D nametag above the preview model.
             cir.setReturnValue(false);
+            return;
+        }
+        if (activeScreen != null) {
+            cir.setReturnValue(mod.ownMenus());
             return;
         }
         if (mc.options.getCameraType().isFirstPerson()) {
             cir.setReturnValue(false);
             return;
         }
-        cir.setReturnValue(activeScreen != null ? mod.ownMenus() : mod.ownThirdPerson());
+        cir.setReturnValue(mod.ownThirdPerson());
     }
 }
