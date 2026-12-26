@@ -6,9 +6,11 @@ import dev.jayver.client.fabric26.perf.OcclusionCuller;
 import dev.jayver.client.fabric26.perf.PerfCompat;
 import dev.jayver.client.fabric26.perf.RenderPerfState;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,12 +21,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Distance fast-reject and async voxel-DDA occlusion culling for block entities (MC 26.3).
+ * Never culls {@link BeaconBlockEntity} or any block entity whose renderer returns
+ * {@code true} from {@link BlockEntityRenderer#shouldRenderOffScreen()}.
  */
 @Mixin(BlockEntityRenderDispatcher.class)
 public abstract class BlockEntityRenderDispatcherMixin {
 
     @Shadow
     private Vec3 cameraPos;
+
+    @Shadow
+    public abstract <E extends BlockEntity, S extends BlockEntityRenderState> BlockEntityRenderer<E, S> getRenderer(E blockEntity);
 
     @Inject(method = "tryExtractRenderState", at = @At("HEAD"), cancellable = true, require = 0)
     private <E extends BlockEntity, S extends BlockEntityRenderState> void jayver$cullBlockEntity(
@@ -42,6 +49,13 @@ public abstract class BlockEntityRenderDispatcherMixin {
         if (!perf.cullBlockEntities) {
             return;
         }
+        if (blockEntity instanceof BeaconBlockEntity) {
+            return; // Keep sky beams visible even when base block is occluded or distant.
+        }
+        BlockEntityRenderer<E, S> renderer = this.getRenderer(blockEntity);
+        if (renderer == null || renderer.shouldRenderOffScreen()) {
+            return;
+        }
         BlockPos pos = blockEntity.getBlockPos();
         Vec3 cam = this.cameraPos;
         if (cam != null) {
@@ -50,9 +64,10 @@ public abstract class BlockEntityRenderDispatcherMixin {
             double dz = (pos.getZ() + 0.5) - cam.z;
             double distSq = dx * dx + dy * dy + dz * dz;
             if (distSq <= 16.0) {
-                return; // Keep nearby block entities always visible.
+                return;
             }
             if (distSq > perf.maxBlockEntityDistSq) {
+                perf.markBlockEntityCulled();
                 cir.setReturnValue(null);
                 return;
             }
@@ -60,6 +75,7 @@ public abstract class BlockEntityRenderDispatcherMixin {
         OcclusionCuller culler = OcclusionCuller.instance();
         culler.registerBlockEntity(blockEntity);
         if (culler.isBlockEntityOccluded(pos.asLong())) {
+            perf.markBlockEntityCulled();
             cir.setReturnValue(null);
         }
     }

@@ -24,6 +24,11 @@ public final class KeybindManager {
     public static final String GLOBAL_ZOOM = "global.zoom";
     public static final String GLOBAL_FREELOOK = "global.freelook";
     public static final String GLOBAL_SNAPLOOK = "global.snaplook";
+    public static final String GLOBAL_MACRO_1 = "global.macro_1";
+    public static final String GLOBAL_MACRO_2 = "global.macro_2";
+    public static final String GLOBAL_MACRO_3 = "global.macro_3";
+    public static final String GLOBAL_MACRO_4 = "global.macro_4";
+    public static final String GLOBAL_WAYPOINT_ADD = "global.waypoint_add";
 
     // Canonical GLFW key codes used as defaults.
     public static final int GLFW_KEY_C = 67;
@@ -47,6 +52,11 @@ public final class KeybindManager {
         registerDefault(GLOBAL_ZOOM, Keybind.key(GLFW_KEY_C, BindMode.HOLD));
         registerDefault(GLOBAL_FREELOOK, Keybind.key(GLFW_KEY_LEFT_ALT, BindMode.HOLD));
         registerDefault(GLOBAL_SNAPLOOK, Keybind.key(GLFW_KEY_V, BindMode.HOLD));
+        registerDefault(GLOBAL_MACRO_1, Keybind.unbound(BindMode.TOGGLE));
+        registerDefault(GLOBAL_MACRO_2, Keybind.unbound(BindMode.TOGGLE));
+        registerDefault(GLOBAL_MACRO_3, Keybind.unbound(BindMode.TOGGLE));
+        registerDefault(GLOBAL_MACRO_4, Keybind.unbound(BindMode.TOGGLE));
+        registerDefault(GLOBAL_WAYPOINT_ADD, Keybind.unbound(BindMode.TOGGLE));
     }
 
     /** Returns the canonical bind ID shared by both the Keybinds tab and module drawers. */

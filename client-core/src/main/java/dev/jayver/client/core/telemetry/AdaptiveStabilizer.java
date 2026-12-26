@@ -14,7 +14,7 @@ public final class AdaptiveStabilizer {
     private static final double MIN_FACTOR = 0.45;
     private static final double STEP_DOWN = 0.12;
     private static final double STEP_UP = 0.05;
-    private static final double RECOVERY_MARGIN = 1.15;
+    private static final int RECOVERY_HEADROOM = 15;
 
     private double qualityFactor = 1.0;
 
@@ -27,7 +27,7 @@ public final class AdaptiveStabilizer {
         if (fps1PctLow < targetFloor) {
             double deficit = Math.min(1.0, (targetFloor - fps1PctLow) / (double) targetFloor);
             qualityFactor = Math.max(MIN_FACTOR, qualityFactor - STEP_DOWN * (0.5 + deficit));
-        } else if (fps1PctLow >= targetFloor * RECOVERY_MARGIN) {
+        } else if (fps1PctLow >= targetFloor + RECOVERY_HEADROOM) {
             qualityFactor = Math.min(1.0, qualityFactor + STEP_UP);
         }
         return qualityFactor;

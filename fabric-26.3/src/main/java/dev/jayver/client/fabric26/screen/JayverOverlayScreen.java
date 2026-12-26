@@ -177,7 +177,12 @@ public final class JayverOverlayScreen extends Screen {
             {KeybindManager.GLOBAL_HUD_EDITOR, "Open HUD Editor"},
             {KeybindManager.GLOBAL_ZOOM, "Smooth Zoom"},
             {KeybindManager.GLOBAL_FREELOOK, "Freelook"},
-            {KeybindManager.GLOBAL_SNAPLOOK, "Snaplook (Rear View)"}
+            {KeybindManager.GLOBAL_SNAPLOOK, "Snaplook (Rear View)"},
+            {KeybindManager.GLOBAL_MACRO_1, "Chat Macro 1"},
+            {KeybindManager.GLOBAL_MACRO_2, "Chat Macro 2"},
+            {KeybindManager.GLOBAL_MACRO_3, "Chat Macro 3"},
+            {KeybindManager.GLOBAL_MACRO_4, "Chat Macro 4"},
+            {KeybindManager.GLOBAL_WAYPOINT_ADD, "Quick Add Waypoint"}
     };
 
     private static final String[] SETTINGS_LABELS = {

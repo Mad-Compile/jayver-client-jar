@@ -100,4 +100,24 @@ class KeybindManagerTest {
         assertEquals(BindMode.TOGGLE, reloaded.get(KeybindManager.GLOBAL_SNAPLOOK).mode());
         assertTrue(reloaded.conflicts().isEmpty());
     }
+
+    @Test
+    void macroAndWaypointGlobalBindsDefaultUnboundAndPersist() {
+        KeybindManager km = new KeybindManager();
+        assertFalse(km.get(KeybindManager.GLOBAL_MACRO_1).isBound());
+        assertFalse(km.get(KeybindManager.GLOBAL_MACRO_2).isBound());
+        assertFalse(km.get(KeybindManager.GLOBAL_MACRO_3).isBound());
+        assertFalse(km.get(KeybindManager.GLOBAL_MACRO_4).isBound());
+        assertFalse(km.get(KeybindManager.GLOBAL_WAYPOINT_ADD).isBound());
+        assertTrue(km.conflicts().isEmpty());
+
+        km.set(KeybindManager.GLOBAL_MACRO_1, Keybind.key(71 /* G */, BindMode.TOGGLE));
+        km.set(KeybindManager.GLOBAL_WAYPOINT_ADD, Keybind.key(66 /* B */, BindMode.TOGGLE));
+        Map<String, JayverConfig.KeybindState> saved = km.toConfigMap();
+
+        KeybindManager reloaded = new KeybindManager();
+        reloaded.loadFrom(saved);
+        assertEquals(Keybind.key(71, BindMode.TOGGLE), reloaded.get(KeybindManager.GLOBAL_MACRO_1));
+        assertEquals(Keybind.key(66, BindMode.TOGGLE), reloaded.get(KeybindManager.GLOBAL_WAYPOINT_ADD));
+    }
 }

@@ -20,7 +20,7 @@ import java.util.Set;
 /**
  * Jayver keybinds (MC 26.3 SDL3): syncs global binds with Minecraft's
  * {@link KeyMapping} registry and handles per-module keyboard/mouse toggle &
- * hold binds with optional action-bar feedback.
+ * hold binds, chat macros (1–4), quick waypoint creation, and action-bar feedback.
  */
 public final class JayverKeybinds {
 
@@ -29,6 +29,11 @@ public final class JayverKeybinds {
     private static KeyMapping zoom;
     private static KeyMapping freelook;
     private static KeyMapping snaplook;
+    private static KeyMapping macro1;
+    private static KeyMapping macro2;
+    private static KeyMapping macro3;
+    private static KeyMapping macro4;
+    private static KeyMapping quickWaypoint;
 
     private static final Set<String> heldModuleBinds = new HashSet<>();
 
@@ -37,16 +42,27 @@ public final class JayverKeybinds {
 
     public static void register() {
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.withDefaultNamespace("jayver"));
+        int unknown = InputConstants.UNKNOWN.getValue();
         overlay = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.jayver.overlay", InputConstants.KEY_RSHIFT, category));
         hudEditor = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.jayver.hud_editor", InputConstants.UNKNOWN.getValue(), category));
+                new KeyMapping("key.jayver.hud_editor", unknown, category));
         zoom = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.jayver.zoom", InputConstants.KEY_C, category));
         freelook = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.jayver.freelook", InputConstants.KEY_LALT, category));
         snaplook = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.jayver.snaplook", InputConstants.KEY_V, category));
+        macro1 = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.jayver.macro_1", unknown, category));
+        macro2 = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.jayver.macro_2", unknown, category));
+        macro3 = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.jayver.macro_3", unknown, category));
+        macro4 = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.jayver.macro_4", unknown, category));
+        quickWaypoint = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.jayver.waypoint_add", unknown, category));
     }
 
     /** Applies all persisted global binds into Minecraft's KeyMapping registry. */
@@ -59,22 +75,43 @@ public final class JayverKeybinds {
         zoom.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_ZOOM)));
         freelook.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_FREELOOK)));
         snaplook.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_SNAPLOOK)));
+        macro1.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_MACRO_1)));
+        macro2.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_MACRO_2)));
+        macro3.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_MACRO_3)));
+        macro4.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_MACRO_4)));
+        quickWaypoint.setKey(InputCodeMapper.toInputKey(manager.get(KeybindManager.GLOBAL_WAYPOINT_ADD)));
         KeyMapping.resetMapping();
     }
 
-    /** Handles raw key/mouse press & release edges for per-module binds and mouse-bound globals. */
+    /** Handles raw key/mouse press & release edges for per-module binds and mouse-bound actions. */
     public static void onRawInput(Minecraft client, JayverClientState state, int canonicalCode, boolean isMouse, boolean pressed) {
         if (client == null || state == null || client.gui.screen() != null) {
             return;
         }
         KeybindManager km = state.keybinds();
+
+        // Dispatch mouse-bound macros / quick waypoint directly (KeyMapping handles keyboard presses in tick).
+        if (isMouse && pressed) {
+            if (matches(km.get(KeybindManager.GLOBAL_MACRO_1), canonicalCode, true)) {
+                state.quickChatMacrosModule().dispatch(client, 1);
+            } else if (matches(km.get(KeybindManager.GLOBAL_MACRO_2), canonicalCode, true)) {
+                state.quickChatMacrosModule().dispatch(client, 2);
+            } else if (matches(km.get(KeybindManager.GLOBAL_MACRO_3), canonicalCode, true)) {
+                state.quickChatMacrosModule().dispatch(client, 3);
+            } else if (matches(km.get(KeybindManager.GLOBAL_MACRO_4), canonicalCode, true)) {
+                state.quickChatMacrosModule().dispatch(client, 4);
+            } else if (matches(km.get(KeybindManager.GLOBAL_WAYPOINT_ADD), canonicalCode, true)) {
+                addQuickWaypoint(client, state);
+            }
+        }
+
         for (ClientModule module : state.registry().all()) {
             if (KeybindManager.isGlobalBackedModule(module.id())) {
                 continue;
             }
             String bindId = KeybindManager.moduleBindId(module.id());
             Keybind bind = km.get(bindId);
-            if (!bind.isBound() || bind.mouse() != isMouse || bind.code() != canonicalCode) {
+            if (!matches(bind, canonicalCode, isMouse)) {
                 continue;
             }
             if (bind.mode() == BindMode.HOLD) {
@@ -109,6 +146,21 @@ public final class JayverKeybinds {
         }
         while (hudEditor.consumeClick()) {
             client.gui.setScreen(new JayverHudEditorScreen(null));
+        }
+        while (macro1.consumeClick()) {
+            state.quickChatMacrosModule().dispatch(client, 1);
+        }
+        while (macro2.consumeClick()) {
+            state.quickChatMacrosModule().dispatch(client, 2);
+        }
+        while (macro3.consumeClick()) {
+            state.quickChatMacrosModule().dispatch(client, 3);
+        }
+        while (macro4.consumeClick()) {
+            state.quickChatMacrosModule().dispatch(client, 4);
+        }
+        while (quickWaypoint.consumeClick()) {
+            addQuickWaypoint(client, state);
         }
 
         // Smooth Zoom.
@@ -158,6 +210,31 @@ public final class JayverKeybinds {
         } else if (!snapWanted && FreelookState.snaplookActive()) {
             FreelookState.endSnaplook(client);
         }
+    }
+
+    private static void addQuickWaypoint(Minecraft client, JayverClientState state) {
+        if (client.player == null || client.level == null) {
+            return;
+        }
+        if (state.fairPlay().isLocked("waypoints")) {
+            state.showNotice(state.fairPlay().notice());
+            return;
+        }
+        if (!state.waypointsModule().isEnabled()) {
+            state.waypointsModule().setEnabled(true);
+        }
+        int x = client.player.getBlockX();
+        int y = client.player.getBlockY();
+        int z = client.player.getBlockZ();
+        int count = state.config().waypoints.size() + 1;
+        state.waypointsModule().addHere(client, state.config(), "Waypoint " + count,
+                state.waypointsModule().defaultColor(), false);
+        state.save();
+        state.showNotice("Saved waypoint at " + x + ", " + y + ", " + z);
+    }
+
+    private static boolean matches(Keybind bind, int canonicalCode, boolean isMouse) {
+        return bind != null && bind.isBound() && bind.mouse() == isMouse && bind.code() == canonicalCode;
     }
 
     public static KeyMapping overlay() {

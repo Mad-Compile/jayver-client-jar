@@ -50,8 +50,12 @@ public abstract class HudMixin {
     }
 
     @org.spongepowered.asm.mixin.Unique
+    private static long jayver$lastBlurNanos;
+
+    @org.spongepowered.asm.mixin.Unique
     private static void jayver$renderScreenOverlays(GuiGraphicsExtractor g, Minecraft client, JayverClientState state) {
         if (client.gui.screen() != null) {
+            jayver$lastBlurNanos = 0L;
             return;
         }
         int sw = g.guiWidth();
@@ -87,12 +91,18 @@ public abstract class HudMixin {
             g.fill(0, 0, sw, sh, (a << 24) | 0xFCD34D);
         }
 
-        // Motion Blur (Vulkan-safe velocity veil; auto-disabled under low FPS)
+        // Motion Blur (Vulkan-safe velocity veil; real dt, auto-disabled under low FPS)
         var blur = state.motionBlurModule();
         if (blur.isEnabled() && client.player != null) {
+            long nowNs = System.nanoTime();
+            float dtSec = jayver$lastBlurNanos == 0L ? 0.016f : (nowNs - jayver$lastBlurNanos) * 1.0e-9f;
+            jayver$lastBlurNanos = nowNs;
+            if (dtSec < 0.001f) dtSec = 0.001f;
+            if (dtSec > 0.1f) dtSec = 0.1f;
+
             double fps = state.telemetry().snapshot().fps();
             if (fps <= 0.0 || fps >= blur.minFps()) {
-                float vel = blur.updateVelocity(client.player.getYRot(), client.player.getXRot(), 0.016f);
+                float vel = blur.updateVelocity(client.player.getYRot(), client.player.getXRot(), dtSec);
                 if (vel > 0.14f) {
                     int a = Math.min(64, (int) Math.round((vel - 0.14f) * blur.strength() * 92.0));
                     if (a > 1) {
@@ -104,6 +114,7 @@ public abstract class HudMixin {
                 }
             }
         } else {
+            jayver$lastBlurNanos = 0L;
             blur.reset();
         }
 

@@ -29,12 +29,12 @@ class AdaptiveStabilizerTest {
         double lowered = stabilizer.update(80, 120, true);
         assertTrue(lowered < 1.0);
 
-        // Inside deadband [120, 138): should not oscillate upward.
-        double deadband = stabilizer.update(125, 120, true);
+        // Inside deadband [120, 135): should not oscillate upward.
+        double deadband = stabilizer.update(134, 120, true);
         assertEquals(lowered, deadband, 1e-6);
 
-        // Above recovery margin (>= 138): steps smoothly back toward 1.0.
-        double recovering = stabilizer.update(160, 120, true);
+        // At/above recovery threshold (targetFloor + 15 = 135): steps smoothly back toward 1.0.
+        double recovering = stabilizer.update(135, 120, true);
         assertTrue(recovering > lowered);
 
         for (int i = 0; i < 20; i++) {

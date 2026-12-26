@@ -129,11 +129,25 @@ public abstract class DebugRendererMixin {
         }
     }
 
+    @Unique private static int[] jayver$lightX = new int[256];
+    @Unique private static int[] jayver$lightY = new int[256];
+    @Unique private static int[] jayver$lightZ = new int[256];
+    @Unique private static int[] jayver$lightCol = new int[256];
+    @Unique private static int jayver$lightCount;
+    @Unique private static int jayver$lightLastPx = Integer.MIN_VALUE;
+    @Unique private static int jayver$lightLastPy = Integer.MIN_VALUE;
+    @Unique private static int jayver$lightLastPz = Integer.MIN_VALUE;
+    @Unique private static int jayver$lightLastRadius = -1;
+    @Unique private static Object jayver$lightLastLevel;
+    @Unique private static long jayver$lightLastTick = Long.MIN_VALUE;
+
     @Unique
     private static void jayver$emitChunkOverlay(Minecraft mc) {
         JayverClientState state = JayverClient26Mod.state();
         if (state == null || !state.chunkOverlayModule().isEnabled()
                 || mc.level == null || mc.player == null) {
+            jayver$lightCount = 0;
+            jayver$lightLastLevel = null;
             return;
         }
         var mod = state.chunkOverlayModule();
@@ -149,13 +163,11 @@ public abstract class DebugRendererMixin {
             int cornerCol = mod.borderColor();
             int subCol = mod.subBorderColor();
 
-            // Vertical corners
             Gizmos.line(new Vec3(x0, minY, z0), new Vec3(x0, maxY, z0), cornerCol);
             Gizmos.line(new Vec3(x1, minY, z0), new Vec3(x1, maxY, z0), cornerCol);
             Gizmos.line(new Vec3(x0, minY, z1), new Vec3(x0, maxY, z1), cornerCol);
             Gizmos.line(new Vec3(x1, minY, z1), new Vec3(x1, maxY, z1), cornerCol);
 
-            // Horizontal rings around player height
             int baseY = (mc.player.getBlockY() >> 4) << 4;
             for (int y = Math.max(mc.level.getMinY(), baseY - 16); y <= Math.min(mc.level.getMaxY(), baseY + 32); y += 16) {
                 Gizmos.line(new Vec3(x0, y, z0), new Vec3(x1, y, z0), subCol);
@@ -170,33 +182,70 @@ public abstract class DebugRendererMixin {
             int px = mc.player.getBlockX();
             int py = mc.player.getBlockY();
             int pz = mc.player.getBlockZ();
-            net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
-            for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    for (int dy = -2; dy <= 2; dy++) {
-                        mpos.set(px + dx, py + dy, pz + dz);
-                        if (!mc.level.getBlockState(mpos).isAir()) {
-                            continue;
+            long gameTick = mc.level.getGameTime();
+            boolean dirty = jayver$lightLastLevel != mc.level
+                    || jayver$lightLastRadius != r
+                    || px != jayver$lightLastPx
+                    || py != jayver$lightLastPy
+                    || pz != jayver$lightLastPz
+                    || (gameTick - jayver$lightLastTick) >= 10L
+                    || gameTick < jayver$lightLastTick;
+
+            if (dirty) {
+                jayver$lightLastLevel = mc.level;
+                jayver$lightLastRadius = r;
+                jayver$lightLastPx = px;
+                jayver$lightLastPy = py;
+                jayver$lightLastPz = pz;
+                jayver$lightLastTick = gameTick;
+                int count = 0;
+                net.minecraft.core.BlockPos.MutableBlockPos mpos = new net.minecraft.core.BlockPos.MutableBlockPos();
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        for (int dy = -2; dy <= 2; dy++) {
+                            mpos.set(px + dx, py + dy, pz + dz);
+                            if (!mc.level.getBlockState(mpos).isAir()) {
+                                continue;
+                            }
+                            int blockLight = mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, mpos);
+                            if (blockLight > 0) {
+                                continue;
+                            }
+                            mpos.setY(py + dy - 1);
+                            if (!mc.level.getBlockState(mpos).isSolidRender()) {
+                                continue;
+                            }
+                            mpos.setY(py + dy);
+                            int skyLight = mc.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, mpos);
+                            int markCol = skyLight == 0 ? 0xCCF87171 : 0xAAFACC15;
+                            if (count >= jayver$lightX.length) {
+                                int next = jayver$lightX.length * 2;
+                                jayver$lightX = java.util.Arrays.copyOf(jayver$lightX, next);
+                                jayver$lightY = java.util.Arrays.copyOf(jayver$lightY, next);
+                                jayver$lightZ = java.util.Arrays.copyOf(jayver$lightZ, next);
+                                jayver$lightCol = java.util.Arrays.copyOf(jayver$lightCol, next);
+                            }
+                            jayver$lightX[count] = px + dx;
+                            jayver$lightY[count] = py + dy;
+                            jayver$lightZ[count] = pz + dz;
+                            jayver$lightCol[count] = markCol;
+                            count++;
                         }
-                        int blockLight = mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, mpos);
-                        if (blockLight > 0) {
-                            continue;
-                        }
-                        mpos.setY(py + dy - 1);
-                        if (!mc.level.getBlockState(mpos).isSolidRender()) {
-                            continue;
-                        }
-                        double bx = px + dx;
-                        double by = py + dy + 0.04;
-                        double bz = pz + dz;
-                        mpos.setY(py + dy);
-                        int skyLight = mc.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, mpos);
-                        int markCol = skyLight == 0 ? 0xCCF87171 : 0xAAFACC15;
-                        Gizmos.line(new Vec3(bx + 0.25, by, bz + 0.25), new Vec3(bx + 0.75, by, bz + 0.75), markCol);
-                        Gizmos.line(new Vec3(bx + 0.75, by, bz + 0.25), new Vec3(bx + 0.25, by, bz + 0.75), markCol);
                     }
                 }
+                jayver$lightCount = count;
             }
+
+            for (int i = 0; i < jayver$lightCount; i++) {
+                double bx = jayver$lightX[i];
+                double by = jayver$lightY[i] + 0.04;
+                double bz = jayver$lightZ[i];
+                int markCol = jayver$lightCol[i];
+                Gizmos.line(new Vec3(bx + 0.25, by, bz + 0.25), new Vec3(bx + 0.75, by, bz + 0.75), markCol);
+                Gizmos.line(new Vec3(bx + 0.75, by, bz + 0.25), new Vec3(bx + 0.25, by, bz + 0.75), markCol);
+            }
+        } else {
+            jayver$lightCount = 0;
         }
     }
 

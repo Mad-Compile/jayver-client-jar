@@ -9,9 +9,11 @@
     "AtmosphericFogEnvironmentMixin",
     "BlockEntityRenderDispatcherMixin",
     "CameraMixin",
+    "CapeLayerMixin",
     "ChatComponentMixin",
-    "ClientClockManagerMixin",
     "ClientClockInstanceMixin",
+    "ClientClockManagerMixin",
+    "ClientPacketListenerMixin",
     "CloudRendererMixin",
     "DebugRendererMixin",
     "EntityRenderDispatcherMixin",
@@ -20,6 +22,7 @@
     "FramerateLimitTrackerMixin",
     "GameRendererMixin",
     "HudMixin",
+    "HumanoidArmorLayerMixin",
     "ItemFeatureRendererMixin",
     "KeyboardHandlerMixin",
     "LevelLoadingScreenMixin",
@@ -37,9 +40,10 @@
     "ScreenEffectRendererMixin",
     "ScreenshotMixin",
     "SectionRenderDispatcherMixin",
-    "SectionTaskDynamicQueueMixin",
     "TextureAtlasMixin",
-    "TitleScreenMixin"
+    "TitleScreenMixin",
+    "WeatherEffectRendererMixin",
+    "WingsLayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -2,58 +2,114 @@ package dev.jayver.client.fabric26.perf;
 
 import it.unimi.dsi.fastutil.ints.Int2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Lightweight async 3D Amanatides-Woo voxel DDA occlusion culler (MC 26.3).
+ * Zero-allocation, generation-guarded async 3D Amanatides-Woo voxel DDA
+ * occlusion culler (MC 26.3).
  *
- * <p>Runs visibility raycasts on a single low-priority daemon thread on a ~10ms
- * cadence and atomically swaps primitive-backed maps so the render thread does
- * O(1), zero-allocation visibility lookups.</p>
- *
- * <p>Safety invariants: never mutates Minecraft world state off-thread, uses
- * {@code getChunkNow} (never forces chunk loads), catches transient chunk
- * unload races gracefully, and shuts down/clears cleanly on disconnect.</p>
+ * <p>Uses double-buffered primitive parallel arrays so {@link #submitFrame}
+ * never allocates per-frame {@code ArrayList}s or probe records, deduplicates
+ * block entity probes with a {@link LongOpenHashSet}, clears stale block-entity
+ * occlusion when the probe set is empty, and guards worker lifetime with a
+ * monotonic {@link AtomicInteger} generation token so dimension switches can
+ * never spawn duplicate daemon threads.</p>
  */
 public final class OcclusionCuller {
 
     private static final int MAX_DDA_STEPS = 96;
     private static final long TICK_SLEEP_MS = 10L;
+    private static final int MAX_BLOCK_PROBES = 512;
+    private static final int INITIAL_ENT_CAP = 256;
 
-    private record EntityProbe(int id, double minX, double minY, double minZ,
-                               double maxX, double maxY, double maxZ) {
-    }
+    /** Reusable primitive probe container swapped between client and worker threads. */
+    private static final class WorkBuffer {
+        ClientLevel level;
+        int gen;
+        double camX;
+        double camY;
+        double camZ;
 
-    private record BlockProbe(long posKey, int x, int y, int z) {
-    }
+        int entCount;
+        int[] entIds = new int[INITIAL_ENT_CAP];
+        double[] entBounds = new double[INITIAL_ENT_CAP * 6]; // minX,minY,minZ,maxX,maxY,maxZ
 
-    private record WorkSnapshot(ClientLevel level, double camX, double camY, double camZ,
-                                List<EntityProbe> entities, List<BlockProbe> blockEntities) {
+        int beCount;
+        long[] beKeys = new long[MAX_BLOCK_PROBES];
+        int[] beCoords = new int[MAX_BLOCK_PROBES * 3]; // x,y,z
+
+        void clear() {
+            level = null;
+            entCount = 0;
+            beCount = 0;
+        }
+
+        void addEntity(int id, double minX, double minY, double minZ,
+                       double maxX, double maxY, double maxZ) {
+            if (entCount >= entIds.length) {
+                int next = entIds.length * 2;
+                entIds = Arrays.copyOf(entIds, next);
+                entBounds = Arrays.copyOf(entBounds, next * 6);
+            }
+            int i = entCount++;
+            entIds[i] = id;
+            int b = i * 6;
+            entBounds[b] = minX;
+            entBounds[b + 1] = minY;
+            entBounds[b + 2] = minZ;
+            entBounds[b + 3] = maxX;
+            entBounds[b + 4] = maxY;
+            entBounds[b + 5] = maxZ;
+        }
+
+        void addBlockEntity(long posKey, int x, int y, int z) {
+            if (beCount >= beKeys.length) {
+                return;
+            }
+            int i = beCount++;
+            beKeys[i] = posKey;
+            int c = i * 3;
+            beCoords[c] = x;
+            beCoords[c + 1] = y;
+            beCoords[c + 2] = z;
+        }
     }
 
     private static final OcclusionCuller INSTANCE = new OcclusionCuller();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
-    private Thread worker;
-    private volatile WorkSnapshot pendingWork;
+    private final AtomicInteger workerGen = new AtomicInteger(0);
+    private final AtomicReference<WorkBuffer> pendingWork = new AtomicReference<>();
+    private final WorkBuffer[] buffers = {new WorkBuffer(), new WorkBuffer()};
+    private int writeIndex;
+
+    // Client-thread-only deduplicated block entity probe queue.
+    private final LongOpenHashSet pendingBlockKeys = new LongOpenHashSet(MAX_BLOCK_PROBES);
+    private final long[] pendingBeKeys = new long[MAX_BLOCK_PROBES];
+    private final int[] pendingBeCoords = new int[MAX_BLOCK_PROBES * 3];
+    private int pendingBeCount;
+
+    private volatile Thread worker;
     private volatile Int2BooleanOpenHashMap occludedEntities = new Int2BooleanOpenHashMap();
     private volatile Long2BooleanOpenHashMap occludedBlockEntities = new Long2BooleanOpenHashMap();
     private volatile ClientLevel trackedLevel;
-    private final List<BlockProbe> pendingBlockProbes = new ArrayList<>(128);
-    private final List<EntityProbe> stagingEntities = new ArrayList<>(128);
-    private final List<BlockProbe> stagingBlocks = new ArrayList<>(128);
     private long lastSubmitMs;
 
     private OcclusionCuller() {
@@ -63,7 +119,7 @@ public final class OcclusionCuller {
         return INSTANCE;
     }
 
-    /** Called on the client thread every frame/tick to keep the worker fed without stalling render. */
+    /** Called on the client thread every frame/tick to feed the worker with zero heap churn. */
     public void submitFrame(Minecraft mc, boolean cullEntities, boolean cullBlockEntities, double maxEntityDistSq) {
         if (!PerfCompat.shouldRunOcclusionCulling() || (!cullEntities && !cullBlockEntities)) {
             if (running.get()) {
@@ -85,14 +141,33 @@ public final class OcclusionCuller {
             return;
         }
         lastSubmitMs = now;
-        ensureStarted();
+        int gen = ensureStarted();
+
+        // Pick a buffer not currently queued for the worker.
+        WorkBuffer queued = pendingWork.get();
+        WorkBuffer buf = buffers[writeIndex];
+        if (buf == queued) {
+            writeIndex ^= 1;
+            buf = buffers[writeIndex];
+        }
+        writeIndex ^= 1;
+        buf.clear();
+        buf.level = level;
+        buf.gen = gen;
 
         Vec3 cam = mc.gameRenderer.mainCamera().position();
-        stagingEntities.clear();
+        buf.camX = cam.x;
+        buf.camY = cam.y;
+        buf.camZ = cam.z;
+
         if (cullEntities) {
             double cullMaxSq = Math.max(256.0, maxEntityDistSq);
             for (Entity entity : level.entitiesForRendering()) {
-                if (entity == mc.player || entity.isRemoved() || entity.isCurrentlyGlowing()) {
+                if (entity == mc.player || entity.isRemoved() || entity.isCurrentlyGlowing()
+                        || entity == mc.crosshairPickEntity
+                        || entity instanceof Projectile
+                        || entity instanceof EnderDragon
+                        || entity instanceof WitherBoss) {
                     continue;
                 }
                 double dx = entity.getX() - cam.x;
@@ -100,32 +175,41 @@ public final class OcclusionCuller {
                 double dz = entity.getZ() - cam.z;
                 double distSq = dx * dx + dy * dy + dz * dz;
                 if (distSq <= 16.0 || distSq > cullMaxSq) {
-                    continue; // Never cull within 4 blocks; distance fast-reject handles far entities.
+                    continue;
                 }
                 AABB box = entity.getBoundingBox();
-                stagingEntities.add(new EntityProbe(entity.getId(),
-                        box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ));
+                buf.addEntity(entity.getId(), box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
             }
         }
 
-        stagingBlocks.clear();
-        if (cullBlockEntities && !pendingBlockProbes.isEmpty()) {
-            stagingBlocks.addAll(pendingBlockProbes);
-            pendingBlockProbes.clear();
+        if (cullBlockEntities && pendingBeCount > 0) {
+            for (int i = 0; i < pendingBeCount; i++) {
+                int c = i * 3;
+                buf.addBlockEntity(pendingBeKeys[i], pendingBeCoords[c], pendingBeCoords[c + 1], pendingBeCoords[c + 2]);
+            }
         }
+        pendingBeCount = 0;
+        pendingBlockKeys.clear();
 
-        pendingWork = new WorkSnapshot(level, cam.x, cam.y, cam.z,
-                new ArrayList<>(stagingEntities),
-                stagingBlocks.isEmpty() ? List.of() : new ArrayList<>(stagingBlocks));
+        pendingWork.set(buf);
     }
 
-    /** Queues a block entity for async occlusion testing (called safely from client render extraction). */
+    /** Queues a deduplicated block entity probe (client/render thread only). */
     public void registerBlockEntity(BlockEntity be) {
-        if (be == null || !running.get() || pendingBlockProbes.size() >= 256) {
+        if (be == null || !running.get() || pendingBeCount >= MAX_BLOCK_PROBES) {
             return;
         }
         BlockPos p = be.getBlockPos();
-        pendingBlockProbes.add(new BlockProbe(p.asLong(), p.getX(), p.getY(), p.getZ()));
+        long key = p.asLong();
+        if (!pendingBlockKeys.add(key)) {
+            return;
+        }
+        int i = pendingBeCount++;
+        pendingBeKeys[i] = key;
+        int c = i * 3;
+        pendingBeCoords[c] = p.getX();
+        pendingBeCoords[c + 1] = p.getY();
+        pendingBeCoords[c + 2] = p.getZ();
     }
 
     /** O(1), zero-allocation render-thread lookup for entity occlusion. */
@@ -142,21 +226,30 @@ public final class OcclusionCuller {
         return occludedEntities.size();
     }
 
-    private void ensureStarted() {
+    public int activeGeneration() {
+        return workerGen.get();
+    }
+
+    private int ensureStarted() {
         if (running.compareAndSet(false, true)) {
-            Thread t = new Thread(this::workerLoop, "jayver-occlusion-culler");
+            final int myGen = workerGen.incrementAndGet();
+            Thread t = new Thread(() -> workerLoop(myGen), "jayver-occlusion-culler-" + myGen);
             t.setDaemon(true);
             t.setPriority(Thread.MIN_PRIORITY + 1);
             this.worker = t;
             t.start();
+            return myGen;
         }
+        return workerGen.get();
     }
 
     public void reset() {
+        workerGen.incrementAndGet();
         running.set(false);
-        pendingWork = null;
+        pendingWork.set(null);
         trackedLevel = null;
-        pendingBlockProbes.clear();
+        pendingBeCount = 0;
+        pendingBlockKeys.clear();
         occludedEntities = new Int2BooleanOpenHashMap();
         occludedBlockEntities = new Long2BooleanOpenHashMap();
         Thread t = this.worker;
@@ -166,48 +259,60 @@ public final class OcclusionCuller {
         }
     }
 
-    private void workerLoop() {
+    private void workerLoop(final int myGen) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        while (running.get()) {
+        while (running.get() && workerGen.get() == myGen) {
             try {
-                WorkSnapshot work = this.pendingWork;
-                this.pendingWork = null;
-                if (work == null || work.level != trackedLevel) {
+                WorkBuffer work = pendingWork.getAndSet(null);
+                if (work == null || work.gen != myGen || work.level != trackedLevel) {
                     Thread.sleep(TICK_SLEEP_MS);
                     continue;
                 }
 
-                Int2BooleanOpenHashMap nextEnt = new Int2BooleanOpenHashMap(Math.max(16, work.entities.size()));
-                for (int i = 0; i < work.entities.size(); i++) {
-                    if (!running.get() || work.level != trackedLevel) {
+                ClientLevel level = work.level;
+                Int2BooleanOpenHashMap nextEnt = new Int2BooleanOpenHashMap(Math.max(16, work.entCount));
+                for (int i = 0; i < work.entCount; i++) {
+                    if (!running.get() || workerGen.get() != myGen || level != trackedLevel) {
                         return;
                     }
-                    EntityProbe p = work.entities.get(i);
-                    if (isBoxOccluded(work.level, cursor, work.camX, work.camY, work.camZ,
-                            p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ)) {
-                        nextEnt.put(p.id, true);
+                    int b = i * 6;
+                    if (isBoxOccluded(level, cursor, work.camX, work.camY, work.camZ,
+                            work.entBounds[b], work.entBounds[b + 1], work.entBounds[b + 2],
+                            work.entBounds[b + 3], work.entBounds[b + 4], work.entBounds[b + 5])) {
+                        nextEnt.put(work.entIds[i], true);
                     }
                 }
-                occludedEntities = nextEnt;
+                if (workerGen.get() == myGen && level == trackedLevel) {
+                    occludedEntities = nextEnt;
+                }
 
-                if (!work.blockEntities.isEmpty()) {
-                    Long2BooleanOpenHashMap nextBe = new Long2BooleanOpenHashMap(work.blockEntities.size());
-                    for (int i = 0; i < work.blockEntities.size(); i++) {
-                        if (!running.get() || work.level != trackedLevel) {
+                if (work.beCount == 0) {
+                    if (!occludedBlockEntities.isEmpty()) {
+                        occludedBlockEntities = new Long2BooleanOpenHashMap();
+                    }
+                } else {
+                    Long2BooleanOpenHashMap nextBe = new Long2BooleanOpenHashMap(work.beCount);
+                    for (int i = 0; i < work.beCount; i++) {
+                        if (!running.get() || workerGen.get() != myGen || level != trackedLevel) {
                             return;
                         }
-                        BlockProbe bp = work.blockEntities.get(i);
-                        if (isBoxOccluded(work.level, cursor, work.camX, work.camY, work.camZ,
-                                bp.x, bp.y, bp.z, bp.x + 1.0, bp.y + 1.0, bp.z + 1.0)) {
-                            nextBe.put(bp.posKey, true);
+                        int c = i * 3;
+                        int bx = work.beCoords[c];
+                        int by = work.beCoords[c + 1];
+                        int bz = work.beCoords[c + 2];
+                        if (isBoxOccluded(level, cursor, work.camX, work.camY, work.camZ,
+                                bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)) {
+                            nextBe.put(work.beKeys[i], true);
                         }
                     }
-                    occludedBlockEntities = nextBe;
+                    if (workerGen.get() == myGen && level == trackedLevel) {
+                        occludedBlockEntities = nextBe;
+                    }
                 }
 
                 Thread.sleep(TICK_SLEEP_MS);
             } catch (InterruptedException ignored) {
-                if (!running.get()) {
+                if (!running.get() || workerGen.get() != myGen) {
                     return;
                 }
             } catch (Throwable ignored) {
@@ -280,7 +385,7 @@ public final class OcclusionCuller {
                     cachedChunk = chunkSource.getChunkNow(cx, cz);
                 }
                 if (cachedChunk == null) {
-                    return false; // Conservative: never cull through unloaded chunks.
+                    return false;
                 }
                 cursor.set(x, y, z);
                 BlockState state = cachedChunk.getBlockState(cursor);

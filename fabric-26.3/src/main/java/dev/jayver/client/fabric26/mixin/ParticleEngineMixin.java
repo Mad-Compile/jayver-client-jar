@@ -19,14 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Queue;
 
 /**
- * Lightweight particle burst & storm optimizer (MC 26.3):
- * <ul>
- *   <li>Skips heavy rain splash particles when {@code reduceRainParticles} is enabled.</li>
- *   <li>Skips distant rain/splash particles (&gt; 48 blocks from camera).</li>
- *   <li>Caps runaway queued particle bursts so dense explosions/lobbies never stall
- *       frame pacing, while preserving critical PvP feedback particles up to a
- *       higher safety ceiling.</li>
- * </ul>
+ * Priority-based particle budget, ambient distance culling, and storm/debris
+ * optimizer (MC 26.3). Always preserves PvP combat feedback particles.
  */
 @Mixin(ParticleEngine.class)
 public abstract class ParticleEngineMixin {
@@ -48,15 +42,19 @@ public abstract class ParticleEngineMixin {
         }
         JayverClientState state = JayverClient26Mod.state();
         var type = options.getType();
+        boolean combatEssential = jayver$isCombatEssential(type);
+
         int softCap = state != null ? state.perf().activeParticleCap : JAYVER_SOFT_QUEUE_CAP;
         int hardCap = Math.max(softCap + 512, JAYVER_HARD_QUEUE_CAP);
         int queued = this.particlesToAdd.size();
         if (queued >= hardCap) {
+            if (state != null) state.perf().markParticleCulled();
             cir.setReturnValue(null);
             return;
         }
 
         if (state != null && state.perf().blockBreakParticleCull && type == ParticleTypes.BLOCK) {
+            state.perf().markParticleCulled();
             cir.setReturnValue(null);
             return;
         }
@@ -64,6 +62,7 @@ public abstract class ParticleEngineMixin {
         boolean isRain = type == ParticleTypes.RAIN || type == ParticleTypes.SPLASH;
         if (isRain) {
             if (state != null && state.config().client.reduceRainParticles && type == ParticleTypes.RAIN) {
+                state.perf().markParticleCulled();
                 cir.setReturnValue(null);
                 return;
             }
@@ -74,26 +73,29 @@ public abstract class ParticleEngineMixin {
                 double dy = y - cam.y;
                 double dz = z - cam.z;
                 if (dx * dx + dy * dy + dz * dz > JAYVER_RAIN_CULL_DIST_SQ) {
+                    if (state != null) state.perf().markParticleCulled();
                     cir.setReturnValue(null);
                     return;
                 }
             }
         }
 
-        boolean combatEssential = jayver$isCombatEssential(type);
         if (!combatEssential) {
             if (queued >= softCap) {
+                if (state != null) state.perf().markParticleCulled();
                 cir.setReturnValue(null);
                 return;
             }
-            if (state != null && softCap <= 1000) {
+            if (state != null && jayver$isAmbient(type)) {
+                double maxDistSq = state.perf().ambientParticleDistSq;
                 Minecraft mc = Minecraft.getInstance();
                 if (mc != null && mc.gameRenderer != null) {
                     Vec3 cam = mc.gameRenderer.mainCamera().position();
                     double dx = x - cam.x;
                     double dy = y - cam.y;
                     double dz = z - cam.z;
-                    if (dx * dx + dy * dy + dz * dz > 36.0 * 36.0) {
+                    if (dx * dx + dy * dy + dz * dz > maxDistSq) {
+                        state.perf().markParticleCulled();
                         cir.setReturnValue(null);
                     }
                 }
@@ -107,6 +109,29 @@ public abstract class ParticleEngineMixin {
                 || type == ParticleTypes.ENCHANTED_HIT
                 || type == ParticleTypes.TOTEM_OF_UNDYING
                 || type == ParticleTypes.SWEEP_ATTACK
-                || type == ParticleTypes.DAMAGE_INDICATOR;
+                || type == ParticleTypes.DAMAGE_INDICATOR
+                || type == ParticleTypes.EXPLOSION
+                || type == ParticleTypes.EXPLOSION_EMITTER
+                || type == ParticleTypes.FLASH;
+    }
+
+    @Unique
+    private static boolean jayver$isAmbient(Object type) {
+        return type == ParticleTypes.CAMPFIRE_COSY_SMOKE
+                || type == ParticleTypes.CAMPFIRE_SIGNAL_SMOKE
+                || type == ParticleTypes.SMOKE
+                || type == ParticleTypes.LARGE_SMOKE
+                || type == ParticleTypes.MYCELIUM
+                || type == ParticleTypes.ASH
+                || type == ParticleTypes.WHITE_ASH
+                || type == ParticleTypes.CRIMSON_SPORE
+                || type == ParticleTypes.WARPED_SPORE
+                || type == ParticleTypes.SPORE_BLOSSOM_AIR
+                || type == ParticleTypes.FALLING_SPORE_BLOSSOM
+                || type == ParticleTypes.CHERRY_LEAVES
+                || type == ParticleTypes.ENTITY_EFFECT
+                || type == ParticleTypes.BUBBLE
+                || type == ParticleTypes.DRIPPING_WATER
+                || type == ParticleTypes.DRIPPING_LAVA;
     }
 }
