@@ -5,15 +5,30 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "jayver-refmap.json",
   "client": [
+    "AbstractClientPlayerEntityMixin",
+    "AtmosphericFogModifierMixin",
     "CameraMixin",
+    "ChatHudMixin",
+    "ClientPlayerInteractionManagerMixin",
+    "DebugRendererMixin",
+    "EntityRendererMixin",
     "GameMenuScreenMixin",
     "GameRendererMixin",
+    "HeldItemRendererMixin",
+    "InactivityFpsLimiterMixin",
     "InGameHudMixin",
     "InGameOverlayRendererMixin",
+    "KeyboardMixin",
+    "LevelLoadingScreenMixin",
     "LightmapTextureManagerMixin",
+    "LivingEntityRendererMixin",
     "MouseMixin",
+    "ParticleManagerMixin",
+    "PlayerListHudMixin",
+    "ScreenBackgroundMixin",
     "SplashOverlayMixin",
-    "TitleScreenMixin"
+    "TitleScreenMixin",
+    "WorldWeatherMixin"
   ],
   "injectors": {
     "defaultRequire": 1

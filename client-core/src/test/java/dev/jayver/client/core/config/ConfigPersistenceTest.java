@@ -80,7 +80,7 @@ class ConfigPersistenceTest {
         JayverConfig loaded = store.load();
 
         assertNotNull(loaded);
-        assertEquals(1, loaded.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version);
         assertTrue(loaded.client.customTitleScreen, "defaults must be regenerated");
 
         Path corrupt = configFile().resolveSibling("jayver-client.json.corrupt");
@@ -90,7 +90,7 @@ class ConfigPersistenceTest {
         // The regenerated file is clean: a second load succeeds without a new backup.
         Files.delete(corrupt);
         JayverConfig second = store.load();
-        assertEquals(1, second.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, second.version);
         assertFalse(Files.exists(corrupt), "clean file must not be re-flagged");
     }
 
@@ -100,8 +100,15 @@ class ConfigPersistenceTest {
 
         JayverConfig loaded = store.load();
 
-        assertEquals(1, loaded.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version);
         assertTrue(loaded.client.customTitleScreen);
+        assertEquals(JayverConfig.HudStyle.NATIVE, loaded.client.hudStyle);
+        assertFalse(loaded.client.showFpsLow);
+        assertFalse(loaded.client.showCoordsBiome);
+        assertTrue(loaded.client.dynamicFpsLimiter);
+        assertFalse(loaded.client.disableTerrainFog);
+        assertFalse(loaded.client.reduceRainParticles);
+        assertFalse(loaded.client.disableEntityShadows);
         assertTrue(loaded.modules.isEmpty());
         assertFalse(Files.exists(configFile()), "load of a missing file must not create it");
     }
@@ -144,7 +151,7 @@ class ConfigPersistenceTest {
 
         JayverConfig loaded = store.load();
 
-        assertEquals(1, loaded.version);
+        assertEquals(JayverConfig.CURRENT_VERSION, loaded.version);
         assertTrue(Files.exists(configFile().resolveSibling("jayver-client.json.corrupt")));
     }
 
@@ -160,6 +167,75 @@ class ConfigPersistenceTest {
 
         List<HudWidgetState> loaded = store.load().hud;
         assertEquals(List.of("fps", "coords", "cps"), loaded.stream().map(s -> s.id).toList());
+    }
+
+    @Test
+    void migratesLegacyV1ConfigToMinimalNativeV2Defaults() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String legacy = "{\"version\": 1, \"client\": {\"customTitleScreen\": false, \"showFpsLow\": true},"
+                + " \"modules\": {}, \"hud\": [{\"id\": \"keystrokes\", \"x\": 0.5, \"y\": 0.5, \"scale\": 1.0, \"visible\": true}]}";
+        Files.writeString(configFile(), legacy, StandardCharsets.UTF_8);
+
+        JayverConfig migrated = store.load();
+
+        assertEquals(JayverConfig.CURRENT_VERSION, migrated.version);
+        assertEquals(JayverConfig.HudStyle.NATIVE, migrated.client.hudStyle);
+        assertFalse(migrated.client.showFpsLow);
+        assertFalse(migrated.client.showCoordsBiome);
+        assertTrue(migrated.hud.isEmpty(), "legacy v1 HUD slots reset so minimal v2 defaults apply");
+        assertFalse(migrated.client.customTitleScreen, "unrelated user preference preserved");
+    }
+
+    @Test
+    void roundTripsPerformanceAndHudStyleSettings() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        JayverConfig config = JayverConfig.defaults();
+        config.client.hudStyle = JayverConfig.HudStyle.PILL;
+        config.client.showCoordsBiome = true;
+        config.client.dynamicFpsLimiter = false;
+        config.client.disableTerrainFog = true;
+        config.client.reduceRainParticles = true;
+        config.client.disableEntityShadows = true;
+        store.save(config);
+
+        JayverConfig loaded = store.load();
+        assertEquals(JayverConfig.HudStyle.PILL, loaded.client.hudStyle);
+        assertTrue(loaded.client.showCoordsBiome);
+        assertFalse(loaded.client.dynamicFpsLimiter);
+        assertTrue(loaded.client.disableTerrainFog);
+        assertTrue(loaded.client.reduceRainParticles);
+        assertTrue(loaded.client.disableEntityShadows);
+    }
+
+    @Test
+    void migratesV2ConfigToV3PreservingHudAndSeedingKeybinds() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String v2 = "{\"version\": 2, \"client\": {\"customTitleScreen\": true, \"hudStyle\": \"PILL\"},"
+                + " \"modules\": {}, \"hud\": [{\"id\": \"fps\", \"x\": 0.01, \"y\": 0.02, \"scale\": 1.0, \"visible\": true}]}";
+        Files.writeString(configFile(), v2, StandardCharsets.UTF_8);
+
+        JayverConfig migrated = store.load();
+
+        assertEquals(JayverConfig.CURRENT_VERSION, migrated.version);
+        assertEquals(JayverConfig.HudStyle.PILL, migrated.client.hudStyle, "v2 HUD style preserved");
+        assertEquals(1, migrated.hud.size(), "v2 HUD layout preserved");
+        assertTrue(migrated.client.bindFeedback, "bindFeedback defaults to true");
+        assertTrue(migrated.keybinds.containsKey("global.menu"), "default menu keybind seeded");
+        assertTrue(migrated.keybinds.containsKey("global.snaplook"), "default snaplook keybind seeded");
+    }
+
+    @Test
+    void roundTripsKeybindEntries() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        JayverConfig config = JayverConfig.defaults();
+        config.keybinds.put("global.freelook", new JayverConfig.KeybindState("mouse:3", "TOGGLE"));
+        store.save(config);
+
+        JayverConfig loaded = store.load();
+        assertEquals("mouse:3", loaded.keybinds.get("global.freelook").bind);
+        assertEquals("TOGGLE", loaded.keybinds.get("global.freelook").mode);
     }
 
     @Test
@@ -193,5 +269,37 @@ class ConfigPersistenceTest {
                 "an older build must not clobber a newer schema");
         assertFalse(Files.exists(configFile().resolveSibling("jayver-client.json.tmp")),
                 "no temp file may be left behind by a skipped save");
+    }
+
+    @Test
+    void roundTripsWaypointsAndMigratesLegacyConfigWithoutWaypoints() throws IOException {
+        ConfigStore store = new ConfigStore(gameDir);
+        Files.createDirectories(configFile().getParent());
+        String legacy = "{\"version\": 3, \"client\": {}, \"modules\": {}, \"hud\": []}";
+        Files.writeString(configFile(), legacy, StandardCharsets.UTF_8);
+
+        JayverConfig migrated = store.load();
+        assertNotNull(migrated.waypoints, "legacy config without waypoints must initialize list");
+        assertTrue(migrated.waypoints.isEmpty());
+
+        migrated.waypoints.add(new JayverConfig.WaypointEntry(
+                "Base", "hypixel.net", "minecraft:overworld", 12, 64, -30, 0xFF34D399, true, false));
+        store.save(migrated);
+
+        JayverConfig reloaded = store.load();
+        assertEquals(1, reloaded.waypoints.size());
+        assertEquals("Base", reloaded.waypoints.get(0).name);
+        assertEquals("hypixel.net", reloaded.waypoints.get(0).server);
+        assertEquals(12, reloaded.waypoints.get(0).x);
+        assertEquals(64, reloaded.waypoints.get(0).y);
+        assertEquals(-30, reloaded.waypoints.get(0).z);
+        assertEquals(0xFF34D399, reloaded.waypoints.get(0).color);
+        assertTrue(reloaded.waypoints.get(0).visible);
+        assertFalse(reloaded.waypoints.get(0).death);
+    }
+
+    @Test
+    void performanceCategoryExistsWithExpectedLabel() {
+        assertEquals("Performance", dev.jayver.client.core.modules.ModuleCategory.PERFORMANCE.label());
     }
 }

@@ -1,6 +1,7 @@
 package dev.jayver.client.fabric.modules;
 
 import dev.jayver.client.core.modules.ClientModule;
+import dev.jayver.client.core.modules.ModuleCategory;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 
@@ -20,7 +21,8 @@ public final class ToggleSneakModule extends ClientModule {
 
     public ToggleSneakModule() {
         super("toggle_sneak", "Toggle Sneak",
-                "Tap Shift once to keep sneaking; tap again to stop");
+                "Tap Shift once to latch sneaking and tap again to stand back up.",
+                ModuleCategory.MOVEMENT);
     }
 
     /** Called once per client tick from {@code JayverClientState#tick}. */

@@ -30,6 +30,7 @@ public final class JayverClientMod implements ClientModInitializer {
     public void onInitializeClient() {
         state = JayverClientState.boot();
         JayverKeybinds.register();
+        JayverKeybinds.syncFromManager(state.keybinds());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> state.tick(client));
 

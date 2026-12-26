@@ -53,7 +53,7 @@ public final class JayverHudEditorScreen extends Screen {
         JayverClientState state = state();
         Theme.canvas(context, width, height, 0xB3); // game stays visible behind
 
-        Theme.centeredText(context, "HUD EDITOR", width, 10, Theme.TEXT_PRIMARY);
+        Theme.centeredText(context, "HUD EDITOR", width, 10, Theme.MC_TEXT);
 
         if (state != null) {
             for (HudWidget widget : state.hud().all()) {
@@ -73,8 +73,8 @@ public final class JayverHudEditorScreen extends Screen {
         drawSelectedPanel(context, state, mouseX, mouseY);
 
         // Footer toolbar — drawn LAST, at full opacity, over everything else.
-        Theme.text(context, "Drag to move  \u00b7  scroll to scale  \u00b7  right-click to hide",
-                8, height - 44, Theme.TEXT_MUTED);
+        Theme.mcText(context, "Drag to move  \u00b7  scroll to scale  \u00b7  right-click to hide",
+                8, height - 44, Theme.MC_TEXT_LORE);
         button(context, "Reset Layout", resetX(), buttonY(), mouseX, mouseY, this::resetLayout);
         button(context, "Done", doneX(), buttonY(), mouseX, mouseY, this::close);
     }
@@ -117,10 +117,10 @@ public final class JayverHudEditorScreen extends Screen {
         }
         int x = PANEL_X;
         int y = panelY();
-        Theme.pill(context, x, y, PANEL_W, PANEL_H, false);
-        Theme.text(context, widget.label(), x + 8, y + 9, Theme.TEXT_PRIMARY);
+        Theme.bevelPanel(context, x, y, PANEL_W, PANEL_H, Theme.MC_BODY);
+        Theme.mcText(context, widget.label(), x + 8, y + 9, Theme.MC_TEXT);
         String pct = Math.round(widget.scale() * 100) + "%";
-        Theme.text(context, pct, x + 112, y + 9, Theme.TEXT_MUTED);
+        Theme.mcText(context, pct, x + 112, y + 9, Theme.MC_TEXT_LORE);
 
         panelButton(context, "Visible", x + 150, y + 4, 56, 18,
                 widget.isVisible(), mouseX, mouseY);
@@ -131,10 +131,10 @@ public final class JayverHudEditorScreen extends Screen {
     private void panelButton(DrawContext context, String label, int x, int y, int w, int h,
                              boolean active, int mouseX, int mouseY) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
-        Theme.pill(context, x, y, w, h, hover);
-        int color = active ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED;
+        Theme.bevelSlot(context, x, y, w, h, hover, false);
+        int color = active ? Theme.MC_TEXT : Theme.MC_TEXT_LORE;
         int tw = Theme.textRenderer().getWidth(label);
-        Theme.text(context, label, x + (w - tw) / 2, y + (h - 8) / 2, hover ? Theme.TEXT_PRIMARY : color);
+        Theme.mcText(context, label, x + (w - tw) / 2, y + (h - 8) / 2, hover ? Theme.MC_TEXT : color);
     }
 
     private void drawWidget(DrawContext context, HudWidget widget, int mouseX, int mouseY) {
@@ -153,7 +153,7 @@ public final class JayverHudEditorScreen extends Screen {
         int rw = pw + 2;
         int rh = ph + 2;
 
-        Theme.pill(context, rx, ry, rw, rh, hover && !hidden);
+        Theme.bevelSlot(context, rx, ry, rw, rh, hover && !hidden, selected && !hidden);
         if (hidden) {
             context.fill(rx, ry, rx + rw, ry + rh, 0x99090A0C);
         }
@@ -161,26 +161,26 @@ public final class JayverHudEditorScreen extends Screen {
         String label = widget.label() + "  " + Math.round(widget.scale() * 100) + "%";
         // Stable width: trim to the widget so labels never spill into neighbours.
         label = Theme.textRenderer().trimToWidth(label, Math.max(0, pw - 12));
-        Theme.text(context, label, px + 6, py + Math.max(2, (ph - 8) / 2),
-                hidden ? Theme.TEXT_MUTED : Theme.TEXT_PRIMARY);
+        Theme.mcText(context, label, px + 6, py + Math.max(2, (ph - 8) / 2),
+                hidden ? Theme.MC_TEXT_LORE : Theme.MC_TEXT);
 
         if (selected) {
-            context.fill(rx - 1, ry - 1, rx + rw + 1, ry, Theme.ACCENT_LIVE);
-            context.fill(rx - 1, ry + rh, rx + rw + 1, ry + rh + 1, Theme.ACCENT_LIVE);
-            context.fill(rx - 1, ry, rx, ry + rh, Theme.ACCENT_LIVE);
-            context.fill(rx + rw, ry, rx + rw + 1, ry + rh, Theme.ACCENT_LIVE);
+            context.fill(rx - 1, ry - 1, rx + rw + 1, ry, Theme.MC_ACCENT);
+            context.fill(rx - 1, ry + rh, rx + rw + 1, ry + rh + 1, Theme.MC_ACCENT);
+            context.fill(rx - 1, ry, rx, ry + rh, Theme.MC_ACCENT);
+            context.fill(rx + rw, ry, rx + rw + 1, ry + rh, Theme.MC_ACCENT);
             // Corner resize handle in the trueBounds' bottom-right.
-            context.fill(px + pw - 8, py + ph - 8, px + pw, py + ph, Theme.ACCENT_LIVE);
+            context.fill(px + pw - 8, py + ph - 8, px + pw, py + ph, Theme.MC_ACCENT);
             context.fill(px + pw - 7, py + ph - 7, px + pw - 1, py + ph - 1, Theme.OBSIDIAN);
         }
     }
 
     private void button(DrawContext context, String label, int x, int y, int mouseX, int mouseY, Runnable action) {
         boolean hover = inside(mouseX, mouseY, x, y, BUTTON_W, BUTTON_H);
-        Theme.pill(context, x, y, BUTTON_W, BUTTON_H, hover);
+        Theme.bevelSlot(context, x, y, BUTTON_W, BUTTON_H, hover, false);
         int tw = Theme.textRenderer().getWidth(label);
-        Theme.text(context, label, x + (BUTTON_W - tw) / 2, y + (BUTTON_H - 8) / 2,
-                hover ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
+        Theme.mcText(context, label, x + (BUTTON_W - tw) / 2, y + (BUTTON_H - 8) / 2,
+                hover ? Theme.MC_TEXT : Theme.MC_TEXT_LORE);
         // click handling is done in mouseClicked via the same coordinates
     }
 

@@ -38,7 +38,7 @@ public abstract class SplashOverlayMixin {
 
     private static final int LOGO_SIZE = 44;
     private static final int WORDMARK_W = 200;
-    private static final int WORDMARK_H = 30; // source 398x60, uniform scale
+    private static final int WORDMARK_H = 33; // source 440x73, uniform scale
     private static final int GAP = 10;
     private static final int BAR_GAP = 18;
     private static final int BAR_H = 2;
@@ -84,7 +84,7 @@ public abstract class SplashOverlayMixin {
                 0.0f, 0.0f, LOGO_SIZE, LOGO_SIZE, 256, 256, 256, 256, tint);
         context.drawTexture(RenderPipelines.GUI_TEXTURED, JAYVER_WORDMARK,
                 centreX - WORDMARK_W / 2, top + LOGO_SIZE + GAP,
-                0.0f, 0.0f, WORDMARK_W, WORDMARK_H, 398, 60, 398, 60, tint);
+                0.0f, 0.0f, WORDMARK_W, WORDMARK_H, 440, 73, 440, 73, tint);
 
         // Centred 2px hairline progress bar.
         int barWidth = Math.min(240, (int) (w * 0.38));

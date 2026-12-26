@@ -53,6 +53,15 @@ public final class HudWidget {
      */
     public HudWidget(String id, String label, HudAnchor anchor, double insetX, double insetY,
                      int baseWidthPx, int baseHeightPx) {
+        this(id, label, anchor, insetX, insetY, baseWidthPx, baseHeightPx, true);
+    }
+
+    /**
+     * @param visible default visibility — fresh installs ship only FPS and
+     *                Coordinates on; everything else starts hidden.
+     */
+    public HudWidget(String id, String label, HudAnchor anchor, double insetX, double insetY,
+                     int baseWidthPx, int baseHeightPx, boolean visible) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("widget id must not be blank");
         }
@@ -65,14 +74,14 @@ public final class HudWidget {
         this.insetX = insetX;
         this.insetY = insetY;
         this.scale = 1.0;
-        this.visible = true;
+        this.visible = visible;
         this.baseWidthPx = Math.max(1, baseWidthPx);
         this.baseHeightPx = Math.max(1, baseHeightPx);
 
         this.defaultInsetX = insetX;
         this.defaultInsetY = insetY;
         this.defaultScale = this.scale;
-        this.defaultVisible = this.visible;
+        this.defaultVisible = visible;
     }
 
     public String id() {

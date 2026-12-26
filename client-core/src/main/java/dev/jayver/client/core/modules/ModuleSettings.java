@@ -18,7 +18,7 @@ import java.util.Set;
 public final class ModuleSettings {
 
     /** Kinds a setting can take. */
-    public enum Kind { BOOLEAN, INT, DOUBLE, STRING }
+    public enum Kind { BOOLEAN, INT, DOUBLE, STRING, COLOR }
 
     /** Immutable descriptor describing one declared setting. */
     public record Descriptor(String key, Kind kind, Object defaultValue, double min, double max,
@@ -56,6 +56,11 @@ public final class ModuleSettings {
         define(new Descriptor(key, Kind.STRING, defaultValue, 0.0, 0.0, java.util.List.of()));
     }
 
+    /** Declares an ARGB color setting stored as an integer (also accepts hex strings). */
+    public void defineColor(String key, int defaultArgb) {
+        define(new Descriptor(key, Kind.COLOR, defaultArgb, Integer.MIN_VALUE, Integer.MAX_VALUE, java.util.List.of()));
+    }
+
     /**
      * Declares a string setting restricted to a fixed set of values (for
      * example {@code time_changer} mode = Vanilla / Dawn / Noon / Sunset /
@@ -89,6 +94,14 @@ public final class ModuleSettings {
         return value instanceof Integer i ? i : 0;
     }
 
+    public int getColor(String key) {
+        Object value = values.get(key);
+        if (value instanceof Number n) {
+            return n.intValue();
+        }
+        return 0xFFFFFFFF;
+    }
+
     public double getDouble(String key) {
         Object value = values.get(key);
         return value instanceof Double d ? d : 0.0;
@@ -119,6 +132,25 @@ public final class ModuleSettings {
                 case DOUBLE -> {
                     double raw = value instanceof Number n ? n.doubleValue() : Double.parseDouble(value.toString());
                     values.put(key, clampDouble(raw, descriptor.min(), descriptor.max()));
+                }
+                case COLOR -> {
+                    if (value instanceof Number n) {
+                        values.put(key, n.intValue());
+                    } else {
+                        String hex = value.toString().trim();
+                        if (hex.startsWith("#")) {
+                            hex = hex.substring(1);
+                        } else if (hex.startsWith("0x") || hex.startsWith("0X")) {
+                            hex = hex.substring(2);
+                        }
+                        if (hex.length() == 6) {
+                            values.put(key, (int) (0xFF000000L | Long.parseLong(hex, 16)));
+                        } else if (hex.length() == 8) {
+                            values.put(key, (int) Long.parseLong(hex, 16));
+                        } else {
+                            return false;
+                        }
+                    }
                 }
                 case STRING -> {
                     String text = value.toString();

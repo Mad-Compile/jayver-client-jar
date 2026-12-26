@@ -1,6 +1,8 @@
 {
-  "key.categories.jayver": "Jayver",
-  "key.jayver.overlay": "Open Jayver Overlay",
+  "key.categories.jayver": "Jayver Client",
+  "key.jayver.overlay": "Open Jayver Client Menu",
+  "key.jayver.hud_editor": "Open HUD Editor",
   "key.jayver.zoom": "Smooth Zoom",
-  "key.jayver.freelook": "Freelook"
+  "key.jayver.freelook": "Freelook",
+  "key.jayver.snaplook": "Snaplook (Rear View)"
 }

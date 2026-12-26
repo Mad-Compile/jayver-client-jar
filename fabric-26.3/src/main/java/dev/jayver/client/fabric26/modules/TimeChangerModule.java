@@ -1,6 +1,7 @@
 package dev.jayver.client.fabric26.modules;
 
 import dev.jayver.client.core.modules.ClientModule;
+import dev.jayver.client.core.modules.ModuleCategory;
 
 /**
  * Client-Side Time Changer — visual-only day-time override.
@@ -16,7 +17,8 @@ public final class TimeChangerModule extends ClientModule {
 
     public TimeChangerModule() {
         super("time_changer", "Time Changer",
-                "Visual-only day time: Dawn, Noon, Sunset or Midnight");
+                "Visual-only day time override: Dawn, Noon, Sunset or Midnight.",
+                ModuleCategory.VISUAL);
         settings().defineChoice("mode", "Vanilla",
                 "Vanilla", "Dawn", "Noon", "Sunset", "Midnight");
     }

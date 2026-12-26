@@ -3,6 +3,7 @@ package dev.jayver.client.core.telemetry;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.LongSupplier;
@@ -15,9 +16,10 @@ import java.util.function.LongSupplier;
  * published after the value has been written, so a concurrent snapshot never observes
  * a torn or half-written slot, and no locks are ever taken on the render thread.</p>
  *
- * <p>From the ring the engine derives real-time FPS, 1% low FPS, average frame time,
- * GC pause delta and JVM heap usage — all cheap enough to sample once per frame and
- * read once per second.</p>
+ * <p>From the ring the engine derives 100% real FPS ({@code count * 1e9 / sum}),
+ * 1% low FPS, average frame time, GC pause delta and JVM heap usage. Snapshot
+ * computation reuses thread-local scratch buffers and a cached list of
+ * {@link GarbageCollectorMXBean}s so snapshots allocate zero temporary arrays.</p>
  */
 public final class FrameTelemetryEngine {
 
@@ -39,14 +41,25 @@ public final class FrameTelemetryEngine {
     private final AtomicLong lastGcMillis;
 
     private final Runtime runtime = Runtime.getRuntime();
+    private final ThreadLocal<Scratch> scratchLocal;
+
+    private static final class Scratch {
+        final long[] newest;
+        final long[] sorted;
+
+        Scratch(int capacity) {
+            this.newest = new long[capacity];
+            this.sorted = new long[capacity];
+        }
+    }
 
     public FrameTelemetryEngine() {
         this(DEFAULT_CAPACITY, DEFAULT_LOOKBACK_NANOS, defaultGcTimeMillisSupplier());
     }
 
     /**
-     * @param capacity            ring capacity in frames (rounded up to a power of two, minimum 16)
-     * @param fpsLookbackNanos    nanoseconds of history included in a snapshot window
+     * @param capacity             ring capacity in frames (rounded up to a power of two, minimum 16)
+     * @param fpsLookbackNanos     nanoseconds of history included in a snapshot window
      * @param gcTimeMillisSupplier cumulative GC time source, in milliseconds
      */
     public FrameTelemetryEngine(int capacity, long fpsLookbackNanos, LongSupplier gcTimeMillisSupplier) {
@@ -69,6 +82,8 @@ public final class FrameTelemetryEngine {
         this.lookbackNanos = fpsLookbackNanos;
         this.gcTimeMillisSupplier = gcTimeMillisSupplier;
         this.lastGcMillis = new AtomicLong(gcTimeMillisSupplier.getAsLong());
+        final int cap = this.capacity;
+        this.scratchLocal = ThreadLocal.withInitial(() -> new Scratch(cap));
     }
 
     /**
@@ -78,28 +93,20 @@ public final class FrameTelemetryEngine {
      */
     public void recordFrame(long durationNanos) {
         long value = Math.max(0L, durationNanos);
-        // Claim the next monotonic position: on wrap-around the oldest slot is
-        // simply overwritten (there is no consumer to release slots for us).
         long position = enqueuePosition.getAndIncrement();
         int index = (int) (position & mask);
-        // Seqlock publication: the in-progress marker (the raw claim position)
-        // can never equal a published value (position + 1) for the same slot,
-        // so a concurrent snapshot either sees the previous complete frame or
-        // skips this slot — never a torn payload.
         sequences.set(index, position);
         durations.set(index, value);
         sequences.set(index, position + 1);
     }
 
     /**
-     * Computes a snapshot of the recent frame window.
-     *
-     * <p>The window contains the newest frames whose cumulative duration fits into the
-     * configured lookback (at least one frame, at most the whole ring).</p>
+     * Computes a real, uninflated snapshot of the recent frame window using
+     * reusable thread-local scratch buffers (zero array allocations per call).
      */
     public TelemetrySnapshot snapshot() {
-        long[] window = copyWindow();
-        int count = window.length;
+        Scratch scratch = scratchLocal.get();
+        int count = collectWindow(scratch.newest);
 
         double fps = 0.0;
         double fps1PctLow = 0.0;
@@ -107,13 +114,17 @@ public final class FrameTelemetryEngine {
 
         if (count > 0) {
             long sum = 0L;
-            for (long duration : window) {
-                sum += duration;
+            long[] newest = scratch.newest;
+            long[] sorted = scratch.sorted;
+            for (int i = 0; i < count; i++) {
+                long d = newest[i];
+                sum += d;
+                sorted[i] = d;
             }
             frameTimeMs = sum / (double) count / 1_000_000.0;
             if (sum > 0L) {
                 fps = count * 1_000_000_000.0 / sum;
-                fps1PctLow = computeOnePercentLow(window);
+                fps1PctLow = computeOnePercentLow(sorted, count);
             }
         }
 
@@ -133,16 +144,14 @@ public final class FrameTelemetryEngine {
     }
 
     /**
-     * 1% low FPS: the mean of the slowest {@code max(1, n / 100)} frame times in the
-     * window, inverted back to frames per second. Mirrors the standard benchmarking
-     * definition of a "1% low".
+     * 1% low FPS: mean of the slowest {@code max(1, n / 100)} frame times in
+     * the window, inverted back to FPS. Sorts only {@code [0, count)} in place.
      */
-    private static double computeOnePercentLow(long[] window) {
-        long[] sorted = window.clone();
-        Arrays.sort(sorted);
-        int slowCount = Math.max(1, sorted.length / 100);
+    private static double computeOnePercentLow(long[] sorted, int count) {
+        Arrays.sort(sorted, 0, count);
+        int slowCount = Math.max(1, count / 100);
         long slowSum = 0L;
-        for (int i = sorted.length - slowCount; i < sorted.length; i++) {
+        for (int i = count - slowCount; i < count; i++) {
             slowSum += sorted[i];
         }
         if (slowSum <= 0L) {
@@ -152,43 +161,35 @@ public final class FrameTelemetryEngine {
     }
 
     /**
-     * Copies the newest frames that fit into the lookback window, oldest first.
+     * Collects the newest valid slots within the lookback window directly into
+     * {@code dest} without allocating. Returns the number of collected frames.
      */
-    private long[] copyWindow() {
+    private int collectWindow(long[] dest) {
         long end = enqueuePosition.get();
         long start = Math.max(0L, end - capacity);
 
-        // First pass: collect valid slots newest-to-oldest within the lookback.
-        long[] scratch = new long[(int) (end - start)];
         int collected = 0;
         long accumulated = 0L;
         for (long position = end - 1; position >= start; position--) {
             int index = (int) (position & mask);
             long sequence = sequences.get(index);
             if (sequence != position + 1) {
-                continue; // slot in-progress or overwritten mid-snapshot; skip
+                continue;
             }
             long value = durations.get(index);
             if (sequences.get(index) != sequence) {
-                continue; // writer wrapped the slot while we read it; skip
+                continue;
             }
             if (collected > 0 && accumulated + value > lookbackNanos) {
                 break;
             }
-            scratch[collected++] = value;
+            dest[collected++] = value;
             accumulated += value;
             if (accumulated >= lookbackNanos) {
                 break;
             }
         }
-        if (collected == 0) {
-            return new long[0];
-        }
-        long[] window = new long[collected];
-        for (int i = 0; i < collected; i++) {
-            window[i] = scratch[collected - 1 - i]; // reverse to chronological order
-        }
-        return window;
+        return collected;
     }
 
     /** Number of frames currently held by the ring (diagnostic). */
@@ -202,10 +203,13 @@ public final class FrameTelemetryEngine {
     }
 
     private static LongSupplier defaultGcTimeMillisSupplier() {
+        // Cache bean list once — ManagementFactory.getGarbageCollectorMXBeans() allocates every call.
+        final List<GarbageCollectorMXBean> beans = List.copyOf(ManagementFactory.getGarbageCollectorMXBeans());
+        final int beanCount = beans.size();
         return () -> {
             long total = 0L;
-            for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
-                long time = bean.getCollectionTime();
+            for (int i = 0; i < beanCount; i++) {
+                long time = beans.get(i).getCollectionTime();
                 if (time > 0L) {
                     total += time;
                 }

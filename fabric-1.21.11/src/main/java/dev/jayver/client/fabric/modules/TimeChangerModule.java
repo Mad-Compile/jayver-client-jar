@@ -1,6 +1,7 @@
 package dev.jayver.client.fabric.modules;
 
 import dev.jayver.client.core.modules.ClientModule;
+import dev.jayver.client.core.modules.ModuleCategory;
 import net.minecraft.client.MinecraftClient;
 
 /**
@@ -19,7 +20,8 @@ public final class TimeChangerModule extends ClientModule {
 
     public TimeChangerModule() {
         super("time_changer", "Time Changer",
-                "Visual-only day time: Dawn, Noon, Sunset or Midnight");
+                "Visual-only day time override: Dawn, Noon, Sunset or Midnight.",
+                ModuleCategory.VISUAL);
         settings().defineChoice("mode", "Vanilla",
                 "Vanilla", "Dawn", "Noon", "Sunset", "Midnight");
     }

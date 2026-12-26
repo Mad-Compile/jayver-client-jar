@@ -97,6 +97,18 @@ public final class Ease {
         return 3f * inv * inv * p1 + 6f * inv * s * (p2 - p1) + 3f * s * s * (1f - p2);
     }
 
+    /** Fast clamped cubic ease-out curve ({@code 1 - (1 - t)^3}). */
+    public static float easeOutCubic(float t) {
+        if (t <= 0f) {
+            return 0f;
+        }
+        if (t >= 1f) {
+            return 1f;
+        }
+        float inv = 1f - t;
+        return 1f - inv * inv * inv;
+    }
+
     /** Linear interpolation between two floats. */
     public static float lerp(float from, float to, float t) {
         return from + (to - from) * t;

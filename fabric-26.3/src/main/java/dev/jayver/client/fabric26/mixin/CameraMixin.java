@@ -33,6 +33,20 @@ public abstract class CameraMixin {
     @Shadow
     protected abstract void setRotation(float yRot, float xRot);
 
+    @Shadow
+    public abstract net.minecraft.world.phys.Vec3 position();
+
+    @Shadow
+    public abstract org.joml.Vector3fc forwardVector();
+
+    @Inject(method = "alignWithEntity", at = @At("TAIL"), require = 0)
+    private void jayver$cacheCameraPose(float partialTicks, CallbackInfo ci) {
+        JayverClientState state = JayverClient26Mod.state();
+        if (state != null) {
+            state.perf().updateCamera(this.position(), this.forwardVector());
+        }
+    }
+
     @Inject(
             method = "alignWithEntity",
             at = @At(
