@@ -19,4 +19,5 @@ public record TelemetrySnapshot(
         long heapUsedMb,
         long heapMaxMb,
         int sampleCount) {
+    public static final TelemetrySnapshot EMPTY = new TelemetrySnapshot(0.0, 0.0, 0.0, 0L, 0L, 0L, 0);
 }

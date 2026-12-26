@@ -61,6 +61,15 @@ public final class RenderPerfState {
     public volatile int culledBlockEntitiesLastFrame;
     public volatile int culledParticlesLastSecond;
 
+    // Cached per-frame camera pose (updated once in CameraMixin.alignWithEntity TAIL).
+    public double camX;
+    public double camY;
+    public double camZ;
+    public float camLookX;
+    public float camLookY;
+    public float camLookZ;
+    public boolean hasCamera;
+
     private final AtomicInteger chunkUploadsThisFrame = new AtomicInteger(0);
     private volatile long chunkSliceStartNanos;
 
@@ -73,6 +82,36 @@ public final class RenderPerfState {
     private long lastParticleRolloverMs;
 
     private int lastAppliedBiomeBlend = -1;
+
+    public void updateCamera(net.minecraft.world.phys.Vec3 pos, org.joml.Vector3fc forward) {
+        if (pos == null || forward == null) {
+            hasCamera = false;
+            return;
+        }
+        camX = pos.x;
+        camY = pos.y;
+        camZ = pos.z;
+        camLookX = forward.x();
+        camLookY = forward.y();
+        camLookZ = forward.z();
+        hasCamera = true;
+    }
+
+    /** Fast zero-allocation behind-camera check using the cached per-frame camera pose. */
+    public boolean isBehindCamera(double x, double y, double z, double minDistSq, double dotThreshold) {
+        if (!hasCamera) {
+            return false;
+        }
+        double dx = x - camX;
+        double dy = y - camY;
+        double dz = z - camZ;
+        double distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq <= minDistSq) {
+            return false;
+        }
+        double dot = dx * camLookX + dy * camLookY + dz * camLookZ;
+        return dot < dotThreshold * Math.sqrt(distSq);
+    }
 
     public void update(Minecraft mc, JayverClientState state) {
         var boost = state.fpsBoostModule();
@@ -180,7 +219,7 @@ public final class RenderPerfState {
         // Adaptive FPS Stabilizer.
         boolean stabOn = stab.isEnabled() && stab.autoTrim();
         int floor = stab.targetFloor();
-        int low1Pct = (int) Math.round(state.telemetry().snapshot().fps1PctLow());
+        int low1Pct = (int) Math.round(state.cachedSnapshot().fps1PctLow());
         stabilizer.update(low1Pct, floor, stabOn);
         fpsStabilizerActive = stabOn && stabilizer.qualityFactor() < 0.99;
 

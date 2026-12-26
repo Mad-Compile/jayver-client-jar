@@ -14,6 +14,7 @@ import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.decoration.painting.Painting;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -23,8 +24,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Distance fast-reject, loot-safe dropped-item/XP-orb overdraw caps, and async
- * voxel-DDA occlusion culling for entities (MC 26.3).
+ * Distance fast-reject, behind-camera direction reject, loot-safe dropped-item/
+ * XP-orb overdraw caps, and async voxel-DDA occlusion culling for entities (MC 26.3).
  *
  * <p>Never culls the local player, entities within 4 blocks, glowing entities,
  * crosshair-targeted entities, projectiles, or bosses ({@link EnderDragon},
@@ -58,9 +59,12 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
 
-        double dx = entity.getX() - camX;
-        double dy = entity.getY() - camY;
-        double dz = entity.getZ() - camZ;
+        double ex = entity.getX();
+        double ey = entity.getY();
+        double ez = entity.getZ();
+        double dx = ex - camX;
+        double dy = ey - camY;
+        double dz = ez - camZ;
         double distSq = dx * dx + dy * dy + dz * dz;
         if (distSq <= 16.0) {
             return; // 4-block safety bubble.
@@ -68,6 +72,18 @@ public abstract class EntityRenderDispatcherMixin {
 
         boolean isItem = entity instanceof ItemEntity;
         boolean isOrb = entity instanceof ExperienceOrb;
+        boolean isDecor = entity instanceof ArmorStand || entity instanceof ItemFrame || entity instanceof Painting;
+
+        // Conservative behind-camera fast-reject using cached per-frame look vector.
+        if (perf.hasCamera && distSq > (isItem || isOrb || isDecor ? 64.0 : 144.0)) {
+            double dot = dx * perf.camLookX + dy * perf.camLookY + dz * perf.camLookZ;
+            double thresh = (isItem || isOrb || isDecor) ? -0.20 : -0.35;
+            if (dot < thresh * Math.sqrt(distSq)) {
+                perf.markEntityCulled();
+                cir.setReturnValue(false);
+                return;
+            }
+        }
 
         // Loot-safe overdraw cap beyond 8 blocks (64 sq).
         if (isItem) {
@@ -107,7 +123,7 @@ public abstract class EntityRenderDispatcherMixin {
         }
 
         double maxDistSq;
-        if (entity instanceof ArmorStand || entity instanceof ItemFrame) {
+        if (isDecor) {
             maxDistSq = perf.maxItemStandDistSq;
         } else if (entity instanceof Player) {
             maxDistSq = perf.maxEntityDistSq;

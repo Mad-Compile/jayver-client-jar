@@ -152,6 +152,10 @@ public final class HudRenderer {
         return cache.cooldownPcts[1];
     }
 
+    private int lastClampW = -1;
+    private int lastClampH = -1;
+    private int lastClampVersion = -1;
+
     public void render(GuiGraphicsExtractor context, Minecraft client, JayverClientState state) {
         if (client.player == null) {
             return;
@@ -159,12 +163,18 @@ public final class HudRenderer {
         updateFrameDt();
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
-        state.hud().clampAll(width, height);
+        int ver = state.hud().layoutVersion();
+        if (width != lastClampW || height != lastClampH || ver != lastClampVersion) {
+            lastClampW = width;
+            lastClampH = height;
+            lastClampVersion = ver;
+            state.hud().clampAll(width, height);
+        }
 
         var cfg = state.config().client;
         boolean nativeStyle = cfg.hudStyle != JayverConfig.HudStyle.PILL;
         float glassOpacity = cfg.hudGlassOpacity;
-        TelemetrySnapshot snapshot = state.telemetry().snapshot();
+        TelemetrySnapshot snapshot = state.cachedSnapshot();
         ServerData server = client.getCurrentServer();
         long nowMs = System.currentTimeMillis();
 
@@ -246,7 +256,7 @@ public final class HudRenderer {
         var cfg = state.config().client;
         boolean nativeStyle = cfg.hudStyle != JayverConfig.HudStyle.PILL;
         float glassOpacity = cfg.hudGlassOpacity;
-        TelemetrySnapshot snapshot = state.telemetry().snapshot();
+        TelemetrySnapshot snapshot = state.cachedSnapshot();
         ServerData server = client != null ? client.getCurrentServer() : null;
         long nowMs = System.currentTimeMillis();
 

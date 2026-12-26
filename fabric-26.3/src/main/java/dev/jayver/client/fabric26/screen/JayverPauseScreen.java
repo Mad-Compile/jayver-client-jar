@@ -151,6 +151,7 @@ public final class JayverPauseScreen extends Screen {
 
     private boolean accountOpen;
     private Action pressedAction = Action.NONE;
+    private int focusedCenterIdx = -1;
     private long lastFrameNs;
     private float openFade;
     private float dropFade;
@@ -167,6 +168,7 @@ public final class JayverPauseScreen extends Screen {
         openFade = 0.0f;
         dropFade = 0.0f;
         pressedAction = Action.NONE;
+        focusedCenterIdx = -1;
         lastFrameNs = System.nanoTime();
         accountOpen = false;
     }
@@ -229,7 +231,7 @@ public final class JayverPauseScreen extends Screen {
                         heroWordX, heroWordY, heroWordScale, scaleAlpha(Theme.TEXT_PRIMARY, fade));
             }
             for (int i = 0; i < centerSlots.length; i++) {
-                drawCenterButton(context, centerSlots[i], mx, my, dt, fade);
+                drawCenterButton(context, centerSlots[i], i == focusedCenterIdx, mx, my, dt, fade);
             }
             m.popMatrix();
 
@@ -258,16 +260,19 @@ public final class JayverPauseScreen extends Screen {
                 dt, MotionState.PRESS_TAU_SEC);
         JayverFx.tactileButton(context, slot.x, slot.y, slot.w, slot.h,
                 BTN_RADIUS, slot.hoverT, slot.pressT, fade);
+        JayverFx.pushPressTransform(context, slot.x, slot.y, slot.w, slot.h, slot.pressT);
         if (slot.useLogo) {
             if (fade > 0.15f) {
                 Theme.logo(context, slot.x + (slot.w - slot.logoSize) / 2,
                         slot.y + (slot.h - slot.logoSize) / 2, slot.logoSize);
             }
         } else {
-            int icColor = scaleAlpha(Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), fade);
+            int icColor = scaleAlpha(Ease.lerpColor(
+                    Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), 0xFFB0B8C8, slot.pressT), fade);
             JayverFx.iconScaledCentered(context, slot.icon, slot.x, slot.y, slot.w, slot.h,
                     UI_ICON_SCALE, false, icColor);
         }
+        JayverFx.popPressTransform(context);
         if (hover && slot.tooltip != null) {
             hoveredTooltipSlot = slot;
         }
@@ -280,6 +285,7 @@ public final class JayverPauseScreen extends Screen {
                 dt, MotionState.PRESS_TAU_SEC);
         JayverFx.tactileButton(context, slotAccount.x, slotAccount.y, slotAccount.w, slotAccount.h,
                 BTN_RADIUS, slotAccount.hoverT, slotAccount.pressT, fade);
+        JayverFx.pushPressTransform(context, slotAccount.x, slotAccount.y, slotAccount.w, slotAccount.h, slotAccount.pressT);
         if (fade > 0.15f) {
             PlayerAvatarCache.draw(context, minecraft,
                     slotAccount.x + 11, slotAccount.y + (slotAccount.h - 22) / 2, 22);
@@ -289,17 +295,23 @@ public final class JayverPauseScreen extends Screen {
             float ty = JayverFx.uiCenterY(slotAccount.y, slotAccount.h, UI_TEXT_SCALE);
             JayverFx.text(context, Theme.textRenderer(), userComp, slotAccount.x + 42, ty, UI_TEXT_SCALE, fg);
         }
+        JayverFx.popPressTransform(context);
     }
 
-    private void drawCenterButton(GuiGraphicsExtractor context, Slot slot, int mouseX, int mouseY,
-                                  double dt, float fade) {
-        boolean hover = !accountOpen && slot.contains(mouseX, mouseY);
+    private void drawCenterButton(GuiGraphicsExtractor context, Slot slot, boolean kbFocused,
+                                  int mouseX, int mouseY, double dt, float fade) {
+        boolean hover = (!accountOpen && slot.contains(mouseX, mouseY)) || kbFocused;
         slot.hoverT = approach(slot.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
         slot.pressT = approach(slot.pressT, pressedAction == slot.action ? 1.0f : 0.0f,
                 dt, MotionState.PRESS_TAU_SEC);
         JayverFx.tactileButton(context, slot.x, slot.y, slot.w, slot.h,
                 BTN_RADIUS, slot.hoverT, slot.pressT, fade);
+        if (kbFocused && fade > 0.2f) {
+            JayverFx.roundedGradientBorder(context, slot.x - 1, slot.y - 1, slot.w + 2, slot.h + 2,
+                    BTN_RADIUS + 1.0f, 1, scaleAlpha(0x8834D399, fade), scaleAlpha(0x4434D399, fade));
+        }
 
+        JayverFx.pushPressTransform(context, slot.x, slot.y, slot.w, slot.h, slot.pressT);
         int iconDrawW = slot.useLogo ? slot.logoSize : Math.round(slot.iconW * UI_ICON_SCALE);
         float gap = 9.0f;
         float labelDrawW = slot.labelW * UI_TEXT_SCALE;
@@ -311,14 +323,17 @@ public final class JayverPauseScreen extends Screen {
                 Theme.logo(context, Math.round(startX), slot.y + (slot.h - slot.logoSize) / 2, slot.logoSize);
             }
         } else {
-            int icColor = scaleAlpha(Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), fade);
+            int icColor = scaleAlpha(Ease.lerpColor(
+                    Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), 0xFFB0B8C8, slot.pressT), fade);
             float iy = JayverFx.iconCenterY(slot.y, slot.h, UI_ICON_SCALE);
             JayverFx.text(context, Theme.textRenderer(), slot.icon, startX, iy, UI_ICON_SCALE, icColor);
         }
 
-        int fg = scaleAlpha(Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), fade);
+        int fg = scaleAlpha(Ease.lerpColor(
+                Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), 0xFFC5CCD8, slot.pressT), fade);
         float ty = JayverFx.uiCenterY(slot.y, slot.h, UI_TEXT_SCALE);
         JayverFx.text(context, Theme.textRenderer(), slot.label, startX + iconDrawW + gap, ty, UI_TEXT_SCALE, fg);
+        JayverFx.popPressTransform(context);
     }
 
     private void drawUtilityDock(GuiGraphicsExtractor context, int mouseX, int mouseY, double dt, float fade) {
@@ -333,12 +348,31 @@ public final class JayverPauseScreen extends Screen {
             s.hoverT = approach(s.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
             s.pressT = approach(s.pressT, pressedAction == s.action ? 1.0f : 0.0f,
                     dt, MotionState.PRESS_TAU_SEC);
-            if (s.hoverT > 0.01f) {
-                JayverFx.roundedFill(context, s.x, s.y, s.w, s.h, 8.0f,
-                        scaleAlpha(Ease.lerpColor(0x00FFFFFF, 0x22FFFFFF, s.hoverT), fade));
+
+            var m = context.pose();
+            m.pushMatrix();
+            if (s.pressT > 0.002f) {
+                float pScale = 1.0f - 0.07f * s.pressT; // 1.0 -> 0.93 tactile press-down
+                float cx = s.x + s.w * 0.5f;
+                float cy = s.y + s.h * 0.5f;
+                m.translate(cx, cy + 0.75f * s.pressT);
+                m.scale(pScale, pScale);
+                m.translate(-cx, -cy);
             }
-            int icColor = scaleAlpha(Ease.lerpColor(ICON_IDLE, ICON_HOVER, s.hoverT), fade);
+            if (s.hoverT > 0.01f || s.pressT > 0.01f) {
+                int hoverFill = Ease.lerpColor(0x00FFFFFF, 0x22FFFFFF, s.hoverT);
+                int bgFill = Ease.lerpColor(hoverFill, 0xCC06080C, s.pressT);
+                JayverFx.roundedFill(context, s.x, s.y, s.w, s.h, 8.0f, scaleAlpha(bgFill, fade));
+                if (s.pressT > 0.02f) {
+                    JayverFx.roundedGradientBorder(context, s.x, s.y, s.w, s.h, 8.0f, 1,
+                            scaleAlpha(0x36FFFFFF, s.pressT * fade), scaleAlpha(0x16FFFFFF, s.pressT * fade));
+                }
+            }
+            int icBase = Ease.lerpColor(ICON_IDLE, ICON_HOVER, s.hoverT);
+            int icColor = scaleAlpha(Ease.lerpColor(icBase, 0xFFAAB4C4, s.pressT), fade);
             JayverFx.iconScaledCentered(context, s.icon, s.x, s.y, s.w, s.h, UI_ICON_SCALE, false, icColor);
+            m.popMatrix();
+
             if (hover && s.tooltip != null) {
                 hoveredTooltipSlot = s;
             }
@@ -401,6 +435,7 @@ public final class JayverPauseScreen extends Screen {
         int ty = slot.y >= dh / 2 ? slot.y - th - 8 : slot.y + slot.h + 8;
         JayverFx.card(context, tx, ty, tw, th, 6.0f,
                 scaleAlpha(0xF50E1016, fade), scaleAlpha(0x2EFFFFFF, fade));
+        JayverFx.topSpecular(context, tx, ty, tw, 6.0f, scaleAlpha(0x18FFFFFF, fade));
         JayverFx.text(context, Theme.textRenderer(), slot.tooltip,
                 tx + padX, JayverFx.uiCenterY(ty, th, TIP_SCALE) + 0.5f, TIP_SCALE,
                 scaleAlpha(Theme.TEXT_PRIMARY, fade));
@@ -614,6 +649,9 @@ public final class JayverPauseScreen extends Screen {
         if (minecraft == null) {
             return;
         }
+        if (action != Action.NONE) {
+            JayverFx.playClick();
+        }
         switch (action) {
             case BACK -> minecraft.gui.setScreen(null);
             case MODS -> minecraft.gui.setScreen(new JayverOverlayScreen(JayverOverlayScreen.Section.MODS, this));
@@ -647,11 +685,27 @@ public final class JayverPauseScreen extends Screen {
         }
     }
 
+    private void pulseSlot(Action action) {
+        for (Slot s : centerSlots) {
+            if (s.action == action) s.pressT = Math.max(s.pressT, 0.85f);
+        }
+        for (Slot s : topIconSlots) {
+            if (s.action == action) s.pressT = Math.max(s.pressT, 0.85f);
+        }
+        for (Slot s : dockSlots) {
+            if (s.action == action) s.pressT = Math.max(s.pressT, 0.85f);
+        }
+        if (slotAccount.action == action) {
+            slotAccount.pressT = Math.max(slotAccount.pressT, 0.85f);
+        }
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return super.mouseClicked(event, doubleClick);
         }
+        focusedCenterIdx = -1;
         double mx = JayverDisplaySpace.mouseX(event.x());
         double my = JayverDisplaySpace.mouseY(event.y());
         if (accountOpen && !inside(mx, my, dropX, dropY, DROPDOWN_W, DROPDOWN_H)
@@ -660,7 +714,11 @@ public final class JayverPauseScreen extends Screen {
             return true;
         }
         pressedAction = hitTest(mx, my);
-        return pressedAction != Action.NONE || super.mouseClicked(event, doubleClick);
+        if (pressedAction != Action.NONE) {
+            pulseSlot(pressedAction);
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
@@ -687,8 +745,18 @@ public final class JayverPauseScreen extends Screen {
                 return true;
             }
             if (minecraft != null) {
+                JayverFx.playClick();
                 minecraft.gui.setScreen(null);
             }
+            return true;
+        }
+        if (!accountOpen && event.key() == InputConstants.KEY_TAB) {
+            focusedCenterIdx = (focusedCenterIdx + 1) % centerSlots.length;
+            return true;
+        }
+        if (!accountOpen && focusedCenterIdx >= 0
+                && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_SPACE)) {
+            execute(centerSlots[focusedCenterIdx].action);
             return true;
         }
         return super.keyPressed(event);

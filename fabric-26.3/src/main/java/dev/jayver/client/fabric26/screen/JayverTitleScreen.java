@@ -152,6 +152,9 @@ public final class JayverTitleScreen extends Screen {
     private JvfBackgroundPlayer jvfPlayer;
     private boolean jvfAttempted;
     private Action pressedAction = Action.NONE;
+    private Action pendingAction = Action.NONE;
+    private long pendingAtNs;
+    private int focusedCenterIdx = -1;
     private long lastFrameNs;
     private float openFade;
     private float videoFade;
@@ -167,6 +170,9 @@ public final class JayverTitleScreen extends Screen {
         lastFrameNs = System.nanoTime();
         lastLayoutW = -1;
         accountOpen = false;
+        pressedAction = Action.NONE;
+        pendingAction = Action.NONE;
+        focusedCenterIdx = -1;
         if (minecraft == null) {
             return;
         }
@@ -259,6 +265,12 @@ public final class JayverTitleScreen extends Screen {
 
         double dt = 1.0 / 60.0;
         long nowNs = System.nanoTime();
+        if (pendingAction != Action.NONE && nowNs >= pendingAtNs) {
+            Action target = pendingAction;
+            pendingAction = Action.NONE;
+            pressedAction = Action.NONE;
+            runAction(target);
+        }
         if (slotUpdateNanos != 0L) {
             dt = Math.max(0.0, Math.min(0.25, (nowNs - slotUpdateNanos) / 1.0e9));
         }
@@ -272,20 +284,20 @@ public final class JayverTitleScreen extends Screen {
 
         JayverDisplaySpace.begin(context);
         try {
-            drawButton(context, slotMods, mx, my, dt, fade, fadeTextOffsetY, false);
-            drawButton(context, slotHud, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotMods, mx, my, dt, fade, fadeTextOffsetY, false, false);
+            drawButton(context, slotHud, mx, my, dt, fade, fadeTextOffsetY, false, false);
             drawAccountPill(context, mx, my, dt, fade, fadeTextOffsetY);
-            drawButton(context, slotLang, mx, my, dt, fade, fadeTextOffsetY, false);
-            drawButton(context, slotSettings, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotLang, mx, my, dt, fade, fadeTextOffsetY, false, false);
+            drawButton(context, slotSettings, mx, my, dt, fade, fadeTextOffsetY, false, false);
 
             drawBrandHero(context, fade, fadeTextOffsetY);
 
-            drawButton(context, slotSp, mx, my, dt, fade, fadeTextOffsetY, false);
-            drawButton(context, slotMp, mx, my, dt, fade, fadeTextOffsetY, false);
-            drawButton(context, slotOpt, mx, my, dt, fade, fadeTextOffsetY, false);
-            drawButton(context, slotFourth, mx, my, dt, fade, fadeTextOffsetY, false);
+            drawButton(context, slotSp, mx, my, dt, fade, fadeTextOffsetY, false, focusedCenterIdx == 0);
+            drawButton(context, slotMp, mx, my, dt, fade, fadeTextOffsetY, false, focusedCenterIdx == 1);
+            drawButton(context, slotOpt, mx, my, dt, fade, fadeTextOffsetY, false, focusedCenterIdx == 2);
+            drawButton(context, slotFourth, mx, my, dt, fade, fadeTextOffsetY, false, focusedCenterIdx == 3);
 
-            drawButton(context, slotQuit, mx, my, dt, fade, fadeTextOffsetY, true);
+            drawButton(context, slotQuit, mx, my, dt, fade, fadeTextOffsetY, true, false);
             int capColor = scaleAlpha(CAPTION_COLOR, fade);
             if ((capColor >>> 24) > 2) {
                 JayverFx.text(context, Theme.textRenderer(), CAPTION_COMP,
@@ -303,23 +315,26 @@ public final class JayverTitleScreen extends Screen {
 
     private void drawAccountPill(GuiGraphicsExtractor context, int mouseX, int mouseY,
                                  double dt, float fade, int yOff) {
-        boolean hover = slotAccount.contains(mouseX, mouseY);
+        boolean hover = slotAccount.contains(mouseX, mouseY) || accountOpen;
         slotAccount.hoverT = approach(slotAccount.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
         slotAccount.pressT = approach(slotAccount.pressT, pressedAction == Action.ACCOUNT ? 1.0f : 0.0f,
                 dt, MotionState.PRESS_TAU_SEC);
         int y = slotAccount.y + yOff;
         JayverFx.tactileButton(context, slotAccount.x, y, slotAccount.w, slotAccount.h,
                 UI_BTN_RADIUS, slotAccount.hoverT, slotAccount.pressT, fade);
+        JayverFx.pushPressTransform(context, slotAccount.x, y, slotAccount.w, slotAccount.h, slotAccount.pressT);
         if (fade > 0.15f) {
             PlayerAvatarCache.draw(context, minecraft,
                     slotAccount.x + accountPadL, y + (slotAccount.h - headSize) / 2, headSize);
         }
-        int nameColor = scaleAlpha(Ease.lerpColor(ACCOUNT_TEXT, BTN_TEXT_HOVER, slotAccount.hoverT), fade);
+        int nameColor = scaleAlpha(Ease.lerpColor(
+                Ease.lerpColor(ACCOUNT_TEXT, BTN_TEXT_HOVER, slotAccount.hoverT), 0xFFC5CCD8, slotAccount.pressT), fade);
         if ((nameColor >>> 24) > 2) {
             float textY = y + (slotAccount.h - 8.0f * UI_TEXT_SCALE) * 0.5f;
             JayverFx.text(context, Theme.textRenderer(), shownUserComp,
                     slotAccount.x + accountPadL + headSize + accountHeadGap, textY, UI_TEXT_SCALE, nameColor);
         }
+        JayverFx.popPressTransform(context);
     }
 
     private void drawAccountDropdown(GuiGraphicsExtractor context, float fade) {
@@ -327,6 +342,8 @@ public final class JayverTitleScreen extends Screen {
                 12.0F, 14.0F, scaleAlpha(0x88000000, fade));
         JayverFx.card(context, accountPopupX, accountPopupY, accountPopupW, accountPopupH,
                 12.0F, scaleAlpha(0xEE0B0D12, fade), scaleAlpha(0x2EFFFFFF, fade));
+        JayverFx.topSpecular(context, accountPopupX, accountPopupY, accountPopupW, 12.0F,
+                scaleAlpha(0x20FFFFFF, fade));
         JayverFx.text(context, Theme.textRenderer(), shownUserComp,
                 accountPopupX + 18, accountPopupY + 16, 1.55f, scaleAlpha(Theme.TEXT_PRIMARY, fade));
         JayverFx.text(context, Theme.textRenderer(), LBL_ACCOUNT_SIGNED_IN,
@@ -376,11 +393,11 @@ public final class JayverTitleScreen extends Screen {
     }
 
     private void drawButton(GuiGraphicsExtractor context, ButtonSlot slot, int mouseX, int mouseY,
-                            double dt, float fade, int yOff, boolean mutedQuit) {
+                            double dt, float fade, int yOff, boolean mutedQuit, boolean kbFocused) {
         if (!slot.active) {
             return;
         }
-        boolean hover = slot.contains(mouseX, mouseY);
+        boolean hover = slot.contains(mouseX, mouseY) || kbFocused;
         slot.hoverT = approach(slot.hoverT, hover ? 1.0f : 0.0f, dt, MotionState.HOVER_TAU_SEC);
         slot.pressT = approach(slot.pressT, pressedAction == slot.action ? 1.0f : 0.0f,
                 dt, MotionState.PRESS_TAU_SEC);
@@ -388,14 +405,21 @@ public final class JayverTitleScreen extends Screen {
         int y = slot.y + yOff;
         JayverFx.tactileButton(context, slot.x, y, slot.w, slot.h,
                 UI_BTN_RADIUS, slot.hoverT, slot.pressT, fade);
+        if (kbFocused && fade > 0.2f) {
+            JayverFx.roundedGradientBorder(context, slot.x - 1, y - 1, slot.w + 2, slot.h + 2,
+                    UI_BTN_RADIUS + 1.0f, 1, scaleAlpha(0x8834D399, fade), scaleAlpha(0x4434D399, fade));
+        }
 
-        int iconColor = scaleAlpha(Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), fade);
+        int iconColor = scaleAlpha(Ease.lerpColor(
+                Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), 0xFFB0B8C8, slot.pressT), fade);
         if ((iconColor >>> 24) <= 2) {
             return;
         }
+        JayverFx.pushPressTransform(context, slot.x, y, slot.w, slot.h, slot.pressT);
         if (slot.label == null) {
             JayverFx.iconScaledCentered(context, slot.icon, slot.x, y, slot.w, slot.h,
                     UI_ICON_SCALE, false, iconColor);
+            JayverFx.popPressTransform(context);
             return;
         }
         float gap = 10.0f;
@@ -406,9 +430,12 @@ public final class JayverTitleScreen extends Screen {
         float iconY = JayverFx.iconCenterY(y, slot.h, UI_ICON_SCALE);
         float textY = JayverFx.uiCenterY(y, slot.h, UI_TEXT_SCALE);
         JayverFx.text(context, Theme.textRenderer(), slot.icon, startX, iconY, UI_ICON_SCALE, iconColor);
-        int textColor = scaleAlpha(Ease.lerpColor(mutedQuit ? QUIT_IDLE : BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), fade);
+        int textColor = scaleAlpha(Ease.lerpColor(
+                Ease.lerpColor(mutedQuit ? QUIT_IDLE : BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT),
+                0xFFC5CCD8, slot.pressT), fade);
         JayverFx.text(context, Theme.textRenderer(), slot.label, startX + iconDrawW + gap, textY,
                 UI_TEXT_SCALE, textColor);
+        JayverFx.popPressTransform(context);
     }
 
     // ------------------------------------------------------------------
@@ -622,6 +649,7 @@ public final class JayverTitleScreen extends Screen {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return super.mouseClicked(event, doubleClick);
         }
+        focusedCenterIdx = -1;
         double mx = JayverDisplaySpace.mouseX(event.x());
         double my = JayverDisplaySpace.mouseY(event.y());
         if (accountOpen) {
@@ -637,7 +665,14 @@ public final class JayverTitleScreen extends Screen {
             ButtonSlot slot = allSlots[i];
             if (slot.contains(mx, my)) {
                 pressedAction = slot.action;
-                runAction(slot.action);
+                slot.pressT = Math.max(slot.pressT, 0.85f);
+                JayverFx.playClick();
+                if (slot.action == Action.ACCOUNT) {
+                    runAction(slot.action);
+                } else {
+                    pendingAction = slot.action;
+                    pendingAtNs = System.nanoTime() + 55_000_000L;
+                }
                 return true;
             }
         }
@@ -650,12 +685,33 @@ public final class JayverTitleScreen extends Screen {
             accountOpen = false;
             return true;
         }
+        if (!accountOpen && event.key() == InputConstants.KEY_TAB) {
+            focusedCenterIdx = (focusedCenterIdx + 1) % 4;
+            return true;
+        }
+        if (!accountOpen && focusedCenterIdx >= 0
+                && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_SPACE)) {
+            ButtonSlot target = switch (focusedCenterIdx) {
+                case 0 -> slotSp;
+                case 1 -> slotMp;
+                case 2 -> slotOpt;
+                default -> slotFourth;
+            };
+            pressedAction = target.action;
+            target.pressT = 0.85f;
+            JayverFx.playClick();
+            pendingAction = target.action;
+            pendingAtNs = System.nanoTime() + 55_000_000L;
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        pressedAction = Action.NONE;
+        if (pendingAction == Action.NONE) {
+            pressedAction = Action.NONE;
+        }
         return super.mouseReleased(event);
     }
 

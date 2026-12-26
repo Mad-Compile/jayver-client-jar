@@ -20,7 +20,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Distance fast-reject and async voxel-DDA occlusion culling for block entities (MC 26.3).
+ * Distance fast-reject, behind-camera fast-reject, and async voxel-DDA
+ * occlusion culling for block entities (MC 26.3).
  * Never culls {@link BeaconBlockEntity} or any block entity whose renderer returns
  * {@code true} from {@link BlockEntityRenderer#shouldRenderOffScreen()}.
  */
@@ -50,7 +51,7 @@ public abstract class BlockEntityRenderDispatcherMixin {
             return;
         }
         if (blockEntity instanceof BeaconBlockEntity) {
-            return; // Keep sky beams visible even when base block is occluded or distant.
+            return;
         }
         BlockEntityRenderer<E, S> renderer = this.getRenderer(blockEntity);
         if (renderer == null || renderer.shouldRenderOffScreen()) {
@@ -59,9 +60,12 @@ public abstract class BlockEntityRenderDispatcherMixin {
         BlockPos pos = blockEntity.getBlockPos();
         Vec3 cam = this.cameraPos;
         if (cam != null) {
-            double dx = (pos.getX() + 0.5) - cam.x;
-            double dy = (pos.getY() + 0.5) - cam.y;
-            double dz = (pos.getZ() + 0.5) - cam.z;
+            double bx = pos.getX() + 0.5;
+            double by = pos.getY() + 0.5;
+            double bz = pos.getZ() + 0.5;
+            double dx = bx - cam.x;
+            double dy = by - cam.y;
+            double dz = bz - cam.z;
             double distSq = dx * dx + dy * dy + dz * dz;
             if (distSq <= 16.0) {
                 return;
@@ -70,6 +74,14 @@ public abstract class BlockEntityRenderDispatcherMixin {
                 perf.markBlockEntityCulled();
                 cir.setReturnValue(null);
                 return;
+            }
+            if (perf.hasCamera && distSq > 144.0) {
+                double dot = dx * perf.camLookX + dy * perf.camLookY + dz * perf.camLookZ;
+                if (dot < -0.30 * Math.sqrt(distSq)) {
+                    perf.markBlockEntityCulled();
+                    cir.setReturnValue(null);
+                    return;
+                }
             }
         }
         OcclusionCuller culler = OcclusionCuller.instance();

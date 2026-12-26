@@ -2,12 +2,11 @@ package dev.jayver.client.fabric26.mixin;
 
 import dev.jayver.client.fabric26.JayverClient26Mod;
 import dev.jayver.client.fabric26.JayverClientState;
-import net.minecraft.client.Minecraft;
+import dev.jayver.client.fabric26.perf.RenderPerfState;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,13 +18,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Queue;
 
 /**
- * Priority-based particle budget, ambient distance culling, and storm/debris
- * optimizer (MC 26.3). Always preserves PvP combat feedback particles.
+ * Priority-based particle budget, behind-camera culling (&gt; 6m for non-combat
+ * particles), and ambient distance culling (MC 26.3).
+ *
+ * <p>Always preserves PvP combat feedback: {@code CRIT}, {@code ENCHANTED_HIT},
+ * {@code DAMAGE_INDICATOR}, {@code SWEEP_ATTACK}, {@code EXPLOSION},
+ * {@code EXPLOSION_EMITTER}, {@code TOTEM_OF_UNDYING}, {@code FLASH}, and
+ * potion/effect ({@code ENTITY_EFFECT}) particles.</p>
  */
 @Mixin(ParticleEngine.class)
 public abstract class ParticleEngineMixin {
 
     @Unique private static final double JAYVER_RAIN_CULL_DIST_SQ = 48.0 * 48.0;
+    @Unique private static final double JAYVER_BEHIND_CAM_MIN_DIST_SQ = 36.0; // 6 blocks
+    @Unique private static final double JAYVER_BEHIND_CAM_DOT = -0.15;
     @Unique private static final int JAYVER_SOFT_QUEUE_CAP = 2048;
     @Unique private static final int JAYVER_HARD_QUEUE_CAP = 4096;
 
@@ -41,20 +47,28 @@ public abstract class ParticleEngineMixin {
             return;
         }
         JayverClientState state = JayverClient26Mod.state();
+        RenderPerfState perf = state != null ? state.perf() : null;
         var type = options.getType();
         boolean combatEssential = jayver$isCombatEssential(type);
 
-        int softCap = state != null ? state.perf().activeParticleCap : JAYVER_SOFT_QUEUE_CAP;
+        int softCap = perf != null ? perf.activeParticleCap : JAYVER_SOFT_QUEUE_CAP;
         int hardCap = Math.max(softCap + 512, JAYVER_HARD_QUEUE_CAP);
         int queued = this.particlesToAdd.size();
         if (queued >= hardCap) {
-            if (state != null) state.perf().markParticleCulled();
+            if (perf != null) perf.markParticleCulled();
             cir.setReturnValue(null);
             return;
         }
 
-        if (state != null && state.perf().blockBreakParticleCull && type == ParticleTypes.BLOCK) {
-            state.perf().markParticleCulled();
+        if (perf != null && perf.blockBreakParticleCull && type == ParticleTypes.BLOCK) {
+            perf.markParticleCulled();
+            cir.setReturnValue(null);
+            return;
+        }
+
+        // Fast behind-camera reject for non-combat particles beyond 6 blocks using cached camera pose.
+        if (!combatEssential && perf != null && perf.isBehindCamera(x, y, z, JAYVER_BEHIND_CAM_MIN_DIST_SQ, JAYVER_BEHIND_CAM_DOT)) {
+            perf.markParticleCulled();
             cir.setReturnValue(null);
             return;
         }
@@ -62,18 +76,17 @@ public abstract class ParticleEngineMixin {
         boolean isRain = type == ParticleTypes.RAIN || type == ParticleTypes.SPLASH;
         if (isRain) {
             if (state != null && state.config().client.reduceRainParticles && type == ParticleTypes.RAIN) {
-                state.perf().markParticleCulled();
+                perf.markParticleCulled();
                 cir.setReturnValue(null);
                 return;
             }
-            Minecraft mc = Minecraft.getInstance();
-            if (mc != null && mc.gameRenderer != null) {
-                Vec3 cam = mc.gameRenderer.mainCamera().position();
-                double dx = x - cam.x;
-                double dy = y - cam.y;
-                double dz = z - cam.z;
-                if (dx * dx + dy * dy + dz * dz > JAYVER_RAIN_CULL_DIST_SQ) {
-                    if (state != null) state.perf().markParticleCulled();
+            if (perf != null && perf.hasCamera) {
+                double dx = x - perf.camX;
+                double dy = y - perf.camY;
+                double dz = z - perf.camZ;
+                double maxRainSq = perf.fastWeather ? 20.0 * 20.0 : JAYVER_RAIN_CULL_DIST_SQ;
+                if (dx * dx + dy * dy + dz * dz > maxRainSq) {
+                    perf.markParticleCulled();
                     cir.setReturnValue(null);
                     return;
                 }
@@ -82,22 +95,17 @@ public abstract class ParticleEngineMixin {
 
         if (!combatEssential) {
             if (queued >= softCap) {
-                if (state != null) state.perf().markParticleCulled();
+                if (perf != null) perf.markParticleCulled();
                 cir.setReturnValue(null);
                 return;
             }
-            if (state != null && jayver$isAmbient(type)) {
-                double maxDistSq = state.perf().ambientParticleDistSq;
-                Minecraft mc = Minecraft.getInstance();
-                if (mc != null && mc.gameRenderer != null) {
-                    Vec3 cam = mc.gameRenderer.mainCamera().position();
-                    double dx = x - cam.x;
-                    double dy = y - cam.y;
-                    double dz = z - cam.z;
-                    if (dx * dx + dy * dy + dz * dz > maxDistSq) {
-                        state.perf().markParticleCulled();
-                        cir.setReturnValue(null);
-                    }
+            if (perf != null && perf.hasCamera && jayver$isAmbient(type)) {
+                double dx = x - perf.camX;
+                double dy = y - perf.camY;
+                double dz = z - perf.camZ;
+                if (dx * dx + dy * dy + dz * dz > perf.ambientParticleDistSq) {
+                    perf.markParticleCulled();
+                    cir.setReturnValue(null);
                 }
             }
         }
@@ -112,7 +120,8 @@ public abstract class ParticleEngineMixin {
                 || type == ParticleTypes.DAMAGE_INDICATOR
                 || type == ParticleTypes.EXPLOSION
                 || type == ParticleTypes.EXPLOSION_EMITTER
-                || type == ParticleTypes.FLASH;
+                || type == ParticleTypes.FLASH
+                || type == ParticleTypes.ENTITY_EFFECT;
     }
 
     @Unique
@@ -121,6 +130,7 @@ public abstract class ParticleEngineMixin {
                 || type == ParticleTypes.CAMPFIRE_SIGNAL_SMOKE
                 || type == ParticleTypes.SMOKE
                 || type == ParticleTypes.LARGE_SMOKE
+                || type == ParticleTypes.PORTAL
                 || type == ParticleTypes.MYCELIUM
                 || type == ParticleTypes.ASH
                 || type == ParticleTypes.WHITE_ASH
@@ -129,9 +139,9 @@ public abstract class ParticleEngineMixin {
                 || type == ParticleTypes.SPORE_BLOSSOM_AIR
                 || type == ParticleTypes.FALLING_SPORE_BLOSSOM
                 || type == ParticleTypes.CHERRY_LEAVES
-                || type == ParticleTypes.ENTITY_EFFECT
                 || type == ParticleTypes.BUBBLE
                 || type == ParticleTypes.DRIPPING_WATER
-                || type == ParticleTypes.DRIPPING_LAVA;
+                || type == ParticleTypes.DRIPPING_LAVA
+                || type == ParticleTypes.SPLASH;
     }
 }

@@ -10,10 +10,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.sounds.SoundEvents;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -519,6 +521,39 @@ public final class JayverFx {
         tactileButton(ctx, x, y, w, h, radiusLogical, hoverT, pressT, 1.0f);
     }
 
+    public static final float BUTTON_PRESS_SCALE_DELTA = 0.028f; // 1.0 -> 0.972
+    public static final float BUTTON_PRESS_Y_LOGICAL = 1.25f;
+
+    /** Plays vanilla UI button click audio safely across all Jayver screens. */
+    public static void playClick() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getSoundManager() != null) {
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        }
+    }
+
+    /**
+     * Applies matching physical inward scale ({@code 1.0 -> 0.972}) and subtle
+     * Y-depress so button icons and text move in lockstep with {@link #tactileButton}.
+     */
+    public static void pushPressTransform(GuiGraphicsExtractor ctx, float x, float y, float w, float h, float pressT) {
+        float pt = Math.max(0.0f, Math.min(1.0f, pressT));
+        var m = ctx.pose();
+        m.pushMatrix();
+        if (pt > 0.002f) {
+            float ps = 1.0f - BUTTON_PRESS_SCALE_DELTA * pt;
+            float cx = x + w * 0.5f;
+            float cy = y + h * 0.5f;
+            m.translate(cx, cy + BUTTON_PRESS_Y_LOGICAL * pt);
+            m.scale(ps, ps);
+            m.translate(-cx, -cy);
+        }
+    }
+
+    public static void popPressTransform(GuiGraphicsExtractor ctx) {
+        ctx.pose().popMatrix();
+    }
+
     /** {@link #tactileButton} with overall {@code alphaMul} for screen open fade-in. */
     public static void tactileButton(GuiGraphicsExtractor ctx, float x, float y, float w, float h,
                                      float radiusLogical, float hoverT, float pressT, float alphaMul) {
@@ -530,34 +565,41 @@ public final class JayverFx {
         float scale = activeScale(ctx, gui);
         float tx = activeTx(ctx, gui);
         float ty = activeTy(ctx, gui);
-        int rx = pxAt(x, tx, scale);
-        int ry = pxAt(y, ty, scale);
-        int rw = Math.max(4, pxAt(x + w, tx, scale) - rx);
-        int rh = Math.max(4, pxAt(y + h, ty, scale) - ry);
-        int r = Math.max(2, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
-        int stroke = hairStroke(scale);
-
         float ht = Math.max(0.0f, Math.min(1.0f, hoverT));
         float pt = Math.max(0.0f, Math.min(1.0f, pressT));
 
-        int shadowAlpha = Math.round((78 + ht * 32 - pt * 28) * am);
+        int baseRx = pxAt(x, tx, scale);
+        int baseRy = pxAt(y, ty, scale);
+        int baseRw = Math.max(4, pxAt(x + w, tx, scale) - baseRx);
+        int baseRh = Math.max(4, pxAt(y + h, ty, scale) - baseRy);
+
+        // Crisp physical press-down (inward scale + subtle Y-depress).
+        float pressScale = 1.0f - BUTTON_PRESS_SCALE_DELTA * pt;
+        int rw = Math.max(4, Math.round(baseRw * pressScale));
+        int rh = Math.max(4, Math.round(baseRh * pressScale));
+        int rx = baseRx + (baseRw - rw) / 2;
+        int ry = baseRy + (baseRh - rh) / 2 + Math.round(BUTTON_PRESS_Y_LOGICAL * pt * scale);
+        int r = Math.max(2, Math.min(px(radiusLogical, scale), Math.min(rw / 2, rh / 2)));
+        int stroke = hairStroke(scale);
+
+        int shadowAlpha = Math.round((82 + ht * 34 - pt * 46) * am);
         // Fixed spread per radius/scale: zero mid-click NativeImage uploads.
         int sp = Math.max(2, px(BUTTON_SHADOW_SPREAD_LOGICAL, scale));
-        int fill = Ease.lerpColor(0xBC0C0F15, 0xD8171E2A, ht);
-        fill = Ease.lerpColor(fill, 0xE810151E, pt);
+        int fill = Ease.lerpColor(0xBC0C0F15, 0xD818202D, ht);
+        fill = Ease.lerpColor(fill, 0xF0090C12, pt);
         fill = scaleAlpha(fill, am);
 
-        int topBorder = Ease.lerpColor(0x30FFFFFF, 0x62FFFFFF, ht);
-        topBorder = Ease.lerpColor(topBorder, 0x3AFFFFFF, pt);
+        int topBorder = Ease.lerpColor(0x30FFFFFF, 0x68FFFFFF, ht);
+        topBorder = Ease.lerpColor(topBorder, 0x26FFFFFF, pt);
         topBorder = scaleAlpha(topBorder, am);
-        int botBorder = Ease.lerpColor(0x10FFFFFF, 0x24FFFFFF, ht);
-        botBorder = Ease.lerpColor(botBorder, 0x10FFFFFF, pt);
+        int botBorder = Ease.lerpColor(0x12FFFFFF, 0x26FFFFFF, ht);
+        botBorder = Ease.lerpColor(botBorder, 0x18FFFFFF, pt);
         botBorder = scaleAlpha(botBorder, am);
 
         enterPhysical(ctx, gui);
 
-        // 1. Soft 9-slice drop shadow (animate alpha + 1px Y-offset only).
-        int syOff = Math.max(0, Math.round(scale - pt * Math.min(1.0f, scale)));
+        // 1. Soft 9-slice drop shadow (sinks closer and dims cleanly on press).
+        int syOff = Math.max(0, Math.round((1.5f - pt * 1.25f) * scale));
         if (shadowAlpha > 0) {
             blit9Slice(ctx, shadowTex(r, sp), (r + sp) * 2 + 2, r + sp,
                     Math.min(r + sp, Math.min((rw + sp * 2) / 2, (rh + sp * 2) / 2)),
@@ -567,8 +609,8 @@ public final class JayverFx {
         // 2. Anti-aliased rounded fill (consolidated 3-rect interior + 4 corners).
         drawFilledPhysical(ctx, rx, ry, rw, rh, r, fill);
 
-        // 3. Subtle top-to-bottom gradient hairline border + top inner specular sheen.
-        int sheenAlpha = Math.round((14 + ht * 16 - pt * 8) * am);
+        // 3. Top-to-bottom gradient hairline border + top inner specular sheen (dims when depressed).
+        int sheenAlpha = Math.round((16 + ht * 18) * (1.0f - 0.72f * pt) * am);
         drawGradientRingPhysical(ctx, rx, ry, rw, rh, r, stroke, topBorder, botBorder);
         int sheenW = rw - r * 2;
         if (sheenW > 2 && sheenAlpha > 0) {

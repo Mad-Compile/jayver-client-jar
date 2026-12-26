@@ -237,6 +237,14 @@ public final class JayverOverlayScreen extends Screen {
     private final float[] catHover = new float[7];
     private final float[] railHover = new float[4];
 
+    // Live 4 Hz zero-allocation FPS Boost diagnostics pill.
+    private long lastPerfLabelMs;
+    private int lastCulledE = -1, lastCulledBe = -1, lastCulledP = -1;
+    private boolean lastPerfStab;
+    private String lastPerfPreset = "";
+    private Component perfBadgeComp = Theme.uiSmall("Competitive");
+    private int perfBadgeW;
+
     // Smooth motion state.
     private float openFade;
     private float subViewFade = 1.0f;
@@ -722,6 +730,12 @@ public final class JayverOverlayScreen extends Screen {
         int tileW = (viewW - (cols - 1) * tileGap) / cols;
         int contentH;
 
+        int perfBannerH = 0;
+        if (filterCategory == ModuleCategory.PERFORMANCE && searchQuery.isEmpty()) {
+            perfBannerH = 22;
+            drawPerfDiagnosticsPill(ctx, state, viewX, viewY - (int) Math.round(scrollY), viewW, 18);
+        }
+
         if (filterCategory == ModuleCategory.HUD) {
             int idx = 0;
             int y = viewY - (int) Math.round(scrollY);
@@ -742,7 +756,7 @@ public final class JayverOverlayScreen extends Screen {
             fillFilteredModules(state);
             int total = filteredBuf.size();
             int rows = (total + cols - 1) / cols;
-            int y = viewY - (int) Math.round(scrollY);
+            int y = viewY + perfBannerH - (int) Math.round(scrollY);
             for (int i = 0; i < total; i++) {
                 ClientModule mod = filteredBuf.get(i);
                 int col = i % cols;
@@ -756,7 +770,7 @@ public final class JayverOverlayScreen extends Screen {
             if (total == 0) {
                 Theme.ui(ctx, LBL_EMPTY, viewX + (viewW - wEmpty) / 2, viewY + 28, Theme.TEXT_MUTED);
             }
-            contentH = rows * tileH + Math.max(0, rows - 1) * tileGap + 10;
+            contentH = perfBannerH + rows * tileH + Math.max(0, rows - 1) * tileGap + 10;
         }
 
         maxScroll = Math.max(0, contentH - clipH);
@@ -977,7 +991,8 @@ public final class JayverOverlayScreen extends Screen {
 
         JayverFx.shadow(ctx, dockX, dockY, dockW, DOCK_H, 7.0f, 8.0f, 0x60000000);
         JayverFx.hudGlassCustom(ctx, dockX, dockY, dockW, DOCK_H, 7.0f,
-                0xF211141B, 0x26FFFFFF, 0x10FFFFFF);
+                0xF211141B, 0x28FFFFFF, 0x10FFFFFF);
+        JayverFx.topSpecular(ctx, dockX, dockY, dockW, 7.0f, 0x1CFFFFFF);
 
         int ph = DOCK_H - pad * 2;
         int py = dockY + pad;
@@ -1789,6 +1804,7 @@ public final class JayverOverlayScreen extends Screen {
 
         if (isSearchVisible() && searchBox != null) {
             if (!searchQuery.isEmpty() && inside(mx, my, headerX + headerW - 24, headerY + 4, 22, HEADER_H - 8)) {
+                JayverFx.playClick();
                 searchBox.setValue("");
                 searchBox.moveCursorToEnd(false);
                 targetScrollY = 0;
@@ -1814,6 +1830,7 @@ public final class JayverOverlayScreen extends Screen {
                 continue;
             }
             if (hit.contains(mx, my)) {
+                JayverFx.playClick();
                 hit.action.accept(event);
                 return true;
             }
@@ -1881,6 +1898,7 @@ public final class JayverOverlayScreen extends Screen {
                 }
                 JayverKeybinds.syncFromManager(state.keybinds());
                 state.save();
+                JayverFx.playClick();
             }
             capturingBindId = null;
             return true;
@@ -1895,7 +1913,19 @@ public final class JayverOverlayScreen extends Screen {
             return true;
         }
 
+        if (event.key() == InputConstants.KEY_TAB) {
+            JayverFx.playClick();
+            Section next = switch (section) {
+                case MODS -> Section.KEYBINDS;
+                case KEYBINDS -> Section.SETTINGS;
+                case SETTINGS -> Section.MODS;
+            };
+            switchSection(next);
+            return true;
+        }
+
         if (event.isEscape()) {
+            JayverFx.playClick();
             if (activeModule != null || activeHudWidget != null) {
                 activeModule = null;
                 activeHudWidget = null;
@@ -1913,6 +1943,38 @@ public final class JayverOverlayScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    private void drawPerfDiagnosticsPill(GuiGraphicsExtractor ctx, JayverClientState state,
+                                         int x, int y, int w, int h) {
+        long nowMs = System.currentTimeMillis();
+        var perf = state.perf();
+        String preset = state.fpsBoostModule().isEnabled() ? state.fpsBoostModule().preset() : "Off";
+        boolean stab = perf.fpsStabilizerActive;
+        boolean presetChanged = !preset.equals(lastPerfPreset);
+        if (lastPerfLabelMs == 0L || presetChanged || nowMs - lastPerfLabelMs >= 250L) {
+            lastPerfLabelMs = nowMs;
+            if (presetChanged
+                    || perf.culledEntitiesLastFrame != lastCulledE
+                    || perf.culledBlockEntitiesLastFrame != lastCulledBe
+                    || perf.culledParticlesLastSecond != lastCulledP
+                    || stab != lastPerfStab) {
+                lastPerfPreset = preset;
+                lastCulledE = perf.culledEntitiesLastFrame;
+                lastCulledBe = perf.culledBlockEntitiesLastFrame;
+                lastCulledP = perf.culledParticlesLastSecond;
+                lastPerfStab = stab;
+                String txt = "Preset: " + preset
+                        + "   \u00b7   Culled " + lastCulledE + "E / " + lastCulledBe + "BE / " + lastCulledP + "P/s"
+                        + (lastPerfStab ? "   \u00b7   Stabilizer Active" : "");
+                perfBadgeComp = Theme.uiSmall(txt);
+                perfBadgeW = Theme.textRenderer().width(perfBadgeComp);
+            }
+        }
+        JayverFx.hudGlassCustom(ctx, x, y, w, h, 5.0f, 0xCC0E1419, 0x3634D399, 0x14FFFFFF);
+        Theme.uiSmall(ctx, perfBadgeComp, x + (w - perfBadgeW) / 2,
+                Math.round(JayverFx.uiSmallCenterY(y, h)),
+                state.fpsBoostModule().isEnabled() ? Theme.EMERALD : Theme.TEXT_SECONDARY);
     }
 
     @Override

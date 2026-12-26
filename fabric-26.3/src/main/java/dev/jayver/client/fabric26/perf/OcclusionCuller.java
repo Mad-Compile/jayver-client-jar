@@ -260,7 +260,6 @@ public final class OcclusionCuller {
     }
 
     private void workerLoop(final int myGen) {
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         while (running.get() && workerGen.get() == myGen) {
             try {
                 WorkBuffer work = pendingWork.getAndSet(null);
@@ -276,7 +275,7 @@ public final class OcclusionCuller {
                         return;
                     }
                     int b = i * 6;
-                    if (isBoxOccluded(level, cursor, work.camX, work.camY, work.camZ,
+                    if (isBoxOccluded(level, work.camX, work.camY, work.camZ,
                             work.entBounds[b], work.entBounds[b + 1], work.entBounds[b + 2],
                             work.entBounds[b + 3], work.entBounds[b + 4], work.entBounds[b + 5])) {
                         nextEnt.put(work.entIds[i], true);
@@ -300,7 +299,7 @@ public final class OcclusionCuller {
                         int bx = work.beCoords[c];
                         int by = work.beCoords[c + 1];
                         int bz = work.beCoords[c + 2];
-                        if (isBoxOccluded(level, cursor, work.camX, work.camY, work.camZ,
+                        if (isBoxOccluded(level, work.camX, work.camY, work.camZ,
                                 bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)) {
                             nextBe.put(work.beKeys[i], true);
                         }
@@ -325,23 +324,23 @@ public final class OcclusionCuller {
      * Tests center + 4 corners with Amanatides-Woo 3D voxel DDA. Returns {@code true}
      * only if every sampled ray hits a fully opaque solid block before reaching the box.
      */
-    private static boolean isBoxOccluded(ClientLevel level, BlockPos.MutableBlockPos cursor,
+    private static boolean isBoxOccluded(ClientLevel level,
                                          double cx, double cy, double cz,
                                          double minX, double minY, double minZ,
                                          double maxX, double maxY, double maxZ) {
         double midX = (minX + maxX) * 0.5;
         double midY = (minY + maxY) * 0.5;
         double midZ = (minZ + maxZ) * 0.5;
-        if (!rayBlocked(level, cursor, cx, cy, cz, midX, midY, midZ)) return false;
-        if (!rayBlocked(level, cursor, cx, cy, cz, minX + 0.05, maxY - 0.05, minZ + 0.05)) return false;
-        if (!rayBlocked(level, cursor, cx, cy, cz, maxX - 0.05, maxY - 0.05, maxZ - 0.05)) return false;
-        if (!rayBlocked(level, cursor, cx, cy, cz, minX + 0.05, minY + 0.05, maxZ - 0.05)) return false;
-        if (!rayBlocked(level, cursor, cx, cy, cz, maxX - 0.05, minY + 0.05, minZ + 0.05)) return false;
+        if (!rayBlocked(level, cx, cy, cz, midX, midY, midZ)) return false;
+        if (!rayBlocked(level, cx, cy, cz, minX + 0.05, maxY - 0.05, minZ + 0.05)) return false;
+        if (!rayBlocked(level, cx, cy, cz, maxX - 0.05, maxY - 0.05, maxZ - 0.05)) return false;
+        if (!rayBlocked(level, cx, cy, cz, minX + 0.05, minY + 0.05, maxZ - 0.05)) return false;
+        if (!rayBlocked(level, cx, cy, cz, maxX - 0.05, minY + 0.05, minZ + 0.05)) return false;
         return true;
     }
 
-    /** Fast Amanatides-Woo 3D voxel DDA traversal. */
-    private static boolean rayBlocked(ClientLevel level, BlockPos.MutableBlockPos cursor,
+    /** Fast Amanatides-Woo 3D voxel DDA traversal (zero BlockPos/Vec3 allocations). */
+    private static boolean rayBlocked(ClientLevel level,
                                       double x0, double y0, double z0,
                                       double x1, double y1, double z1) {
         double dx = x1 - x0;
@@ -370,7 +369,11 @@ public final class OcclusionCuller {
         var chunkSource = level.getChunkSource();
         int lastCx = Integer.MIN_VALUE;
         int lastCz = Integer.MIN_VALUE;
+        int lastSecY = Integer.MIN_VALUE;
         LevelChunk cachedChunk = null;
+        net.minecraft.world.level.chunk.LevelChunkSection[] cachedSections = null;
+        net.minecraft.world.level.chunk.LevelChunkSection cachedSection = null;
+        boolean cachedSectionEmpty = true;
 
         for (int step = 0; step < MAX_DDA_STEPS; step++) {
             if (x == tx && y == ty && z == tz) {
@@ -382,15 +385,30 @@ public final class OcclusionCuller {
                 if (cx != lastCx || cz != lastCz) {
                     lastCx = cx;
                     lastCz = cz;
+                    lastSecY = Integer.MIN_VALUE;
                     cachedChunk = chunkSource.getChunkNow(cx, cz);
+                    cachedSections = cachedChunk != null ? cachedChunk.getSections() : null;
                 }
-                if (cachedChunk == null) {
+                if (cachedChunk == null || cachedSections == null) {
                     return false;
                 }
-                cursor.set(x, y, z);
-                BlockState state = cachedChunk.getBlockState(cursor);
-                if (!state.isAir() && state.canOcclude() && state.isSolidRender()) {
-                    return true;
+                int secY = y >> 4;
+                if (secY != lastSecY) {
+                    lastSecY = secY;
+                    int secIdx = cachedChunk.getSectionIndexFromSectionY(secY);
+                    if (secIdx < 0 || secIdx >= cachedSections.length) {
+                        cachedSection = null;
+                        cachedSectionEmpty = true;
+                    } else {
+                        cachedSection = cachedSections[secIdx];
+                        cachedSectionEmpty = cachedSection == null || cachedSection.hasOnlyAir();
+                    }
+                }
+                if (!cachedSectionEmpty) {
+                    BlockState state = cachedSection.getBlockState(x & 15, y & 15, z & 15);
+                    if (!state.isAir() && state.canOcclude() && state.isSolidRender()) {
+                        return true;
+                    }
                 }
             }
             if (tMaxX < tMaxY) {

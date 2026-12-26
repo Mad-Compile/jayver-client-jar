@@ -206,6 +206,7 @@ public final class JayverHudEditorScreen extends Screen {
             JayverFx.shadow(context, pillX, pillY, pillW, pillH, 11.0f, 8.0f, scaleAlpha(0x66000000, fade));
             JayverFx.hudGlassCustom(context, pillX, pillY, pillW, pillH, 11.0f,
                     scaleAlpha(0xEC0C0F15, fade), scaleAlpha(0x2EFFFFFF, fade), scaleAlpha(0x12FFFFFF, fade));
+            JayverFx.topSpecular(context, pillX, pillY, pillW, 11.0f, scaleAlpha(0x20FFFFFF, fade));
             Theme.brand(context, TITLE_COMP, pillX + 14,
                     Math.round(JayverFx.uiCenterY(pillY, pillH)) + 1, scaleAlpha(Theme.TEXT_PRIMARY, fade));
 
@@ -312,6 +313,12 @@ public final class JayverHudEditorScreen extends Screen {
         Theme.ui(ctx, label, sx + iconW + gap, Math.round(JayverFx.uiCenterY(y, h)), fg);
     }
 
+    private String cachedDragTag = "";
+    private int cachedDragTagW;
+    private int lastDragX = Integer.MIN_VALUE;
+    private int lastDragY = Integer.MIN_VALUE;
+    private String lastDragId = "";
+
     private void drawWidget(GuiGraphicsExtractor context, JayverClientState state,
                             HudWidget widget, int mouseX, int mouseY) {
         int px = widget.pixelX(width);
@@ -320,6 +327,7 @@ public final class JayverHudEditorScreen extends Screen {
         int ph = (int) Math.ceil(widget.scaledHeight());
         boolean hidden = !widget.isVisible();
         boolean selected = widget.id().equals(selectedId);
+        boolean isDragging = widget == dragging;
         boolean hover = inside(mouseX, mouseY, px, py, pw, ph);
 
         state.hudRenderer().renderPreview(context, minecraft, state, widget, width, height);
@@ -337,10 +345,26 @@ public final class JayverHudEditorScreen extends Screen {
         }
 
         if (selected || hover || hidden) {
-            String tag = hidden
-                    ? widget.label() + " (hidden)"
-                    : widget.label() + "  " + Math.round(widget.scale() * 100) + "%";
-            int tw = Theme.uiWidth(tag) + 8;
+            String tag;
+            int tw;
+            if (isDragging) {
+                if (px != lastDragX || py != lastDragY || !widget.id().equals(lastDragId)) {
+                    lastDragX = px;
+                    lastDragY = py;
+                    lastDragId = widget.id();
+                    String horiz = px < width / 3 ? "Left" : (px + pw > (width * 2) / 3 ? "Right" : "Center");
+                    String vert = py < height / 3 ? "Top" : (py + ph > (height * 2) / 3 ? "Bottom" : "Mid");
+                    cachedDragTag = px + ", " + py + "  \u00b7  " + vert + "-" + horiz;
+                    cachedDragTagW = Theme.uiWidth(cachedDragTag) + 8;
+                }
+                tag = cachedDragTag;
+                tw = cachedDragTagW;
+            } else {
+                tag = hidden
+                        ? widget.label() + " (hidden)"
+                        : widget.label() + "  " + Math.round(widget.scale() * 100) + "%";
+                tw = Theme.uiWidth(tag) + 8;
+            }
             int tagX = Math.max(2, Math.min(width - tw - 2, px));
             int tagY = py >= 15 ? py - 14 : py + ph + 3;
             JayverFx.roundedFill(context, tagX, tagY, tw, 12, 3.5f, 0xEE0B0E14);
@@ -401,10 +425,12 @@ public final class JayverHudEditorScreen extends Screen {
         if (inside(nmx, nmy, barX, barY, barW, BAR_H)) {
             if (left) {
                 if (inside(nmx, nmy, doneX, doneY, DONE_BTN_W, BAR_BTN_H)) {
+                    JayverFx.playClick();
                     onClose();
                     return true;
                 }
                 if (inside(nmx, nmy, resetX, resetY, RESET_BTN_W, BAR_BTN_H)) {
+                    JayverFx.playClick();
                     resetLayout();
                     return true;
                 }
@@ -418,15 +444,18 @@ public final class JayverHudEditorScreen extends Screen {
             // Selected inspector pill (normalized coordinates).
             if (inside(nmx, nmy, insX, insY, INSPECTOR_W, INSPECTOR_H)) {
                 if (inside(nmx, nmy, insX + 150, insY + 5, 56, 18)) {
+                    JayverFx.playClick();
                     selected.setVisible(!selected.isVisible());
                     return true;
                 }
                 if (inside(nmx, nmy, insX + 210, insY + 5, 18, 18)) {
+                    JayverFx.playClick();
                     selected.adjustScale(-1);
                     selected.clampToScreen(width, height);
                     return true;
                 }
                 if (inside(nmx, nmy, insX + 232, insY + 5, 18, 18)) {
+                    JayverFx.playClick();
                     selected.adjustScale(1);
                     selected.clampToScreen(width, height);
                     return true;
@@ -472,10 +501,12 @@ public final class JayverHudEditorScreen extends Screen {
             }
             if (hit != null) {
                 if (right) {
+                    JayverFx.playClick();
                     hit.setVisible(!hit.isVisible());
                     return true;
                 }
                 if (left) {
+                    JayverFx.playClick();
                     selectedId = hit.id();
                     dragging = hit;
                     resizing = null;

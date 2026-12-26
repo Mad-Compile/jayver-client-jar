@@ -119,10 +119,14 @@ public final class JayverClientState {
     private final WaypointsModule waypointsModule;
     private final ScreenshotPlusModule screenshotPlusModule;
 
+    private static final long SNAPSHOT_INTERVAL_NANOS = 250_000_000L; // 4 Hz real telemetry refresh
+
     private final RenderPerfState perf = new RenderPerfState();
     private final HudRenderer hudRenderer = new HudRenderer();
     private JayverIpcClient ipc;
 
+    private volatile TelemetrySnapshot cachedSnapshot = TelemetrySnapshot.EMPTY;
+    private long lastSnapshotNanos;
     private long lastFrameNanos;
     private long lastFrameSampleMs;
     private long noticeUntilMs;
@@ -343,7 +347,16 @@ public final class JayverClientState {
             telemetry.recordFrame(now - lastFrameNanos);
         }
         lastFrameNanos = now;
+        if (lastSnapshotNanos == 0L || (now - lastSnapshotNanos) >= SNAPSHOT_INTERVAL_NANOS) {
+            lastSnapshotNanos = now;
+            cachedSnapshot = telemetry.snapshot();
+        }
         perf.beginFrame();
+    }
+
+    /** Returns the latest real telemetry snapshot, refreshed at 4 Hz (every 250 ms). */
+    public TelemetrySnapshot cachedSnapshot() {
+        return cachedSnapshot;
     }
 
     public void renderHud(GuiGraphicsExtractor context, Minecraft client) {
@@ -359,6 +372,7 @@ public final class JayverClientState {
     }
 
     public void onJoinServer(String serverAddress) {
+        dev.jayver.client.fabric26.screen.JvfBackgroundPlayer.closeActive();
         fairPlay.onJoin(serverAddress);
         combat.clear();
         chatTabQolModule.resetRepeats();
@@ -450,7 +464,7 @@ public final class JayverClientState {
         }
         lastFrameSampleMs = now;
 
-        TelemetrySnapshot snapshot = telemetry.snapshot();
+        TelemetrySnapshot snapshot = cachedSnapshot;
         ServerData info = client.getCurrentServer();
         String dimension = null;
         if (client.level != null) {

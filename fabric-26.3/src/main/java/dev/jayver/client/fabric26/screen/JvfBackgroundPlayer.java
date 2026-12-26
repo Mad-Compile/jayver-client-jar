@@ -70,15 +70,30 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
     private long pixelAddress;
     private boolean closed;
 
+    private static final java.util.concurrent.atomic.AtomicReference<JvfBackgroundPlayer> ACTIVE =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
     private JvfBackgroundPlayer(Resource resource, TextureManager textureManager, Identifier textureId) {
         this.resource = resource;
         this.textureManager = textureManager;
         this.textureId = textureId;
 
+        JvfBackgroundPlayer prev = ACTIVE.getAndSet(this);
+        if (prev != null) {
+            prev.close();
+        }
         this.worker = new Thread(this::loadAndDecodeLoop, "Jayver-JVF-Decoder");
         this.worker.setDaemon(true);
         this.worker.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
         this.worker.start();
+    }
+
+    /** Guarantees title video decoding stops and GPU/native buffers release when entering a world. */
+    public static void closeActive() {
+        JvfBackgroundPlayer current = ACTIVE.getAndSet(null);
+        if (current != null) {
+            current.close();
+        }
     }
 
     /**
@@ -151,6 +166,7 @@ public final class JvfBackgroundPlayer implements AutoCloseable {
 
     @Override
     public void close() {
+        ACTIVE.compareAndSet(this, null);
         if (closed) {
             return;
         }

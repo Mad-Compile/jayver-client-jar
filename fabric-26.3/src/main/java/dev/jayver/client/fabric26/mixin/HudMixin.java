@@ -100,7 +100,7 @@ public abstract class HudMixin {
             if (dtSec < 0.001f) dtSec = 0.001f;
             if (dtSec > 0.1f) dtSec = 0.1f;
 
-            double fps = state.telemetry().snapshot().fps();
+            double fps = state.cachedSnapshot().fps();
             if (fps <= 0.0 || fps >= blur.minFps()) {
                 float vel = blur.updateVelocity(client.player.getYRot(), client.player.getXRot(), dtSec);
                 if (vel > 0.14f) {
