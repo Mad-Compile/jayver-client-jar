@@ -19,7 +19,8 @@ import dev.jayver.client.fabric26.JayverKeybinds;
 import dev.jayver.client.fabric26.Theme;
 import dev.jayver.client.fabric26.ui.JayverDisplaySpace;
 import dev.jayver.client.fabric26.ui.JayverFx;
-import net.minecraft.client.gui.Font;
+import dev.jayver.client.fabric26.ui.JayverLogoCache;
+import dev.jayver.client.fabric26.ui.JayverText;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -31,7 +32,6 @@ import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,8 +44,10 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>Unified {@link JayverDisplaySpace} ({@code 960x540}) normalized layout with
  *       live background blur scrim and smooth open fade/scale entrance.</li>
- *   <li>Crisp horizontal left navigation rail with bespoke keyboard icon, sliding
- *       active pill indicator, and bottom version footer.</li>
+ *   <li>Crisp 1:1 physical-pixel FreeType typography &amp; Material Symbols via
+ *       {@link JayverText}, paired with Lanczos-3 downsampled {@link JayverLogoCache}.</li>
+ *   <li>Horizontal left navigation rail with framed logo mark, bespoke keyboard
+ *       icon, sliding active pill indicator, and muted bottom version footer.</li>
  *   <li>Two-tone obsidian module &amp; HUD cards with high-contrast animated
  *       emerald pill switches, aligned gear icons, and pixel-snapped bespoke
  *       monochrome duotone PNG icons.</li>
@@ -58,8 +60,8 @@ public final class JayverOverlayScreen extends Screen {
 
     public enum Section { MODS, KEYBINDS, SETTINGS }
 
-    private static final int RAIL_W = 108;
-    private static final int RAIL_ROW_H = 24;
+    private static final int RAIL_W = 116;
+    private static final int RAIL_ROW_H = 26;
     private static final int RAIL_ROW_GAP = 3;
     private static final int HEADER_H = 30;
     private static final int TILE_H_MAX = 104;
@@ -70,6 +72,16 @@ public final class JayverOverlayScreen extends Screen {
     private static final int KEYBIND_ROW_H = 28;
     private static final int KEYBIND_ROW_STEP = 33;
     private static final int WINDOW_BG_RGB = 0x0B0D11;
+
+    // Logical font heights in 960x540 normalized space (rasterized 1:1 in physical pixels by JayverText).
+    private static final float BRAND_SIZE = 10.5f;
+    private static final float UI_SIZE = 8.5f;
+    private static final float DESC_SIZE = 8.0f;
+    private static final float SMALL_SIZE = 7.5f;
+    private static final float MICRO_SIZE = 7.0f;
+    private static final float ICON_SIZE = 11.25f;
+    private static final float ICON_SM_SIZE = 10.0f;
+    private static final float ICON_LG_SIZE = 19.0f;
 
     private static final double OPEN_TAU_SEC = 0.110;
     private static final double HOVER_TAU_SEC = MotionState.HOVER_TAU_SEC;
@@ -92,80 +104,48 @@ public final class JayverOverlayScreen extends Screen {
             0xFFF87171, 0xFFFF5555, 0xFFA78BFA, 0xFFFB923C
     };
 
-    // Cached static Components (zero per-frame allocs).
+    // Pre-allocated static Strings (zero per-frame Component/Style allocations via JayverText).
     private static final Component SEARCH_TITLE = Component.literal("Search modules");
-    private static final Component BRAND_MICRO = Theme.brand("JAYVER");
-    private static final Component VERSION_CHIP = Theme.uiSmall(
-            "v" + JayverClientState.CLIENT_VERSION + " \u00b7 " + JayverClientState.MC_VERSION);
+    private static final String BRAND_MICRO = "JAYVER";
+    private static final String VERSION_TEXT =
+            "v" + JayverClientState.CLIENT_VERSION + " \u00b7 " + JayverClientState.MC_VERSION;
 
-    private static final Component LBL_MODS_RAIL = Theme.ui("Mods");
-    private static final Component LBL_KEYBINDS_RAIL = Theme.ui("Keybinds");
-    private static final Component LBL_EDIT_HUD_RAIL = Theme.ui("HUD Editor");
-    private static final Component LBL_SETTINGS_RAIL = Theme.ui("Settings");
+    private static final String LBL_MODS_RAIL = "Mods";
+    private static final String LBL_KEYBINDS_RAIL = "Keybinds";
+    private static final String LBL_EDIT_HUD_RAIL = "HUD Editor";
+    private static final String LBL_SETTINGS_RAIL = "Settings";
 
-    private static final Component TITLE_MODS = Theme.ui("Mods");
-    private static final Component TITLE_KEYBINDS = Theme.ui("Keybinds");
-    private static final Component TITLE_SETTINGS = Theme.ui("Settings");
-    private static final Component LBL_BACK_MODS = Theme.ui("Back to Mods");
-    private static final Component LBL_BACK_HUD = Theme.ui("Back to HUD");
-    private static final Component LBL_HUD_EDITOR = Theme.ui("Open HUD Editor");
-    private static final Component LBL_RESET_WIDGET = Theme.ui("Reset Position & Scale");
-    private static final Component LBL_RESET_ALL = Theme.ui("Reset All Defaults");
-    private static final Component LBL_CONFIRM_RESET = Theme.ui("Click Again to Confirm Reset");
-    private static final Component LBL_EMPTY = Theme.ui("No modules match your search.");
-    private static final Component LBL_NO_SETTINGS = Theme.uiSmall("No configurable options for this module.");
-    private static final Component LBL_GLOBAL = Theme.uiSmall("GLOBAL");
-    private static final Component LBL_MODULES_HDR = Theme.uiSmall("MODULES");
-    private static final Component LBL_KEYBIND_HINT =
-            Theme.uiSmall("Click a bind to rebind  \u00b7  ESC cancels  \u00b7  Backspace/Del unbinds");
-    private static final Component LBL_CONFLICT = Theme.uiSmall("Conflict");
-    private static final Component LBL_BG_LABEL = Theme.ui("Menu & Loading Background");
+    private static final String TITLE_MODS = "Mods";
+    private static final String TITLE_KEYBINDS = "Keybinds";
+    private static final String TITLE_SETTINGS = "Settings";
+    private static final String LBL_BACK_MODS = "Back to Mods";
+    private static final String LBL_BACK_HUD = "Back to HUD";
+    private static final String LBL_HUD_EDITOR = "Open HUD Editor";
+    private static final String LBL_RESET_WIDGET = "Reset Position & Scale";
+    private static final String LBL_RESET_ALL = "Reset All Defaults";
+    private static final String LBL_CONFIRM_RESET = "Click Again to Confirm Reset";
+    private static final String LBL_EMPTY = "No modules match your search.";
+    private static final String LBL_NO_SETTINGS = "No configurable options for this module.";
+    private static final String LBL_GLOBAL = "GLOBAL";
+    private static final String LBL_MODULES_HDR = "MODULES";
+    private static final String LBL_KEYBIND_HINT =
+            "Click a bind to rebind  \u00b7  ESC cancels  \u00b7  Backspace/Del unbinds";
+    private static final String LBL_CONFLICT = "Conflict";
+    private static final String LBL_BG_LABEL = "Menu & Loading Background";
+    private static final String LBL_PRESS_KEY = "Press Key\u2026";
+    private static final String LBL_SCALE = "Scale";
 
-    private static final Component LBL_SEC_DISPLAY = Theme.uiSmall("DISPLAY & APPEARANCE");
-    private static final Component LBL_SEC_HUD = Theme.uiSmall("HUD & TELEMETRY");
-    private static final Component LBL_SEC_PERF = Theme.uiSmall("PERFORMANCE");
-    private static final Component LBL_SEC_PVP_ITEMS = Theme.uiSmall("PVP ITEM COUNTERS");
+    private static final String LBL_SEC_DISPLAY = "DISPLAY & APPEARANCE";
+    private static final String LBL_SEC_HUD = "HUD & TELEMETRY";
+    private static final String LBL_SEC_PERF = "PERFORMANCE";
+    private static final String LBL_SEC_PVP_ITEMS = "PVP ITEM COUNTERS";
 
-    private static final Component IC_GRID = JayverFx.iconComponent(JayverFx.ICON_GRID);
-    private static final Component IC_LAYOUT = JayverFx.iconComponent(JayverFx.ICON_LAYOUT);
-    private static final Component IC_SETTINGS = JayverFx.iconComponent(JayverFx.ICON_SETTINGS);
-    private static final Component IC_SEARCH = JayverFx.iconComponent(JayverFx.ICON_SEARCH);
-    private static final Component IC_CLOSE = JayverFx.iconComponent(JayverFx.ICON_CLOSE);
-    private static final Component IC_BACK = JayverFx.iconComponent(JayverFx.ICON_BACK);
-    private static final Component IC_GAMEPAD = JayverFx.iconComponent(JayverFx.ICON_GAMEPAD);
-    private static final Component IC_SPRINT = JayverFx.iconComponent(JayverFx.ICON_SPRINT);
-    private static final Component IC_SPARKLES = JayverFx.iconComponent(JayverFx.ICON_SPARKLES);
-    private static final Component IC_CHART = JayverFx.iconComponent(JayverFx.ICON_CHART);
-    private static final Component IC_TUNE = JayverFx.iconComponent(JayverFx.ICON_TUNE);
-    private static final Component IC_REFRESH = JayverFx.iconComponent(JayverFx.ICON_REFRESH);
-    private static final Component IC_SPEED = JayverFx.iconComponent(JayverFx.ICON_SPEED);
-
-    // Fallback large (20px) module/HUD icons (only used if a custom PNG is absent).
-    private static final Component LG_SPEED = JayverFx.iconLgComponent(JayverFx.ICON_SPEED);
-    private static final Component LG_ORBIT = JayverFx.iconLgComponent(JayverFx.ICON_ORBIT);
-    private static final Component LG_REPLAY = JayverFx.iconLgComponent(JayverFx.ICON_REPLAY);
-    private static final Component LG_SPARKLES = JayverFx.iconLgComponent(JayverFx.ICON_SPARKLES);
-    private static final Component LG_SPRINT = JayverFx.iconLgComponent(JayverFx.ICON_SPRINT);
-    private static final Component LG_SEARCH = JayverFx.iconLgComponent(JayverFx.ICON_SEARCH);
-    private static final Component LG_CHAT = JayverFx.iconLgComponent(JayverFx.ICON_CHAT);
-    private static final Component LG_SHIELD = JayverFx.iconLgComponent(JayverFx.ICON_SHIELD);
-    private static final Component LG_EYE = JayverFx.iconLgComponent(JayverFx.ICON_VISIBILITY);
-    private static final Component LG_GAMEPAD = JayverFx.iconLgComponent(JayverFx.ICON_GAMEPAD);
-    private static final Component LG_CHART = JayverFx.iconLgComponent(JayverFx.ICON_CHART);
-    private static final Component LG_MONITOR = JayverFx.iconLgComponent(JayverFx.ICON_MONITOR);
-    private static final Component LG_LAYERS = JayverFx.iconLgComponent(JayverFx.ICON_LAYERS);
-
-    private static final Component[] CAT_LABELS = {
-            Theme.uiSmall("All"),
-            Theme.uiSmall("Performance"),
-            Theme.uiSmall("Combat"),
-            Theme.uiSmall("Movement"),
-            Theme.uiSmall("Visual"),
-            Theme.uiSmall("HUD"),
-            Theme.uiSmall("QoL")
+    private static final String[] CAT_LABELS = {
+            "All", "Performance", "Combat", "Movement", "Visual", "HUD", "QoL"
     };
-    private static final Component[] CAT_ICONS = {
-            IC_GRID, IC_SPEED, IC_GAMEPAD, IC_SPRINT, IC_SPARKLES, IC_CHART, IC_TUNE
+    private static final String[] CAT_ICONS = {
+            JayverFx.ICON_GRID, JayverFx.ICON_SPEED, JayverFx.ICON_GAMEPAD,
+            JayverFx.ICON_SPRINT, JayverFx.ICON_SPARKLES, JayverFx.ICON_CHART, JayverFx.ICON_TUNE
     };
     private static final ModuleCategory[] CAT_VALUES = {
             null, ModuleCategory.PERFORMANCE, ModuleCategory.COMBAT, ModuleCategory.MOVEMENT,
@@ -200,6 +180,14 @@ public final class JayverOverlayScreen extends Screen {
             "PvP Items: Arrows", "PvP Items: End Crystals"
     };
 
+    private static final class TrimCacheEntry {
+        String source;
+        float maxW;
+        float scale;
+        String trimmed;
+        float width;
+    }
+
     private final Screen parent;
     private Section section;
     private ModuleCategory filterCategory; // null = All
@@ -208,8 +196,9 @@ public final class JayverOverlayScreen extends Screen {
     private EditBox searchBox;
     private String searchQuery = "";
     private String cachedShownQuery = "";
-    private int cachedShownQueryMaxW = -1;
-    private int cachedShownQueryW;
+    private float cachedShownQueryMaxW = -1.0f;
+    private float cachedShownQueryScale = -1.0f;
+    private float cachedShownQueryW;
     private String capturingBindId;
     private boolean resetConfirmArmed;
     private long resetArmUntilMs;
@@ -221,9 +210,6 @@ public final class JayverOverlayScreen extends Screen {
     // Reusable buffers & caches.
     private final List<ClientModule> filteredBuf = new ArrayList<>(24);
     private final List<ClientModule> sortedBuf = new ArrayList<>(24);
-    private final Map<String, Component> uiCache = new HashMap<>(64);
-    private final Map<String, Component> smallCache = new HashMap<>(64);
-    private final Map<Component, Integer> widthCache = new IdentityHashMap<>(128);
     private final Map<String, Float> hoverMap = new HashMap<>(32);
     private final Map<String, Float> tileHoverMap = new HashMap<>(32);
     private final Map<String, Float> hudHoverMap = new HashMap<>(16);
@@ -231,19 +217,32 @@ public final class JayverOverlayScreen extends Screen {
     private final Map<String, Float> hudSwitchAnimMap = new HashMap<>(24);
     private final Map<String, Map<String, Float>> settingSwitchAnim = new HashMap<>(24);
     private final Map<String, Map<String, Float>> settingHoverAnim = new HashMap<>(24);
+    private final Map<String, String> prettyKeyCache = new HashMap<>(64);
+    private final Map<String, String> anchorLabelCache = new HashMap<>(16);
+    private final Map<String, TrimCacheEntry> tileNameCache = new HashMap<>(48);
+    private final Map<String, TrimCacheEntry> bindLabelCache = new HashMap<>(48);
+    private final Map<String, Float> smallWidthCache = new HashMap<>(64);
+    private final Map<String, Float> smallMedWidthCache = new HashMap<>(32);
     private final float[] clientSwitchAnim = new float[SETTINGS_LABELS.length];
     private final float[] clientRowHover = new float[SETTINGS_LABELS.length];
     private boolean clientAnimInit;
     private final float[] catHover = new float[7];
     private final float[] railHover = new float[4];
 
+    // Cached dynamic formatting strings to prevent per-frame String.format allocations.
+    private int lastHudScaleHundredths = Integer.MIN_VALUE;
+    private String cachedHudScaleStr = "1.00x";
+    private final Map<String, String> sliderValueCache = new HashMap<>(32);
+    private final Map<String, Double> sliderLastVal = new HashMap<>(32);
+
     // Live 4 Hz zero-allocation FPS Boost diagnostics pill.
     private long lastPerfLabelMs;
     private int lastCulledE = -1, lastCulledBe = -1, lastCulledP = -1;
     private boolean lastPerfStab;
     private String lastPerfPreset = "";
-    private Component perfBadgeComp = Theme.uiSmall("Competitive");
-    private int perfBadgeW;
+    private String perfBadgeStr = "Competitive";
+    private float perfBadgeW;
+    private float perfBadgeScale = -1.0f;
 
     // Smooth motion state.
     private float openFade;
@@ -269,18 +268,19 @@ public final class JayverOverlayScreen extends Screen {
     private int hudScaleTrackX, hudScaleTrackW;
 
     private int cachedModuleCount = -1;
-    private Component modCountBadge = Theme.uiSmall("0");
-    private int modCountBadgeW;
-    private Component searchHintComp = Theme.ui("Search mods\u2026").copy()
-            .withStyle(Theme.UI_STYLE.withColor(Theme.TEXT_MUTED));
+    private String modCountBadge = "0";
+    private float modCountBadgeW;
+    private String searchHintText = "Search mods\u2026";
+    private Component searchHintComp = Component.literal("Search mods\u2026");
 
-    // Cached widths (initialized lazily once).
-    private boolean iconWidthsReady;
-    private int wiGrid, wiLayout, wiSettings, wiSearch, wiClose, wiBack, wiRefresh;
-    private int wBackMods, wBackHud, wEmpty, wConflict, wResetAll, wConfirmReset, wBgLabel;
-    private int wHudEditor, wResetWidget, wNoSettings;
-    private final int[] catLabelW = new int[7];
-    private final int[] catIconW = new int[7];
+    // Scale-aware cached widths.
+    private float cachedMetricsScale = -1.0f;
+    private float wiSearch, wiBack, wiRefresh;
+    private float wTitleMods, wTitleKeybinds, wTitleSettings;
+    private float wBackMods, wBackHud, wEmpty, wConflict, wResetAll, wConfirmReset;
+    private float wHudEditor, wResetWidget;
+    private final float[] catLabelW = new float[7];
+    private final float[] catIconW = new float[7];
 
     // Layout geometry.
     private int winX, winY, winW, winH;
@@ -398,10 +398,12 @@ public final class JayverOverlayScreen extends Screen {
         int modCount = state == null ? 0 : state.registry().all().size();
         if (modCount != cachedModuleCount) {
             cachedModuleCount = modCount;
-            modCountBadge = Theme.uiSmall(Integer.toString(modCount));
-            modCountBadgeW = Theme.textRenderer().width(modCountBadge);
-            searchHintComp = Component.literal("Search " + modCount + " mods\u2026")
-                    .withStyle(Theme.UI_STYLE.withColor(Theme.TEXT_MUTED));
+            modCountBadge = Integer.toString(modCount);
+            if (cachedMetricsScale > 0.01f) {
+                modCountBadgeW = JayverText.width(JayverText.SEMIBOLD, modCountBadge, MICRO_SIZE, cachedMetricsScale);
+            }
+            searchHintText = "Search " + modCount + " mods\u2026";
+            searchHintComp = Component.literal(searchHintText);
         }
 
         // Preserve query & focus across resize.
@@ -418,7 +420,7 @@ public final class JayverOverlayScreen extends Screen {
         searchBox.setValue(prevQuery);
         searchBox.setResponder(q -> {
             searchQuery = q;
-            cachedShownQueryMaxW = -1;
+            cachedShownQueryMaxW = -1.0f;
             targetScrollY = 0;
             scrollY = 0;
         });
@@ -444,7 +446,6 @@ public final class JayverOverlayScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-        ensureIconWidths();
         hitCount = 0;
         long nowNs = System.nanoTime();
         double dt = lastFrameNs == 0L ? (1.0 / 60.0) : Math.max(0.0, Math.min(0.25, (nowNs - lastFrameNs) / 1.0e9));
@@ -470,9 +471,12 @@ public final class JayverOverlayScreen extends Screen {
         int my = JayverDisplaySpace.mouseYNormalized(mouseY);
         float fade = Ease.easeOutCubic(openFade);
         float modalScale = 0.97f + 0.03f * fade;
+        float normScale = JayverDisplaySpace.normalizedScale();
 
         JayverDisplaySpace.beginNormalized(ctx);
+        JayverText.beginScale(normScale);
         try {
+            ensureIconWidths(normScale);
             var m = ctx.pose();
             m.pushMatrix();
             float cx = winX + winW * 0.5f;
@@ -506,6 +510,7 @@ public final class JayverOverlayScreen extends Screen {
 
             m.popMatrix();
         } finally {
+            JayverText.endScale();
             JayverDisplaySpace.endNormalized(ctx);
         }
     }
@@ -520,11 +525,14 @@ public final class JayverOverlayScreen extends Screen {
         ctx.fill(winX + RAIL_W - 8, winY + 1, winX + RAIL_W, winY + winH - 1, 0xFF0E1016);
         ctx.fill(winX + RAIL_W, winY + 8, winX + RAIL_W + 1, winY + winH - 8, Theme.DIVIDER);
 
-        // Brand lockup header.
-        int brandY = winY + 14;
-        int logoSz = 18;
-        Theme.logo(ctx, winX + 12, brandY, logoSz);
-        Theme.brand(ctx, BRAND_MICRO, winX + 36, Math.round(JayverFx.uiCenterY(brandY, logoSz)) + 1, Theme.TEXT_PRIMARY);
+        // Brand lockup header: clean transparent mark framed in a subtle obsidian badge + bold JAYVER.
+        int brandY = winY + 12;
+        int badgeSz = 22;
+        JayverFx.hudGlassCustom(ctx, winX + 10, brandY, badgeSz, badgeSz, 6.0f,
+                0xFF141821, 0x28FFFFFF, 0x0EFFFFFF);
+        JayverLogoCache.drawMark(ctx, winX + 14, brandY + 4, 14.0f, 0xFFF4F5F7);
+        JayverText.drawVCentered(ctx, JayverText.BOLD, BRAND_MICRO, BRAND_SIZE,
+                winX + 38, brandY, badgeSz, Theme.TEXT_PRIMARY);
         ctx.fill(winX + 10, winY + 42, winX + RAIL_W - 10, winY + 43, Theme.DIVIDER);
 
         int rowX = winX + 8;
@@ -550,33 +558,30 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.hudGlassCustom(ctx, rowX, railIndicatorY, rowW, RAIL_ROW_H, 6.0f,
                 0xFF1F2430, 0x2EFFFFFF, 0x10FFFFFF);
 
-        drawRailRow(ctx, 0, rowX, yMods, rowW, RAIL_ROW_H, IC_GRID, false, LBL_MODS_RAIL,
+        drawRailRow(ctx, 0, rowX, yMods, rowW, RAIL_ROW_H, JayverFx.ICON_GRID, false, LBL_MODS_RAIL,
                 section == Section.MODS, true, mouseX, mouseY, dt, c -> switchSection(Section.MODS));
         drawRailRow(ctx, 1, rowX, yKeys, rowW, RAIL_ROW_H, null, true, LBL_KEYBINDS_RAIL,
                 section == Section.KEYBINDS, false, mouseX, mouseY, dt, c -> switchSection(Section.KEYBINDS));
 
         ctx.fill(winX + 10, divY, winX + RAIL_W - 10, divY + 1, Theme.DIVIDER);
 
-        drawRailRow(ctx, 2, rowX, yHud, rowW, RAIL_ROW_H, IC_LAYOUT, false, LBL_EDIT_HUD_RAIL,
+        drawRailRow(ctx, 2, rowX, yHud, rowW, RAIL_ROW_H, JayverFx.ICON_LAYOUT, false, LBL_EDIT_HUD_RAIL,
                 false, false, mouseX, mouseY, dt, c -> {
                     setSearchFocused(false);
                     minecraft.gui.setScreen(new JayverHudEditorScreen(this));
                 });
-        drawRailRow(ctx, 3, rowX, ySet, rowW, RAIL_ROW_H, IC_SETTINGS, false, LBL_SETTINGS_RAIL,
+        drawRailRow(ctx, 3, rowX, ySet, rowW, RAIL_ROW_H, JayverFx.ICON_SETTINGS, false, LBL_SETTINGS_RAIL,
                 section == Section.SETTINGS, false, mouseX, mouseY, dt, c -> switchSection(Section.SETTINGS));
 
-        // Pinned subtle bottom version footer so rail feels balanced top-to-bottom.
-        int chipH = 18;
-        int chipY = winY + winH - 12 - chipH;
-        JayverFx.roundedFill(ctx, rowX, chipY, rowW, chipH, 5.0f, 0xFF12151C);
-        JayverFx.roundedGradientBorder(ctx, rowX, chipY, rowW, chipH, 5.0f, 1, 0x1AFFFFFF, 0x0AFFFFFF);
-        int vw = cachedWidth(VERSION_CHIP);
-        Theme.uiSmall(ctx, VERSION_CHIP, rowX + (rowW - vw) / 2,
-                Math.round(JayverFx.uiSmallCenterY(chipY, chipH)), Theme.TEXT_MUTED);
+        // Clean muted centered version footer (no heavy boxed pill).
+        int footH = 16;
+        int footY = winY + winH - 12 - footH;
+        JayverText.drawCentered(ctx, JayverText.MEDIUM, VERSION_TEXT, MICRO_SIZE,
+                rowX, footY, rowW, footH, 0xFF7B8392);
     }
 
     private void drawRailRow(GuiGraphicsExtractor ctx, int idx, int x, int y, int w, int h,
-                             Component icon, boolean useKeyboardPng, Component label,
+                             String icon, boolean useKeyboardPng, String label,
                              boolean active, boolean showCountBadge,
                              int mouseX, int mouseY, double dt, Consumer<MouseButtonEvent> action) {
         boolean hover = inside(mouseX, mouseY, x, y, w, h);
@@ -590,20 +595,21 @@ public final class JayverOverlayScreen extends Screen {
         int iconBoxX = x + 7;
         int iconBoxW = 14;
         if (useKeyboardPng) {
-            JayverFx.drawKeyboardIcon(ctx, iconBoxX, y, iconBoxW, h, 13, icColor);
+            JayverFx.drawKeyboardIcon(ctx, iconBoxX, y, iconBoxW, h, 12, icColor);
         } else {
-            JayverFx.iconCentered(ctx, icon, cachedWidth(icon), iconBoxX, y, iconBoxW, h, icColor);
+            JayverText.iconCentered(ctx, icon, ICON_SIZE, iconBoxX, y, iconBoxW, h, icColor);
         }
-        Theme.ui(ctx, label, x + 26, Math.round(JayverFx.uiCenterY(y, h)), txColor);
+        JayverText.drawVCentered(ctx, active ? JayverText.SEMIBOLD : JayverText.MEDIUM,
+                label, UI_SIZE, x + 26, y, h, txColor);
 
         if (showCountBadge && cachedModuleCount > 0) {
-            int bw = modCountBadgeW + 8;
+            int bw = Math.round(modCountBadgeW) + 8;
             int bh = 13;
             int bx = x + w - bw - 4;
             int by = y + (h - bh) / 2;
             JayverFx.roundedFill(ctx, bx, by, bw, bh, 4.0f, active ? 0x26FFFFFF : 0x16FFFFFF);
-            Theme.uiSmall(ctx, modCountBadge, bx + 4, Math.round(JayverFx.uiSmallCenterY(by, bh)),
-                    active ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
+            JayverText.drawCentered(ctx, JayverText.SEMIBOLD, modCountBadge, MICRO_SIZE,
+                    bx, by, bw, bh, active ? Theme.TEXT_PRIMARY : Theme.TEXT_MUTED);
         }
 
         addHit(x, y, w, h, false, action);
@@ -638,21 +644,31 @@ public final class JayverOverlayScreen extends Screen {
                 focused ? 0x6234D399 : 0x22FFFFFF,
                 focused ? 0x2E34D399 : 0x10FFFFFF);
 
-        Component titleComp = section == Section.MODS
-                ? TITLE_MODS
-                : (section == Section.KEYBINDS ? TITLE_KEYBINDS : TITLE_SETTINGS);
-        int titleW = cachedWidth(titleComp);
-        Theme.ui(ctx, titleComp, headerX + 10, Math.round(JayverFx.uiCenterY(headerY, HEADER_H)), Theme.TEXT_PRIMARY);
+        String titleStr;
+        float titleW;
+        if (section == Section.MODS) {
+            titleStr = TITLE_MODS;
+            titleW = wTitleMods;
+        } else if (section == Section.KEYBINDS) {
+            titleStr = TITLE_KEYBINDS;
+            titleW = wTitleKeybinds;
+        } else {
+            titleStr = TITLE_SETTINGS;
+            titleW = wTitleSettings;
+        }
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, titleStr, UI_SIZE,
+                headerX + 10, headerY, HEADER_H, Theme.TEXT_PRIMARY);
 
         if (isSearchVisible()) {
-            int sepX = headerX + 10 + titleW + 8;
+            int sepX = headerX + 10 + Math.round(titleW) + 8;
             ctx.fill(sepX, headerY + 7, sepX + 1, headerY + HEADER_H - 7, Theme.DIVIDER);
             int iconX = sepX + 7;
-            JayverFx.icon(ctx, IC_SEARCH, iconX, Math.round(JayverFx.iconCenterY(headerY, HEADER_H)),
-                    focused ? Theme.TEXT_SECONDARY : Theme.TEXT_MUTED);
+            JayverText.icon(ctx, JayverFx.ICON_SEARCH, iconX,
+                    JayverText.iconCenterBaselineY(ICON_SM_SIZE, headerY, HEADER_H),
+                    ICON_SM_SIZE, focused ? Theme.TEXT_SECONDARY : Theme.TEXT_MUTED);
 
-            searchBoxX = iconX + wiSearch + 6;
-            searchBoxY = Math.round(JayverFx.uiCenterY(headerY, HEADER_H));
+            searchBoxX = iconX + Math.round(wiSearch) + 6;
+            searchBoxY = headerY;
             searchBoxW = Math.max(24, (headerX + headerW) - searchBoxX - (searchQuery.isEmpty() ? 10 : 24));
             if (searchBox != null) {
                 searchBox.setVisible(true);
@@ -661,18 +677,22 @@ public final class JayverOverlayScreen extends Screen {
                 searchBox.setWidth(searchBoxW);
             }
             if (searchQuery.isEmpty()) {
-                Theme.ui(ctx, searchHintComp, searchBoxX, searchBoxY, Theme.TEXT_MUTED);
+                JayverText.drawVCentered(ctx, JayverText.MEDIUM, searchHintText, UI_SIZE,
+                        searchBoxX, headerY, HEADER_H, Theme.TEXT_MUTED);
             } else {
-                int maxW = Math.max(20, searchBoxW - 6);
-                if (maxW != cachedShownQueryMaxW) {
+                float maxW = Math.max(20.0f, searchBoxW - 6.0f);
+                if (Math.abs(maxW - cachedShownQueryMaxW) > 0.5f
+                        || Math.abs(cachedMetricsScale - cachedShownQueryScale) > 0.002f) {
                     cachedShownQueryMaxW = maxW;
-                    cachedShownQuery = trimUi(searchQuery, maxW);
-                    cachedShownQueryW = Theme.uiWidth(cachedShownQuery);
+                    cachedShownQueryScale = cachedMetricsScale;
+                    cachedShownQuery = JayverText.trim(JayverText.MEDIUM, searchQuery, UI_SIZE, maxW);
+                    cachedShownQueryW = JayverText.width(JayverText.MEDIUM, cachedShownQuery, UI_SIZE, cachedMetricsScale);
                 }
-                Theme.ui(ctx, cachedUi(cachedShownQuery), searchBoxX, searchBoxY, Theme.TEXT_PRIMARY);
+                JayverText.drawVCentered(ctx, JayverText.MEDIUM, cachedShownQuery, UI_SIZE,
+                        searchBoxX, headerY, HEADER_H, Theme.TEXT_PRIMARY);
             }
             if (focused && ((System.currentTimeMillis() / 520L) & 1L) == 0L) {
-                int caretX = searchBoxX + (searchQuery.isEmpty() ? 0 : cachedShownQueryW) + 1;
+                int caretX = searchBoxX + Math.round(searchQuery.isEmpty() ? 0.0f : cachedShownQueryW) + 1;
                 ctx.fill(caretX, headerY + 9, caretX + 1, headerY + HEADER_H - 9, Theme.EMERALD);
             }
             if (!searchQuery.isEmpty()) {
@@ -683,19 +703,19 @@ public final class JayverOverlayScreen extends Screen {
                 if (ct > 0.01f) {
                     JayverFx.roundedFill(ctx, bx, by, 18, 18, 4.5f, scaleAlpha(0x22FFFFFF, ct));
                 }
-                JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, bx, by, 18, 18,
+                JayverText.iconCentered(ctx, JayverFx.ICON_CLOSE, ICON_SM_SIZE, bx, by, 18, 18,
                         Ease.lerpColor(Theme.TEXT_MUTED, Theme.TEXT_PRIMARY, ct));
             }
         } else if (activeModule != null) {
-            int sepX = headerX + 10 + titleW + 8;
+            int sepX = headerX + 10 + Math.round(titleW) + 8;
             ctx.fill(sepX, headerY + 7, sepX + 1, headerY + HEADER_H - 7, Theme.DIVIDER);
-            Theme.ui(ctx, cachedUi(activeModule.name()), sepX + 8,
-                    Math.round(JayverFx.uiCenterY(headerY, HEADER_H)), Theme.TEXT_SECONDARY);
+            JayverText.drawVCentered(ctx, JayverText.MEDIUM, activeModule.name(), UI_SIZE,
+                    sepX + 8, headerY, HEADER_H, Theme.TEXT_SECONDARY);
         } else if (activeHudWidget != null) {
-            int sepX = headerX + 10 + titleW + 8;
+            int sepX = headerX + 10 + Math.round(titleW) + 8;
             ctx.fill(sepX, headerY + 7, sepX + 1, headerY + HEADER_H - 7, Theme.DIVIDER);
-            Theme.ui(ctx, cachedUi(activeHudWidget.label()), sepX + 8,
-                    Math.round(JayverFx.uiCenterY(headerY, HEADER_H)), Theme.TEXT_SECONDARY);
+            JayverText.drawVCentered(ctx, JayverText.MEDIUM, activeHudWidget.label(), UI_SIZE,
+                    sepX + 8, headerY, HEADER_H, Theme.TEXT_SECONDARY);
         }
 
         // Clean standalone Close button (dangerous Reset moved safely inside Settings tab).
@@ -706,7 +726,7 @@ public final class JayverOverlayScreen extends Screen {
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ct),
                 Ease.lerpColor(0x22FFFFFF, 0x44FFFFFF, ct),
                 Ease.lerpColor(0x10FFFFFF, 0x1EFFFFFF, ct));
-        JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, closeX, headerY, headerCloseW, HEADER_H,
+        JayverText.iconCentered(ctx, JayverFx.ICON_CLOSE, ICON_SIZE, closeX, headerY, headerCloseW, HEADER_H,
                 Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, ct));
         addHit(closeX, headerY, headerCloseW, HEADER_H, false, c -> onClose());
     }
@@ -768,7 +788,8 @@ public final class JayverOverlayScreen extends Screen {
                 }
             }
             if (total == 0) {
-                Theme.ui(ctx, LBL_EMPTY, viewX + (viewW - wEmpty) / 2, viewY + 28, Theme.TEXT_MUTED);
+                JayverText.drawVCentered(ctx, JayverText.MEDIUM, LBL_EMPTY, UI_SIZE,
+                        viewX + (viewW - wEmpty) * 0.5f, viewY + 24, 18, Theme.TEXT_MUTED);
             }
             contentH = perfBannerH + rows * tileH + Math.max(0, rows - 1) * tileGap + 10;
         }
@@ -842,7 +863,7 @@ public final class JayverOverlayScreen extends Screen {
         if (gHt > 0.01f) {
             JayverFx.roundedFill(ctx, gx, gy, 16, 16, 4.5f, scaleAlpha(0x26FFFFFF, gHt));
         }
-        JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 16, 16,
+        JayverText.iconCentered(ctx, JayverFx.ICON_SETTINGS, ICON_SM_SIZE, gx, gy, 16, 16,
                 Ease.lerpColor(0xFF7D8696, Theme.TEXT_PRIMARY, gHt));
 
         // Upper showcase zone: pixel-snapped bespoke monochrome duotone PNG icon.
@@ -853,19 +874,18 @@ public final class JayverOverlayScreen extends Screen {
                 ? scaleAlpha(Theme.WARN, 0.85f)
                 : scaleAlpha(0xFFFFFFFF, Ease.lerp(0.45f + ht * 0.28f, 1.0f, st));
         if (!JayverFx.drawCustomIcon(ctx, mod.id(), x, zoneY, w, zoneH, iconSize, iconColor)) {
-            Component lgIcon = moduleIcon(mod.id());
-            JayverFx.iconLgCentered(ctx, lgIcon, cachedWidth(lgIcon), x, zoneY, w, zoneH, iconColor);
+            JayverText.iconCentered(ctx, moduleIcon(mod.id()), ICON_LG_SIZE, x, zoneY, w, zoneH, iconColor);
         }
 
-        // Optically dead-center footer title.
+        // Optically dead-center footer title (zero steady-state allocations).
         int footerY = y + h - tileFooterH;
-        Component nameComp = cachedSmall(trimSmall(mod.name(), Math.max(24, w - 14)));
-        int nameW = cachedWidth(nameComp);
+        TrimCacheEntry entry = cachedTrimmed(tileNameCache, mod.id(), mod.name(),
+                Math.max(24.0f, w - 14.0f), SMALL_SIZE, JayverText.SEMIBOLD);
         int nameColor = locked
                 ? Theme.WARN
                 : Ease.lerpColor(Ease.lerpColor(0xFFA9B1C0, Theme.TEXT_PRIMARY, ht), 0xFFFFFFFF, st);
-        Theme.uiSmall(ctx, nameComp, x + (w - nameW) / 2,
-                Math.round(JayverFx.uiSmallCenterY(footerY, tileFooterH)), nameColor);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, entry.trimmed, SMALL_SIZE,
+                x + (w - entry.width) * 0.5f, footerY, tileFooterH, nameColor);
 
         // Reverse hit order: switch toggles; body & gear open settings panel.
         addHit(x, y, w, h, true, c -> openModuleOptions(mod));
@@ -920,7 +940,7 @@ public final class JayverOverlayScreen extends Screen {
         if (gHt > 0.01f) {
             JayverFx.roundedFill(ctx, gx, gy, 16, 16, 4.5f, scaleAlpha(0x26FFFFFF, gHt));
         }
-        JayverFx.iconCentered(ctx, IC_SETTINGS, wiSettings, gx, gy, 16, 16,
+        JayverText.iconCentered(ctx, JayverFx.ICON_SETTINGS, ICON_SM_SIZE, gx, gy, 16, 16,
                 Ease.lerpColor(0xFF7D8696, Theme.TEXT_PRIMARY, gHt));
 
         int zoneY = y + 18;
@@ -928,15 +948,14 @@ public final class JayverOverlayScreen extends Screen {
         int iconSize = Math.max(28, Math.min(32, zoneH - 6));
         int iconColor = scaleAlpha(0xFFFFFFFF, Ease.lerp(0.45f + ht * 0.28f, 1.0f, st));
         if (!JayverFx.drawCustomIcon(ctx, widget.id(), x, zoneY, w, zoneH, iconSize, iconColor)) {
-            Component icon = hudIcon(widget.id());
-            JayverFx.iconLgCentered(ctx, icon, cachedWidth(icon), x, zoneY, w, zoneH, iconColor);
+            JayverText.iconCentered(ctx, hudIcon(widget.id()), ICON_LG_SIZE, x, zoneY, w, zoneH, iconColor);
         }
 
         int footerY = y + h - tileFooterH;
-        Component name = cachedSmall(trimSmall(widget.label(), Math.max(24, w - 14)));
-        int nameW = cachedWidth(name);
-        Theme.uiSmall(ctx, name, x + (w - nameW) / 2,
-                Math.round(JayverFx.uiSmallCenterY(footerY, tileFooterH)),
+        TrimCacheEntry entry = cachedTrimmed(tileNameCache, "hud:" + widget.id(), widget.label(),
+                Math.max(24.0f, w - 14.0f), SMALL_SIZE, JayverText.SEMIBOLD);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, entry.trimmed, SMALL_SIZE,
+                x + (w - entry.width) * 0.5f, footerY, tileFooterH,
                 Ease.lerpColor(Ease.lerpColor(0xFFA9B1C0, Theme.TEXT_PRIMARY, ht), 0xFFFFFFFF, st));
 
         addHit(x, y, w, h, true, c -> openHudOptions(widget));
@@ -979,13 +998,13 @@ public final class JayverOverlayScreen extends Screen {
     private void drawCategoryDock(GuiGraphicsExtractor ctx, int mouseX, int mouseY, double dt) {
         int pad = 3;
         int pillGap = 2;
-        boolean compact = viewW < 380;
-        int totalW = pad * 2;
+        boolean compact = viewW < 420;
+        float totalWf = pad * 2.0f;
         for (int i = 0; i < CAT_LABELS.length; i++) {
-            totalW += compact ? 14 + catIconW[i] : 7 + catIconW[i] + 4 + catLabelW[i] + 7;
-            if (i + 1 < CAT_LABELS.length) totalW += pillGap;
+            totalWf += compact ? (14.0f + catIconW[i]) : (7.0f + catIconW[i] + 4.0f + catLabelW[i] + 7.0f);
+            if (i + 1 < CAT_LABELS.length) totalWf += pillGap;
         }
-        dockW = Math.min(viewW, totalW);
+        dockW = Math.min(viewW, Math.round(totalWf));
         dockX = viewX + (viewW - dockW) / 2;
         dockY = winY + winH - 10 - DOCK_H;
 
@@ -998,11 +1017,11 @@ public final class JayverOverlayScreen extends Screen {
         int py = dockY + pad;
 
         // First locate target indicator bounds.
-        int scanX = dockX + pad;
+        float scanX = dockX + pad;
         float targetX = scanX;
         float targetW = 0;
         for (int i = 0; i < CAT_LABELS.length; i++) {
-            int pw = compact ? 14 + catIconW[i] : 7 + catIconW[i] + 4 + catLabelW[i] + 7;
+            float pw = compact ? (14.0f + catIconW[i]) : (7.0f + catIconW[i] + 4.0f + catLabelW[i] + 7.0f);
             if (filterCategory == CAT_VALUES[i]) {
                 targetX = scanX;
                 targetW = pw;
@@ -1022,30 +1041,32 @@ public final class JayverOverlayScreen extends Screen {
                     0xFF232936, 0x2EFFFFFF, 0x10FFFFFF);
         }
 
-        int px = dockX + pad;
+        float px = dockX + pad;
         for (int i = 0; i < CAT_LABELS.length; i++) {
             ModuleCategory cat = CAT_VALUES[i];
-            int pw = compact ? 14 + catIconW[i] : 7 + catIconW[i] + 4 + catLabelW[i] + 7;
-            if (px + pw > dockX + dockW - pad) {
+            int pw = Math.round(compact ? (14.0f + catIconW[i]) : (7.0f + catIconW[i] + 4.0f + catLabelW[i] + 7.0f));
+            int pxi = Math.round(px);
+            if (pxi + pw > dockX + dockW - pad + 1) {
                 break;
             }
             boolean active = filterCategory == cat;
-            boolean hover = inside(mouseX, mouseY, px, py, pw, ph);
+            boolean hover = inside(mouseX, mouseY, pxi, py, pw, ph);
             catHover[i] = approach(catHover[i], (hover && !active) ? 1.0f : 0.0f, dt, HOVER_TAU_SEC);
             if (!active && catHover[i] > 0.02f) {
-                JayverFx.roundedFill(ctx, px, py, pw, ph, 4.5f, scaleAlpha(0xFF191D26, catHover[i]));
+                JayverFx.roundedFill(ctx, pxi, py, pw, ph, 4.5f, scaleAlpha(0xFF191D26, catHover[i]));
             }
 
             int fg = active ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, catHover[i]);
-            int ix = compact ? px + (pw - catIconW[i]) / 2 : px + 7;
-            JayverFx.icon(ctx, CAT_ICONS[i], ix, Math.round(JayverFx.iconCenterY(py, ph)), fg);
+            float ix = compact ? (px + (pw - catIconW[i]) * 0.5f) : (px + 7.0f);
+            JayverText.icon(ctx, CAT_ICONS[i], ix,
+                    JayverText.iconCenterBaselineY(ICON_SM_SIZE, py, ph), ICON_SM_SIZE, fg);
             if (!compact) {
-                Theme.uiSmall(ctx, CAT_LABELS[i], px + 7 + catIconW[i] + 4,
-                        Math.round(JayverFx.uiSmallCenterY(py, ph)), fg);
+                JayverText.drawVCentered(ctx, active ? JayverText.SEMIBOLD : JayverText.MEDIUM,
+                        CAT_LABELS[i], SMALL_SIZE, px + 7.0f + catIconW[i] + 4.0f, py, ph, fg);
             }
 
             final ModuleCategory target = cat;
-            addHit(px, py, pw, ph, false, c -> {
+            addHit(pxi, py, pw, ph, false, c -> {
                 filterCategory = target;
                 scrollY = 0;
                 targetScrollY = 0;
@@ -1070,17 +1091,18 @@ public final class JayverOverlayScreen extends Screen {
         m.translate(0.0f, slideY);
 
         int barH = 28;
-        int backW = 10 + wiBack + 5 + wBackMods + 10;
+        int backW = 10 + Math.round(wiBack) + 5 + Math.round(wBackMods) + 10;
         boolean bHover = inside(mouseX, mouseY, viewX, viewY, backW, barH);
         float bt = stepHover("opt:back", bHover, dt);
         JayverFx.hudGlassCustom(ctx, viewX, viewY, backW, barH, 6.0f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, bt),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, bt),
                 Ease.lerpColor(0x0EFFFFFF, 0x1EFFFFFF, bt));
-        JayverFx.icon(ctx, IC_BACK, viewX + 9, Math.round(JayverFx.iconCenterY(viewY, barH)),
-                Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, bt));
-        Theme.ui(ctx, LBL_BACK_MODS, viewX + 9 + wiBack + 5,
-                Math.round(JayverFx.uiCenterY(viewY, barH)), Theme.TEXT_PRIMARY);
+        JayverText.icon(ctx, JayverFx.ICON_BACK, viewX + 9,
+                JayverText.iconCenterBaselineY(ICON_SM_SIZE, viewY, barH),
+                ICON_SM_SIZE, Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, bt));
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_BACK_MODS, UI_SIZE,
+                viewX + 9 + wiBack + 5, viewY, barH, Theme.TEXT_PRIMARY);
         addHit(viewX, viewY, backW, barH, false, c -> {
             activeModule = null;
             scrollY = 0;
@@ -1112,8 +1134,9 @@ public final class JayverOverlayScreen extends Screen {
         String bindId = KeybindManager.moduleBindId(mod.id());
         Keybind bind = state.keybinds().get(bindId);
         boolean capturing = bindId.equals(capturingBindId);
-        Component bindComp = cachedSmall(capturing ? "Press Key\u2026" : bind.displayName());
-        int bw = Math.max(58, cachedWidth(bindComp) + 18);
+        String bindTxt = capturing ? LBL_PRESS_KEY : bind.displayName();
+        float bindW = cachedSmallWidth(bindTxt, JayverText.SEMIBOLD);
+        int bw = Math.max(58, Math.round(bindW) + 18);
         int chipH = 20;
         int chipY = viewY + (barH - chipH) / 2;
         int bx = tx - 8 - bw;
@@ -1123,16 +1146,16 @@ public final class JayverOverlayScreen extends Screen {
                 capturing ? 0x44FBBF24 : Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, kt),
                 capturing ? 0xAAFBBF24 : Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, kt),
                 capturing ? 0x55FBBF24 : 0x0EFFFFFF);
-        Theme.uiSmall(ctx, bindComp, bx + (bw - cachedWidth(bindComp)) / 2,
-                Math.round(JayverFx.uiSmallCenterY(chipY, chipH)),
-                capturing ? Theme.WARN : Theme.TEXT_PRIMARY);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, bindTxt, SMALL_SIZE,
+                bx + (bw - bindW) * 0.5f, chipY, chipH, capturing ? Theme.WARN : Theme.TEXT_PRIMARY);
         addHit(bx, chipY, bw, chipH, false, c -> {
             setSearchFocused(false);
             capturingBindId = capturing ? null : bindId;
         });
 
-        Component modeComp = cachedSmall(bind.mode().name());
-        int mw = cachedWidth(modeComp) + 14;
+        String modeTxt = bind.mode().name();
+        float modeTxtW = cachedSmallWidth(modeTxt, JayverText.SEMIBOLD);
+        int mw = Math.round(modeTxtW) + 14;
         int mx = bx - 6 - mw;
         boolean mHover = inside(mouseX, mouseY, mx, chipY, mw, chipH);
         float mt = stepHover("opt:mode", mHover, dt);
@@ -1141,7 +1164,8 @@ public final class JayverOverlayScreen extends Screen {
                         ? Ease.lerpColor(0xFF1F2733, 0xFF283242, mt)
                         : Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, mt),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, mt), 0x0EFFFFFF);
-        Theme.uiSmall(ctx, modeComp, mx + 7, Math.round(JayverFx.uiSmallCenterY(chipY, chipH)),
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, modeTxt, SMALL_SIZE,
+                mx + 7.0f, chipY, chipH,
                 bind.mode() == BindMode.HOLD ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
         addHit(mx, chipY, mw, chipH, false, c -> {
             BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
@@ -1157,12 +1181,15 @@ public final class JayverOverlayScreen extends Screen {
         int y = listY - (int) Math.round(scrollY);
         int totalH = 0;
 
-        Theme.uiSmall(ctx, cachedSmall(mod.description()), viewX + 2, y + 2, Theme.TEXT_MUTED);
-        y += 18;
-        totalH += 18;
+        // Crisp readable Inter Medium module description.
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, mod.description(), DESC_SIZE,
+                viewX + 2, y, 16, 0xFF9CA3B2);
+        y += 20;
+        totalH += 20;
 
         if (mod.settings().descriptors().isEmpty()) {
-            Theme.uiSmall(ctx, LBL_NO_SETTINGS, viewX + 2, y + 6, Theme.TEXT_MUTED);
+            JayverText.drawVCentered(ctx, JayverText.MEDIUM, LBL_NO_SETTINGS, DESC_SIZE,
+                    viewX + 2, y + 4, 16, Theme.TEXT_MUTED);
             totalH += 24;
         } else {
             for (ModuleSettings.Descriptor desc : mod.settings().descriptors().values()) {
@@ -1202,16 +1229,17 @@ public final class JayverOverlayScreen extends Screen {
         m.translate(0.0f, slideY);
 
         int barH = 28;
-        int backW = 10 + wiBack + 5 + wBackHud + 10;
+        int backW = 10 + Math.round(wiBack) + 5 + Math.round(wBackHud) + 10;
         boolean bHover = inside(mouseX, mouseY, viewX, viewY, backW, barH);
         float bt = stepHover("hudopt:back", bHover, dt);
         JayverFx.hudGlassCustom(ctx, viewX, viewY, backW, barH, 6.0f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, bt),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, bt), 0x0EFFFFFF);
-        JayverFx.icon(ctx, IC_BACK, viewX + 9, Math.round(JayverFx.iconCenterY(viewY, barH)),
-                Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, bt));
-        Theme.ui(ctx, LBL_BACK_HUD, viewX + 9 + wiBack + 5,
-                Math.round(JayverFx.uiCenterY(viewY, barH)), Theme.TEXT_PRIMARY);
+        JayverText.icon(ctx, JayverFx.ICON_BACK, viewX + 9,
+                JayverText.iconCenterBaselineY(ICON_SM_SIZE, viewY, barH),
+                ICON_SM_SIZE, Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, bt));
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_BACK_HUD, UI_SIZE,
+                viewX + 9 + wiBack + 5, viewY, barH, Theme.TEXT_PRIMARY);
         addHit(viewX, viewY, backW, barH, false, c -> {
             activeHudWidget = null;
             draggingHudScale = false;
@@ -1245,12 +1273,15 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.roundedFill(ctx, viewX + 8, y + (infoH - iconBox) / 2, iconBox, iconBox, 6.0f, Theme.SURFACE_RECESSED);
         int iconColor = scaleAlpha(0xFFFFFFFF, Ease.lerp(0.50f, 1.0f, st));
         if (!JayverFx.drawCustomIcon(ctx, widget.id(), viewX + 8, y + (infoH - iconBox) / 2, iconBox, iconBox, 26, iconColor)) {
-            Component fallback = hudIcon(widget.id());
-            JayverFx.iconLgCentered(ctx, fallback, cachedWidth(fallback),
+            JayverText.iconCentered(ctx, hudIcon(widget.id()), ICON_LG_SIZE,
                     viewX + 8, y + (infoH - iconBox) / 2, iconBox, iconBox, iconColor);
         }
-        Theme.ui(ctx, cachedUi(widget.label()), viewX + 54, y + 13, Theme.TEXT_PRIMARY);
-        Theme.uiSmall(ctx, cachedSmall("Anchor: " + widget.anchor().name()), viewX + 54, y + 29, Theme.TEXT_MUTED);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, widget.label(), UI_SIZE,
+                viewX + 54, y + 10, 16, Theme.TEXT_PRIMARY);
+        String anchorName = widget.anchor().name();
+        String anchorLabel = anchorLabelCache.computeIfAbsent(anchorName, k -> "Anchor: " + k);
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, anchorLabel, SMALL_SIZE,
+                viewX + 54, y + 26, 14, Theme.TEXT_MUTED);
         y += infoH + 8;
 
         int rowH = SETTING_ROW_H;
@@ -1259,12 +1290,17 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.hudGlassCustom(ctx, viewX, y, viewW, rowH, 7.0f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, sh * 0.5f),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, sh), 0x0EFFFFFF);
-        Theme.ui(ctx, cachedUi("Scale"), viewX + 12, Math.round(JayverFx.uiCenterY(y, rowH)), Theme.TEXT_PRIMARY);
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, LBL_SCALE, UI_SIZE,
+                viewX + 12, y, rowH, Theme.TEXT_PRIMARY);
         double frac = Math.max(0.0, Math.min(1.0,
                 (widget.scale() - HudWidget.MIN_SCALE) / (HudWidget.MAX_SCALE - HudWidget.MIN_SCALE)));
-        Component valComp = cachedSmall(String.format(Locale.ROOT, "%.2fx", widget.scale()));
-        int vw = cachedWidth(valComp);
-        int pillW = vw + 12;
+        int hundredths = (int) Math.round(widget.scale() * 100.0);
+        if (hundredths != lastHudScaleHundredths) {
+            lastHudScaleHundredths = hundredths;
+            cachedHudScaleStr = String.format(Locale.ROOT, "%.2fx", hundredths / 100.0);
+        }
+        float vw = cachedSmallWidth(cachedHudScaleStr, JayverText.MEDIUM);
+        int pillW = Math.round(vw) + 12;
         int trackW = Math.min(160, Math.max(70, viewW / 3));
         int trackX = viewX + viewW - pillW - 18 - trackW;
         int trackY = y + rowH / 2 - 2;
@@ -1276,8 +1312,8 @@ public final class JayverOverlayScreen extends Screen {
         float knobX = trackX + (trackW - knobSz) * (float) frac;
         JayverFx.roundedFill(ctx, knobX, y + (rowH - knobSz) * 0.5f, knobSz, knobSz, knobSz * 0.5f, 0xFFFFFFFF);
         JayverFx.roundedFill(ctx, viewX + viewW - pillW - 10, y + (rowH - 16) / 2, pillW, 16, 4.5f, Theme.SURFACE_RECESSED);
-        Theme.uiSmall(ctx, valComp, viewX + viewW - pillW - 4,
-                Math.round(JayverFx.uiSmallCenterY(y, rowH)), Theme.TEXT_SECONDARY);
+        JayverText.drawCentered(ctx, JayverText.MEDIUM, cachedHudScaleStr, SMALL_SIZE,
+                viewX + viewW - pillW - 10, y + (rowH - 16) / 2, pillW, 16, Theme.TEXT_SECONDARY);
         addHit(trackX - 8, y, trackW + 16, rowH, false, c -> {
             draggingHudScale = true;
             applyHudScaleAt(widget, JayverDisplaySpace.mouseXNormalized(c.x()));
@@ -1292,8 +1328,8 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.hudGlassCustom(ctx, viewX, y, btnW, btnH, 6.0f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, rt),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, rt), 0x0EFFFFFF);
-        Theme.ui(ctx, LBL_RESET_WIDGET, viewX + (btnW - wResetWidget) / 2,
-                Math.round(JayverFx.uiCenterY(y, btnH)),
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_RESET_WIDGET, UI_SIZE,
+                viewX + (btnW - wResetWidget) * 0.5f, y, btnH,
                 Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, rt));
         addHit(viewX, y, btnW, btnH, false, c -> {
             widget.resetToDefaults();
@@ -1306,8 +1342,8 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.hudGlassCustom(ctx, edX, y, btnW, btnH, 6.0f,
                 Ease.lerpColor(ACTIVE_FOOTER, ACTIVE_FOOTER_HOVER, et),
                 Ease.lerpColor(ACTIVE_BORDER, ACTIVE_BORDER_HOVER, et), 0x2034D399);
-        Theme.ui(ctx, LBL_HUD_EDITOR, edX + (btnW - wHudEditor) / 2,
-                Math.round(JayverFx.uiCenterY(y, btnH)), Theme.TEXT_PRIMARY);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_HUD_EDITOR, UI_SIZE,
+                edX + (btnW - wHudEditor) * 0.5f, y, btnH, Theme.TEXT_PRIMARY);
         addHit(edX, y, btnW, btnH, false, c -> {
             setSearchFocused(false);
             minecraft.gui.setScreen(new JayverHudEditorScreen(this));
@@ -1331,8 +1367,8 @@ public final class JayverOverlayScreen extends Screen {
         JayverFx.hudGlassCustom(ctx, x, y, w, h, 7.0f,
                 Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ht * 0.65f),
                 Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht), 0x0EFFFFFF);
-        Theme.ui(ctx, cachedUi(prettyKey(desc.key())), x + 12,
-                Math.round(JayverFx.uiCenterY(y, h)), Theme.TEXT_PRIMARY);
+        String label = prettyKeyCached(desc.key());
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, label, UI_SIZE, x + 12, y, h, Theme.TEXT_PRIMARY);
 
         switch (desc.kind()) {
             case BOOLEAN -> {
@@ -1354,12 +1390,20 @@ public final class JayverOverlayScreen extends Screen {
                         ? module.settings().getInt(desc.key())
                         : module.settings().getDouble(desc.key());
                 double frac = max <= min ? 0.0 : Math.max(0.0, Math.min(1.0, (current - min) / (max - min)));
-                String shown = desc.kind() == ModuleSettings.Kind.INT
-                        ? Integer.toString((int) Math.round(current))
-                        : String.format(Locale.ROOT, "%.2f", current);
-                Component valComp = cachedSmall(shown);
-                int vw = cachedWidth(valComp);
-                int pillW = vw + 12;
+                String cacheKey = module.id() + ":" + desc.key();
+                Double lastVal = sliderLastVal.get(cacheKey);
+                String shown;
+                if (lastVal == null || Math.abs(lastVal - current) > 1.0e-6) {
+                    sliderLastVal.put(cacheKey, current);
+                    shown = desc.kind() == ModuleSettings.Kind.INT
+                            ? Integer.toString((int) Math.round(current))
+                            : String.format(Locale.ROOT, "%.2f", current);
+                    sliderValueCache.put(cacheKey, shown);
+                } else {
+                    shown = sliderValueCache.get(cacheKey);
+                }
+                float vw = cachedSmallWidth(shown, JayverText.MEDIUM);
+                int pillW = Math.round(vw) + 12;
                 int trackW = Math.min(140, Math.max(60, w / 3));
                 int trackX = x + w - pillW - 18 - trackW;
                 int trackY = y + h / 2 - 2;
@@ -1372,8 +1416,8 @@ public final class JayverOverlayScreen extends Screen {
                 float knobX = trackX + (trackW - knobSz) * (float) frac;
                 JayverFx.roundedFill(ctx, knobX, y + (h - knobSz) * 0.5f, knobSz, knobSz, knobSz * 0.5f, 0xFFFFFFFF);
                 JayverFx.roundedFill(ctx, x + w - pillW - 10, y + (h - 16) / 2, pillW, 16, 4.5f, Theme.SURFACE_RECESSED);
-                Theme.uiSmall(ctx, valComp, x + w - pillW - 4,
-                        Math.round(JayverFx.uiSmallCenterY(y, h)), Theme.TEXT_SECONDARY);
+                JayverText.drawCentered(ctx, JayverText.MEDIUM, shown, SMALL_SIZE,
+                        x + w - pillW - 10, y + (h - 16) / 2, pillW, 16, Theme.TEXT_SECONDARY);
 
                 // Reuse single mutable slider state (zero per-frame SliderDrag allocations).
                 addHit(trackX - 8, y, trackW + 16, h, true, c -> {
@@ -1416,16 +1460,17 @@ public final class JayverOverlayScreen extends Screen {
                     int px = x + w - 10;
                     for (int i = choices.size() - 1; i >= 0; i--) {
                         String choice = choices.get(i);
-                        Component cc = cachedSmall(choice);
-                        int cw = cachedWidth(cc) + 14;
-                        px -= cw;
                         boolean active = choice.equalsIgnoreCase(current);
+                        int face = active ? JayverText.SEMIBOLD : JayverText.MEDIUM;
+                        float choiceW = cachedSmallWidth(choice, face);
+                        int cw = Math.round(choiceW) + 14;
+                        px -= cw;
                         boolean ch = inside(mouseX, mouseY, px, y + 6, cw, h - 12);
                         JayverFx.hudGlassCustom(ctx, px, y + 6, cw, h - 12, 5.0f,
                                 active ? ACTIVE_FOOTER_HOVER : (ch ? Theme.SURFACE_HOVER : Theme.SURFACE_RECESSED),
                                 active ? ACTIVE_BORDER_HOVER : (ch ? Theme.BORDER_HOVER : 0x16FFFFFF), 0x0EFFFFFF);
-                        Theme.uiSmall(ctx, cc, px + 7, Math.round(JayverFx.uiSmallCenterY(y, h)),
-                                active ? 0xFFFFFFFF : Theme.TEXT_SECONDARY);
+                        JayverText.drawVCentered(ctx, face, choice, SMALL_SIZE,
+                                px + 7.0f, y, h, active ? 0xFFFFFFFF : Theme.TEXT_SECONDARY);
                         final String pick = choice;
                         addHit(px, y + 6, cw, h - 12, true, c -> {
                             module.settings().set(desc.key(), pick);
@@ -1447,7 +1492,8 @@ public final class JayverOverlayScreen extends Screen {
         if (state == null) {
             return;
         }
-        Theme.uiSmall(ctx, LBL_KEYBIND_HINT, viewX + 2, viewY + 2, Theme.TEXT_MUTED);
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, LBL_KEYBIND_HINT, SMALL_SIZE,
+                viewX + 2, viewY, 14, Theme.TEXT_MUTED);
         int listY = viewY + 18;
         int listH = Math.max(40, viewH - 18);
 
@@ -1456,7 +1502,8 @@ public final class JayverOverlayScreen extends Screen {
         int totalH = 0;
         Set<String> conflicts = state.keybinds().conflicts();
 
-        Theme.uiSmall(ctx, LBL_GLOBAL, viewX + 2, y + 2, Theme.TEXT_MUTED);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_GLOBAL, MICRO_SIZE,
+                viewX + 2, y, 12, Theme.TEXT_MUTED);
         y += 14;
         totalH += 14;
         for (String[] row : GLOBAL_BINDS) {
@@ -1470,7 +1517,8 @@ public final class JayverOverlayScreen extends Screen {
 
         y += 8;
         totalH += 8;
-        Theme.uiSmall(ctx, LBL_MODULES_HDR, viewX + 2, y + 2, Theme.TEXT_MUTED);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_MODULES_HDR, MICRO_SIZE,
+                viewX + 2, y, 12, Theme.TEXT_MUTED);
         y += 14;
         totalH += 14;
 
@@ -1523,27 +1571,31 @@ public final class JayverOverlayScreen extends Screen {
         int unbindX = x + w - unbindW - 6;
         int keyX = (unbindW > 0 ? unbindX - unbindGap : x + w - 6) - keyW;
         int modeX = keyX - modeW - 6;
-        int rightEdge = (conflict && !capturing) ? (modeX - wConflict - 18) : (modeX - 12);
-        int maxLabelW = Math.max(48, rightEdge - (x + 12));
-        Theme.ui(ctx, cachedUi(trimUi(label, maxLabelW)), x + 12,
-                Math.round(JayverFx.uiCenterY(y, h)), Theme.TEXT_PRIMARY);
+        int rightEdge = (conflict && !capturing) ? (modeX - Math.round(wConflict) - 18) : (modeX - 12);
+        float maxLabelW = Math.max(48.0f, rightEdge - (x + 12));
+        TrimCacheEntry lblEntry = cachedTrimmed(bindLabelCache, bindId, label,
+                maxLabelW, UI_SIZE, JayverText.MEDIUM);
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, lblEntry.trimmed, UI_SIZE,
+                x + 12, y, h, Theme.TEXT_PRIMARY);
 
         if (conflict && !capturing) {
-            int cw = wConflict + 10;
+            int cw = Math.round(wConflict) + 10;
             int cx = modeX - cw - 6;
             int cy = y + (h - 15) / 2;
             JayverFx.roundedFill(ctx, cx, cy, cw, 15, 4.0f, 0x26FBBF24);
-            Theme.uiSmall(ctx, LBL_CONFLICT, cx + 5, Math.round(JayverFx.uiSmallCenterY(cy, 15)), Theme.WARN);
+            JayverText.drawCentered(ctx, JayverText.SEMIBOLD, LBL_CONFLICT, MICRO_SIZE,
+                    cx, cy, cw, 15, Theme.WARN);
         }
 
         int pillH = h - 8;
         int pillY = y + 4;
-        Component modeComp = cachedSmall(bind.mode().name());
+        String modeTxt = bind.mode().name();
+        float modeTxtW = cachedSmallWidth(modeTxt, JayverText.SEMIBOLD);
         JayverFx.hudGlassCustom(ctx, modeX, pillY, modeW, pillH, 4.5f,
                 bind.mode() == BindMode.HOLD ? Theme.SURFACE_ACTIVE : Theme.SURFACE_RECESSED,
                 bind.mode() == BindMode.HOLD ? 0x34FFFFFF : 0x16FFFFFF, 0x0CFFFFFF);
-        Theme.uiSmall(ctx, modeComp, modeX + (modeW - cachedWidth(modeComp)) / 2,
-                Math.round(JayverFx.uiSmallCenterY(pillY, pillH)), Theme.TEXT_SECONDARY);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, modeTxt, SMALL_SIZE,
+                modeX + (modeW - modeTxtW) * 0.5f, pillY, pillH, Theme.TEXT_SECONDARY);
         addHit(modeX, pillY, modeW, pillH, true, c -> {
             BindMode next = bind.mode() == BindMode.TOGGLE ? BindMode.HOLD : BindMode.TOGGLE;
             state.keybinds().setMode(bindId, next);
@@ -1551,13 +1603,13 @@ public final class JayverOverlayScreen extends Screen {
             state.save();
         });
 
-        String keyTxt = capturing ? "Press Key\u2026" : bind.displayName();
-        Component keyComp = cachedSmall(keyTxt);
+        String keyTxt = capturing ? LBL_PRESS_KEY : bind.displayName();
+        float keyTxtW = cachedSmallWidth(keyTxt, JayverText.SEMIBOLD);
         JayverFx.hudGlassCustom(ctx, keyX, pillY, keyW, pillH, 4.5f,
                 capturing ? 0x44FBBF24 : Theme.SURFACE_RECESSED,
                 capturing ? 0xAAFBBF24 : (conflict ? 0x70FBBF24 : 0x22FFFFFF), 0x0EFFFFFF);
-        Theme.uiSmall(ctx, keyComp, keyX + (keyW - cachedWidth(keyComp)) / 2,
-                Math.round(JayverFx.uiSmallCenterY(pillY, pillH)),
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, keyTxt, SMALL_SIZE,
+                keyX + (keyW - keyTxtW) * 0.5f, pillY, pillH,
                 capturing || conflict ? Theme.WARN : Theme.TEXT_PRIMARY);
         addHit(keyX, pillY, keyW, pillH, true, c -> {
             setSearchFocused(false);
@@ -1568,7 +1620,7 @@ public final class JayverOverlayScreen extends Screen {
             boolean uHover = inside(mouseX, mouseY, unbindX, pillY, unbindW, pillH);
             JayverFx.roundedFill(ctx, unbindX, pillY, unbindW, pillH, 4.5f,
                     uHover ? 0x38EF4444 : 0x14FFFFFF);
-            JayverFx.iconCentered(ctx, IC_CLOSE, wiClose, unbindX, pillY, unbindW, pillH,
+            JayverText.iconCentered(ctx, JayverFx.ICON_CLOSE, ICON_SM_SIZE, unbindX, pillY, unbindW, pillH,
                     uHover ? Theme.DANGER : Theme.TEXT_MUTED);
             addHit(unbindX, pillY, unbindW, pillH, true, c -> {
                 state.keybinds().unbind(bindId);
@@ -1601,7 +1653,8 @@ public final class JayverOverlayScreen extends Screen {
         int rowH = SETTING_ROW_H;
 
         // Display & Appearance
-        Theme.uiSmall(ctx, LBL_SEC_DISPLAY, viewX + 2, y + 2, Theme.TEXT_MUTED);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, LBL_SEC_DISPLAY, MICRO_SIZE,
+                viewX + 2, y, 12, Theme.TEXT_MUTED);
         y += 14;
         totalH += 14;
 
@@ -1611,28 +1664,31 @@ public final class JayverOverlayScreen extends Screen {
             JayverFx.hudGlassCustom(ctx, viewX, y, viewW, rowH, 7.0f,
                     Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ht * 0.7f),
                     Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht), 0x0EFFFFFF);
-            Theme.ui(ctx, LBL_BG_LABEL, viewX + 12, Math.round(JayverFx.uiCenterY(y, rowH)), Theme.TEXT_PRIMARY);
-            Component bgComp = cachedSmall(BackgroundPool.displayName(c.backgroundMode));
-            int bw = cachedWidth(bgComp) + 16;
+            JayverText.drawVCentered(ctx, JayverText.MEDIUM, LBL_BG_LABEL, UI_SIZE,
+                    viewX + 12, y, rowH, Theme.TEXT_PRIMARY);
+            String bgName = BackgroundPool.displayName(c.backgroundMode);
+            float bgW = cachedSmallWidth(bgName, JayverText.SEMIBOLD);
+            int bw = Math.round(bgW) + 16;
             int bh = 18;
             int by = y + (rowH - bh) / 2;
             JayverFx.hudGlassCustom(ctx, viewX + viewW - bw - 10, by, bw, bh, 5.0f,
                     ACTIVE_BADGE_BG, ACTIVE_BORDER, 0x2034D399);
-            Theme.uiSmall(ctx, bgComp, viewX + viewW - bw - 2,
-                    Math.round(JayverFx.uiSmallCenterY(by, bh)), Theme.TEXT_PRIMARY);
+            JayverText.drawCentered(ctx, JayverText.SEMIBOLD, bgName, SMALL_SIZE,
+                    viewX + viewW - bw - 10, by, bw, bh, Theme.TEXT_PRIMARY);
             addHit(viewX, y, viewW, rowH, true, click -> JayverBackgrounds.cycleMode(minecraft));
         }
         y += rowH + 5;
         totalH += rowH + 5;
 
         int[] groupStarts = {3, 10, 14};
-        Component[] groupHeaders = {LBL_SEC_HUD, LBL_SEC_PERF, LBL_SEC_PVP_ITEMS};
+        String[] groupHeaders = {LBL_SEC_HUD, LBL_SEC_PERF, LBL_SEC_PVP_ITEMS};
         for (int i = 0; i < SETTINGS_LABELS.length; i++) {
             for (int g = 0; g < groupStarts.length; g++) {
                 if (i == groupStarts[g]) {
                     y += 8;
                     totalH += 8;
-                    Theme.uiSmall(ctx, groupHeaders[g], viewX + 2, y + 2, Theme.TEXT_MUTED);
+                    JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, groupHeaders[g], MICRO_SIZE,
+                            viewX + 2, y, 12, Theme.TEXT_MUTED);
                     y += 14;
                     totalH += 14;
                 }
@@ -1647,8 +1703,8 @@ public final class JayverOverlayScreen extends Screen {
                 JayverFx.hudGlassCustom(ctx, viewX, y, viewW, rowH, 7.0f,
                         Ease.lerpColor(Theme.SURFACE_BG, Theme.SURFACE_HOVER, ht * 0.7f),
                         Ease.lerpColor(Theme.BORDER_IDLE, Theme.BORDER_HOVER, ht), 0x0EFFFFFF);
-                Theme.ui(ctx, cachedUi(SETTINGS_LABELS[i]), viewX + 12,
-                        Math.round(JayverFx.uiCenterY(y, rowH)), Theme.TEXT_PRIMARY);
+                JayverText.drawVCentered(ctx, JayverText.MEDIUM, SETTINGS_LABELS[i], UI_SIZE,
+                        viewX + 12, y, rowH, Theme.TEXT_PRIMARY);
                 JayverFx.toggleSwitch(ctx, viewX + viewW - 44, y + (rowH - 16) / 2, 34, 16,
                         clientSwitchAnim[i], ht, false);
                 final int idx = i;
@@ -1671,13 +1727,15 @@ public final class JayverOverlayScreen extends Screen {
             JayverFx.hudGlassCustom(ctx, viewX, y, viewW, rstH, 6.5f,
                     resetConfirmArmed ? 0x44EF4444 : Ease.lerpColor(0xFF14171F, 0xFF20181C, rt),
                     resetConfirmArmed ? 0xAAF87171 : Ease.lerpColor(0x20FFFFFF, 0x55F87171, rt), 0x10FFFFFF);
-            Component lbl = resetConfirmArmed ? LBL_CONFIRM_RESET : LBL_RESET_ALL;
-            int lw = resetConfirmArmed ? wConfirmReset : wResetAll;
-            int contentW = wiRefresh + 6 + lw;
-            int sx = viewX + (viewW - contentW) / 2;
+            String lbl = resetConfirmArmed ? LBL_CONFIRM_RESET : LBL_RESET_ALL;
+            float lw = resetConfirmArmed ? wConfirmReset : wResetAll;
+            float contentW = wiRefresh + 6.0f + lw;
+            float sx = viewX + (viewW - contentW) * 0.5f;
             int fg = resetConfirmArmed ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.DANGER, rt);
-            JayverFx.icon(ctx, IC_REFRESH, sx, Math.round(JayverFx.iconCenterY(y, rstH)), fg);
-            Theme.ui(ctx, lbl, sx + wiRefresh + 6, Math.round(JayverFx.uiCenterY(y, rstH)), fg);
+            JayverText.icon(ctx, JayverFx.ICON_REFRESH, sx,
+                    JayverText.iconCenterBaselineY(ICON_SM_SIZE, y, rstH), ICON_SM_SIZE, fg);
+            JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, lbl, UI_SIZE,
+                    sx + wiRefresh + 6.0f, y, rstH, fg);
             addHit(viewX, y, viewW, rstH, true, click -> handleResetAllClick(state));
         }
         totalH += rstH + 8;
@@ -1952,28 +2010,32 @@ public final class JayverOverlayScreen extends Screen {
         String preset = state.fpsBoostModule().isEnabled() ? state.fpsBoostModule().preset() : "Off";
         boolean stab = perf.fpsStabilizerActive;
         boolean presetChanged = !preset.equals(lastPerfPreset);
-        if (lastPerfLabelMs == 0L || presetChanged || nowMs - lastPerfLabelMs >= 250L) {
+        boolean scaleChanged = Math.abs(cachedMetricsScale - perfBadgeScale) > 0.002f;
+        if (lastPerfLabelMs == 0L || presetChanged || scaleChanged || nowMs - lastPerfLabelMs >= 250L) {
             lastPerfLabelMs = nowMs;
-            if (presetChanged
+            boolean textChanged = presetChanged
                     || perf.culledEntitiesLastFrame != lastCulledE
                     || perf.culledBlockEntitiesLastFrame != lastCulledBe
                     || perf.culledParticlesLastSecond != lastCulledP
-                    || stab != lastPerfStab) {
+                    || stab != lastPerfStab;
+            if (textChanged) {
                 lastPerfPreset = preset;
                 lastCulledE = perf.culledEntitiesLastFrame;
                 lastCulledBe = perf.culledBlockEntitiesLastFrame;
                 lastCulledP = perf.culledParticlesLastSecond;
                 lastPerfStab = stab;
-                String txt = "Preset: " + preset
+                perfBadgeStr = "Preset: " + preset
                         + "   \u00b7   Culled " + lastCulledE + "E / " + lastCulledBe + "BE / " + lastCulledP + "P/s"
                         + (lastPerfStab ? "   \u00b7   Stabilizer Active" : "");
-                perfBadgeComp = Theme.uiSmall(txt);
-                perfBadgeW = Theme.textRenderer().width(perfBadgeComp);
+            }
+            if (textChanged || scaleChanged) {
+                perfBadgeScale = cachedMetricsScale;
+                perfBadgeW = JayverText.width(JayverText.SEMIBOLD, perfBadgeStr, SMALL_SIZE, cachedMetricsScale);
             }
         }
         JayverFx.hudGlassCustom(ctx, x, y, w, h, 5.0f, 0xCC0E1419, 0x3634D399, 0x14FFFFFF);
-        Theme.uiSmall(ctx, perfBadgeComp, x + (w - perfBadgeW) / 2,
-                Math.round(JayverFx.uiSmallCenterY(y, h)),
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, perfBadgeStr, SMALL_SIZE,
+                x + (w - perfBadgeW) * 0.5f, y, h,
                 state.fpsBoostModule().isEnabled() ? Theme.EMERALD : Theme.TEXT_SECONDARY);
     }
 
@@ -2010,95 +2072,114 @@ public final class JayverOverlayScreen extends Screen {
     // Fallback icon mapping & cached helpers
     // ------------------------------------------------------------------
 
-    private static Component moduleIcon(String id) {
+    private static String moduleIcon(String id) {
         return switch (id) {
-            case "fullbright", "visual_clarity", "particle_multiplier" -> LG_SPARKLES;
-            case "time_changer" -> LG_REPLAY;
-            case "weather_changer" -> LG_EYE;
-            case "smooth_zoom" -> LG_SEARCH;
-            case "toggle_sprint", "toggle_sneak" -> LG_SPRINT;
-            case "snaplook", "freelook", "custom_crosshair", "custom_hitboxes" -> LG_ORBIT;
-            case "hit_color", "viewmodel_tweak" -> LG_GAMEPAD;
-            case "no_hurt_cam", "low_fire" -> LG_SHIELD;
-            case "dynamic_fov" -> LG_SPEED;
-            case "chat_tab_qol", "auto_gg", "quick_chat_macros" -> LG_CHAT;
-            case "fps_boost", "fps_stabilizer" -> LG_SPEED;
-            case "entity_culling", "render_optimizer" -> LG_MONITOR;
-            case "block_overlay", "bow_indicator" -> LG_GAMEPAD;
-            case "damage_vignette", "clean_screen" -> LG_SHIELD;
-            case "motion_blur", "chunk_overlay" -> LG_EYE;
-            case "waypoints" -> LG_ORBIT;
-            case "screenshot_plus" -> LG_MONITOR;
-            default -> LG_LAYERS;
+            case "fullbright", "visual_clarity", "particle_multiplier" -> JayverFx.ICON_SPARKLES;
+            case "time_changer" -> JayverFx.ICON_REPLAY;
+            case "weather_changer" -> JayverFx.ICON_VISIBILITY;
+            case "smooth_zoom" -> JayverFx.ICON_SEARCH;
+            case "toggle_sprint", "toggle_sneak" -> JayverFx.ICON_SPRINT;
+            case "snaplook", "freelook", "custom_crosshair", "custom_hitboxes" -> JayverFx.ICON_ORBIT;
+            case "hit_color", "viewmodel_tweak" -> JayverFx.ICON_GAMEPAD;
+            case "no_hurt_cam", "low_fire" -> JayverFx.ICON_SHIELD;
+            case "dynamic_fov" -> JayverFx.ICON_SPEED;
+            case "chat_tab_qol", "auto_gg", "quick_chat_macros" -> JayverFx.ICON_CHAT;
+            case "fps_boost", "fps_stabilizer" -> JayverFx.ICON_SPEED;
+            case "entity_culling", "render_optimizer" -> JayverFx.ICON_MONITOR;
+            case "block_overlay", "bow_indicator" -> JayverFx.ICON_GAMEPAD;
+            case "damage_vignette", "clean_screen" -> JayverFx.ICON_SHIELD;
+            case "motion_blur", "chunk_overlay" -> JayverFx.ICON_VISIBILITY;
+            case "waypoints" -> JayverFx.ICON_ORBIT;
+            case "screenshot_plus" -> JayverFx.ICON_MONITOR;
+            default -> JayverFx.ICON_LAYERS;
         };
     }
 
-    private static Component hudIcon(String id) {
+    private static String hudIcon(String id) {
         return switch (id) {
-            case "fps", "ping" -> LG_SPEED;
-            case "frame_time" -> LG_MONITOR;
-            case "coords", "direction", "target_hud" -> LG_ORBIT;
-            case "clock" -> LG_REPLAY;
-            case "armor", "pvp_items" -> LG_SHIELD;
-            case "cps", "combo", "reach" -> LG_GAMEPAD;
-            default -> LG_CHART;
+            case "fps", "ping" -> JayverFx.ICON_SPEED;
+            case "frame_time" -> JayverFx.ICON_MONITOR;
+            case "coords", "direction", "target_hud" -> JayverFx.ICON_ORBIT;
+            case "clock" -> JayverFx.ICON_REPLAY;
+            case "armor", "pvp_items" -> JayverFx.ICON_SHIELD;
+            case "cps", "combo", "reach" -> JayverFx.ICON_GAMEPAD;
+            default -> JayverFx.ICON_CHART;
         };
     }
 
-    private void ensureIconWidths() {
-        if (iconWidthsReady) {
+    private void ensureIconWidths(float scale) {
+        if (Math.abs(scale - cachedMetricsScale) < 0.002f) {
             return;
         }
-        iconWidthsReady = true;
-        Font f = Theme.textRenderer();
-        wiGrid = f.width(IC_GRID);
-        wiLayout = f.width(IC_LAYOUT);
-        wiSettings = f.width(IC_SETTINGS);
-        wiSearch = f.width(IC_SEARCH);
-        wiClose = f.width(IC_CLOSE);
-        wiBack = f.width(IC_BACK);
-        wiRefresh = f.width(IC_REFRESH);
-        wBackMods = f.width(LBL_BACK_MODS);
-        wBackHud = f.width(LBL_BACK_HUD);
-        wEmpty = f.width(LBL_EMPTY);
-        wConflict = f.width(LBL_CONFLICT);
-        wResetAll = f.width(LBL_RESET_ALL);
-        wConfirmReset = f.width(LBL_CONFIRM_RESET);
-        wBgLabel = f.width(LBL_BG_LABEL);
-        wHudEditor = f.width(LBL_HUD_EDITOR);
-        wResetWidget = f.width(LBL_RESET_WIDGET);
-        wNoSettings = f.width(LBL_NO_SETTINGS);
+        cachedMetricsScale = scale;
+        smallWidthCache.clear();
+        smallMedWidthCache.clear();
+        cachedShownQueryMaxW = -1.0f;
+        perfBadgeScale = -1.0f;
+
+        wiSearch = JayverText.width(JayverText.ICONS, JayverFx.ICON_SEARCH, ICON_SM_SIZE, scale);
+        wiBack = JayverText.width(JayverText.ICONS, JayverFx.ICON_BACK, ICON_SM_SIZE, scale);
+        wiRefresh = JayverText.width(JayverText.ICONS, JayverFx.ICON_REFRESH, ICON_SM_SIZE, scale);
+        wTitleMods = JayverText.width(JayverText.SEMIBOLD, TITLE_MODS, UI_SIZE, scale);
+        wTitleKeybinds = JayverText.width(JayverText.SEMIBOLD, TITLE_KEYBINDS, UI_SIZE, scale);
+        wTitleSettings = JayverText.width(JayverText.SEMIBOLD, TITLE_SETTINGS, UI_SIZE, scale);
+        wBackMods = JayverText.width(JayverText.SEMIBOLD, LBL_BACK_MODS, UI_SIZE, scale);
+        wBackHud = JayverText.width(JayverText.SEMIBOLD, LBL_BACK_HUD, UI_SIZE, scale);
+        wEmpty = JayverText.width(JayverText.MEDIUM, LBL_EMPTY, UI_SIZE, scale);
+        wConflict = JayverText.width(JayverText.SEMIBOLD, LBL_CONFLICT, MICRO_SIZE, scale);
+        wResetAll = JayverText.width(JayverText.SEMIBOLD, LBL_RESET_ALL, UI_SIZE, scale);
+        wConfirmReset = JayverText.width(JayverText.SEMIBOLD, LBL_CONFIRM_RESET, UI_SIZE, scale);
+        wHudEditor = JayverText.width(JayverText.SEMIBOLD, LBL_HUD_EDITOR, UI_SIZE, scale);
+        wResetWidget = JayverText.width(JayverText.SEMIBOLD, LBL_RESET_WIDGET, UI_SIZE, scale);
+        modCountBadgeW = JayverText.width(JayverText.SEMIBOLD, modCountBadge, MICRO_SIZE, scale);
         for (int i = 0; i < CAT_LABELS.length; i++) {
-            catLabelW[i] = f.width(CAT_LABELS[i]);
-            catIconW[i] = f.width(CAT_ICONS[i]);
+            catLabelW[i] = JayverText.width(JayverText.SEMIBOLD, CAT_LABELS[i], SMALL_SIZE, scale);
+            catIconW[i] = JayverText.width(JayverText.ICONS, CAT_ICONS[i], ICON_SM_SIZE, scale);
         }
     }
 
-    private Component cachedUi(String text) {
-        Component c = uiCache.get(text);
-        if (c == null) {
-            c = Theme.ui(text);
-            uiCache.put(text, c);
+    private float cachedSmallWidth(String text, int face) {
+        if (text == null || text.isEmpty()) {
+            return 0.0f;
         }
-        return c;
-    }
-
-    private Component cachedSmall(String text) {
-        Component c = smallCache.get(text);
-        if (c == null) {
-            c = Theme.uiSmall(text);
-            smallCache.put(text, c);
-        }
-        return c;
-    }
-
-    private int cachedWidth(Component comp) {
-        Integer w = widthCache.get(comp);
+        Map<String, Float> cache = (face == JayverText.SEMIBOLD) ? smallWidthCache : smallMedWidthCache;
+        Float w = cache.get(text);
         if (w == null) {
-            w = Theme.textRenderer().width(comp);
-            widthCache.put(comp, w);
+            w = JayverText.width(face, text, SMALL_SIZE, cachedMetricsScale);
+            cache.put(text, w);
         }
         return w;
+    }
+
+    private TrimCacheEntry cachedTrimmed(Map<String, TrimCacheEntry> cache, String key,
+                                         String source, float maxW, float size, int face) {
+        TrimCacheEntry entry = cache.get(key);
+        String src = source == null ? "" : source;
+        if (entry == null) {
+            entry = new TrimCacheEntry();
+            cache.put(key, entry);
+        }
+        if (!src.equals(entry.source) || Math.abs(maxW - entry.maxW) > 0.5f
+                || Math.abs(cachedMetricsScale - entry.scale) > 0.002f) {
+            entry.source = src;
+            entry.maxW = maxW;
+            entry.scale = cachedMetricsScale;
+            entry.trimmed = JayverText.trim(face, src, size, maxW);
+            entry.width = JayverText.width(face, entry.trimmed, size, cachedMetricsScale);
+        }
+        return entry;
+    }
+
+    private String prettyKeyCached(String key) {
+        if (key == null || key.isEmpty()) {
+            return "";
+        }
+        String cached = prettyKeyCache.get(key);
+        if (cached == null) {
+            cached = prettyKey(key);
+            prettyKeyCache.put(key, cached);
+        }
+        return cached;
     }
 
     private float stepHover(String key, boolean hovered, double dt) {
@@ -2189,28 +2270,6 @@ public final class JayverOverlayScreen extends Screen {
     private static int scaleAlpha(int argb, float mul) {
         int a = Math.round(((argb >>> 24) & 0xFF) * Math.max(0.0f, Math.min(1.0f, mul)));
         return (a << 24) | (argb & 0x00FFFFFF);
-    }
-
-    private static String trimUi(String text, int maxW) {
-        if (text == null || Theme.uiWidth(text) <= maxW) {
-            return text == null ? "" : text;
-        }
-        String out = text;
-        while (out.length() > 1 && Theme.uiWidth(out + "\u2026") > maxW) {
-            out = out.substring(0, out.length() - 1);
-        }
-        return out + "\u2026";
-    }
-
-    private static String trimSmall(String text, int maxW) {
-        if (Theme.uiSmallWidth(text) <= maxW) {
-            return text;
-        }
-        String out = text;
-        while (out.length() > 1 && Theme.uiSmallWidth(out + "\u2026") > maxW) {
-            out = out.substring(0, out.length() - 1);
-        }
-        return out + "\u2026";
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {

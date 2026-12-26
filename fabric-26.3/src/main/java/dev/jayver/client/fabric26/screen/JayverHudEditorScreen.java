@@ -9,7 +9,7 @@ import dev.jayver.client.fabric26.JayverClientState;
 import dev.jayver.client.fabric26.Theme;
 import dev.jayver.client.fabric26.ui.JayverDisplaySpace;
 import dev.jayver.client.fabric26.ui.JayverFx;
-import net.minecraft.client.gui.Font;
+import dev.jayver.client.fabric26.ui.JayverText;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -41,23 +41,24 @@ public final class JayverHudEditorScreen extends Screen {
     private static final double PANEL_TAU_SEC = 0.080;
     private static final double HOVER_TAU_SEC = MotionState.HOVER_TAU_SEC;
 
-    private static final Component TITLE_COMP = Theme.brand("HUD EDITOR");
-    private static final Component HINT_COMP =
-            Theme.uiSmall("Drag to move  \u00b7  Scroll to scale  \u00b7  Right-click to hide");
-    private static final Component LBL_RESET = Theme.ui("Reset Layout");
-    private static final Component LBL_DONE = Theme.ui("Done");
-    private static final Component LBL_SHOWN = Theme.uiSmall("Shown");
-    private static final Component LBL_HIDDEN = Theme.uiSmall("Hidden");
-    private static final Component IC_REFRESH = JayverFx.iconComponent(JayverFx.ICON_REFRESH);
-    private static final Component IC_CHECK = JayverFx.iconComponent(JayverFx.ICON_CHECK);
-    private static final Component IC_PLUS = JayverFx.iconComponent(JayverFx.ICON_PLUS);
-    private static final Component IC_MINUS = JayverFx.iconComponent(JayverFx.ICON_MINUS);
+    private static final float TITLE_SIZE = 10.25f;
+    private static final float UI_SIZE = 8.5f;
+    private static final float SMALL_SIZE = 7.25f;
+    private static final float ICON_SIZE = 11.0f;
+    private static final float TAG_SIZE = 8.0f;
+
+    private static final String TITLE_TEXT = "HUD EDITOR";
+    private static final String HINT_TEXT = "Drag to move  \u00b7  Scroll to scale  \u00b7  Right-click to hide";
+    private static final String LBL_RESET = "Reset Layout";
+    private static final String LBL_DONE = "Done";
+    private static final String LBL_SHOWN = "Shown";
+    private static final String LBL_HIDDEN = "Hidden";
 
     private static final int BAR_H = 30;
     private static final int BAR_BTN_H = 22;
-    private static final int RESET_BTN_W = 88;
-    private static final int DONE_BTN_W = 62;
-    private static final int INSPECTOR_W = 258;
+    private static final int RESET_BTN_W = 92;
+    private static final int DONE_BTN_W = 64;
+    private static final int INSPECTOR_W = 264;
     private static final int INSPECTOR_H = 28;
 
     private final Screen parent;
@@ -91,9 +92,11 @@ public final class JayverHudEditorScreen extends Screen {
     private float openFade;
     private float panelFade;
     private float hReset, hDone, hVis, hMinus, hPlus;
-    private boolean widthsReady;
-    private int wTitle, wHint, wReset, wDone, wShown, wHidden;
-    private int wiRefresh, wiCheck, wiPlus, wiMinus;
+    private float cachedChromeScale = -1.0f;
+    private float wTitle, wHint, wReset, wDone, wShown, wHidden;
+    private float wiRefresh, wiCheck, wiPlus, wiMinus;
+    private int lastPctInt = Integer.MIN_VALUE;
+    private String cachedPct = "100%";
 
     // Cached normalized chrome bounds.
     private int barX, barY, barW;
@@ -117,26 +120,25 @@ public final class JayverHudEditorScreen extends Screen {
         lastFrameNs = System.nanoTime();
     }
 
-    private void ensureWidths() {
-        if (widthsReady) {
+    private void ensureWidths(float scale) {
+        if (Math.abs(scale - cachedChromeScale) < 0.002f) {
             return;
         }
-        widthsReady = true;
-        Font f = Theme.textRenderer();
-        wTitle = f.width(TITLE_COMP);
-        wHint = f.width(HINT_COMP);
-        wReset = f.width(LBL_RESET);
-        wDone = f.width(LBL_DONE);
-        wShown = f.width(LBL_SHOWN);
-        wHidden = f.width(LBL_HIDDEN);
-        wiRefresh = f.width(IC_REFRESH);
-        wiCheck = f.width(IC_CHECK);
-        wiPlus = f.width(IC_PLUS);
-        wiMinus = f.width(IC_MINUS);
+        cachedChromeScale = scale;
+        wTitle = JayverText.width(JayverText.BOLD, TITLE_TEXT, TITLE_SIZE, scale);
+        wHint = JayverText.width(JayverText.MEDIUM, HINT_TEXT, SMALL_SIZE, scale);
+        wReset = JayverText.width(JayverText.SEMIBOLD, LBL_RESET, UI_SIZE, scale);
+        wDone = JayverText.width(JayverText.SEMIBOLD, LBL_DONE, UI_SIZE, scale);
+        wShown = JayverText.width(JayverText.SEMIBOLD, LBL_SHOWN, SMALL_SIZE, scale);
+        wHidden = JayverText.width(JayverText.SEMIBOLD, LBL_HIDDEN, SMALL_SIZE, scale);
+        wiRefresh = JayverText.width(JayverText.ICONS, JayverFx.ICON_REFRESH, ICON_SIZE, scale);
+        wiCheck = JayverText.width(JayverText.ICONS, JayverFx.ICON_CHECK, ICON_SIZE, scale);
+        wiPlus = JayverText.width(JayverText.ICONS, JayverFx.ICON_PLUS, ICON_SIZE, scale);
+        wiMinus = JayverText.width(JayverText.ICONS, JayverFx.ICON_MINUS, ICON_SIZE, scale);
     }
 
     private void computeChromeLayout(int dw, int dh) {
-        barW = Math.min(dw - 24, wHint + 28 + RESET_BTN_W + 6 + DONE_BTN_W + 16);
+        barW = Math.min(dw - 24, Math.round(wHint) + 28 + RESET_BTN_W + 6 + DONE_BTN_W + 16);
         barX = (dw - barW) / 2;
         barY = dh - 14 - BAR_H;
 
@@ -151,7 +153,6 @@ public final class JayverHudEditorScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        ensureWidths();
         long nowNs = System.nanoTime();
         double dt = lastFrameNs == 0L ? (1.0 / 60.0) : Math.max(0.0, Math.min(0.25, (nowNs - lastFrameNs) / 1.0e9));
         lastFrameNs = nowNs;
@@ -174,8 +175,13 @@ public final class JayverHudEditorScreen extends Screen {
 
         // 1. Live HUD widgets & snap guides in exact Minecraft GUI space.
         if (state != null) {
-            for (HudWidget widget : state.hud().all()) {
-                drawWidget(context, state, widget, mouseX, mouseY);
+            JayverText.beginScale(JayverDisplaySpace.guiScale());
+            try {
+                for (HudWidget widget : state.hud().all()) {
+                    drawWidget(context, state, widget, mouseX, mouseY);
+                }
+            } finally {
+                JayverText.endScale();
             }
             if (dragging != null) {
                 if (hasSnapX) {
@@ -190,6 +196,8 @@ public final class JayverHudEditorScreen extends Screen {
         }
 
         // 2. Editor chrome in normalized 960x540 JayverDisplaySpace (zero ballooning at 3x/4x).
+        float normScale = JayverDisplaySpace.normalizedScale();
+        ensureWidths(normScale);
         int dw = JayverDisplaySpace.widthNormalized();
         int dh = JayverDisplaySpace.heightNormalized();
         int mx = JayverDisplaySpace.mouseXNormalized(mouseX);
@@ -197,9 +205,10 @@ public final class JayverHudEditorScreen extends Screen {
         computeChromeLayout(dw, dh);
 
         JayverDisplaySpace.beginNormalized(context);
+        JayverText.beginScale(normScale);
         try {
             // Top centered title pill.
-            int pillW = wTitle + 28;
+            int pillW = Math.round(wTitle) + 30;
             int pillH = 22;
             int pillX = (dw - pillW) / 2;
             int pillY = 12 - Math.round((1.0f - fade) * 6.0f);
@@ -207,8 +216,8 @@ public final class JayverHudEditorScreen extends Screen {
             JayverFx.hudGlassCustom(context, pillX, pillY, pillW, pillH, 11.0f,
                     scaleAlpha(0xEC0C0F15, fade), scaleAlpha(0x2EFFFFFF, fade), scaleAlpha(0x12FFFFFF, fade));
             JayverFx.topSpecular(context, pillX, pillY, pillW, 11.0f, scaleAlpha(0x20FFFFFF, fade));
-            Theme.brand(context, TITLE_COMP, pillX + 14,
-                    Math.round(JayverFx.uiCenterY(pillY, pillH)) + 1, scaleAlpha(Theme.TEXT_PRIMARY, fade));
+            JayverText.drawCentered(context, JayverText.BOLD, TITLE_TEXT, TITLE_SIZE,
+                    pillX, pillY, pillW, pillH, scaleAlpha(Theme.TEXT_PRIMARY, fade));
 
             // Selected widget floating inspector pill.
             if (selected != null && panelFade > 0.02f) {
@@ -222,10 +231,9 @@ public final class JayverHudEditorScreen extends Screen {
                     scaleAlpha(0xEE0C0F15, fade), scaleAlpha(0x2EFFFFFF, fade), scaleAlpha(0x12FFFFFF, fade));
             JayverFx.topSpecular(context, barX, barDrawY, barW, 8.5f, scaleAlpha(0x1CFFFFFF, fade));
 
-            if (barW >= wHint + RESET_BTN_W + DONE_BTN_W + 32) {
-                Theme.uiSmall(context, HINT_COMP, barX + 12,
-                        Math.round(JayverFx.uiSmallCenterY(barDrawY, BAR_H)),
-                        scaleAlpha(Theme.TEXT_MUTED, fade));
+            if (barW >= Math.round(wHint) + RESET_BTN_W + DONE_BTN_W + 32) {
+                JayverText.drawVCentered(context, JayverText.MEDIUM, HINT_TEXT, SMALL_SIZE,
+                        barX + 12, barDrawY, BAR_H, scaleAlpha(Theme.TEXT_MUTED, fade));
             }
 
             int btnYOff = barDrawY + (BAR_H - BAR_BTN_H) / 2;
@@ -233,10 +241,11 @@ public final class JayverHudEditorScreen extends Screen {
             hDone = approach(hDone, inside(mx, my, doneX, doneY, DONE_BTN_W, BAR_BTN_H) ? 1.0f : 0.0f, dt, HOVER_TAU_SEC);
 
             drawBarButton(context, resetX, btnYOff, RESET_BTN_W, BAR_BTN_H,
-                    IC_REFRESH, wiRefresh, LBL_RESET, wReset, false, hReset, fade);
+                    JayverFx.ICON_REFRESH, wiRefresh, LBL_RESET, wReset, false, hReset, fade);
             drawBarButton(context, doneX, btnYOff, DONE_BTN_W, BAR_BTN_H,
-                    IC_CHECK, wiCheck, LBL_DONE, wDone, true, hDone, fade);
+                    JayverFx.ICON_CHECK, wiCheck, LBL_DONE, wDone, true, hDone, fade);
         } finally {
+            JayverText.endScale();
             JayverDisplaySpace.endNormalized(context);
         }
     }
@@ -250,19 +259,23 @@ public final class JayverHudEditorScreen extends Screen {
                 scaleAlpha(0xEE0D1017, fade), scaleAlpha(0x34FFFFFF, fade), scaleAlpha(0x14FFFFFF, fade));
         JayverFx.topSpecular(ctx, insX, y, INSPECTOR_W, 8.0f, scaleAlpha(0x20FFFFFF, fade));
 
-        Theme.ui(ctx, Theme.ui(widget.label()), insX + 12,
-                Math.round(JayverFx.uiCenterY(y, INSPECTOR_H)), scaleAlpha(Theme.TEXT_PRIMARY, fade));
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, widget.label(), UI_SIZE,
+                insX + 12, y, INSPECTOR_H, scaleAlpha(Theme.TEXT_PRIMARY, fade));
 
-        String pct = Math.round(widget.scale() * 100) + "%";
-        Theme.uiSmall(ctx, Theme.uiSmall(pct), insX + 114,
-                Math.round(JayverFx.uiSmallCenterY(y, INSPECTOR_H)), scaleAlpha(Theme.TEXT_MUTED, fade));
+        int pctInt = (int) Math.round(widget.scale() * 100.0);
+        if (pctInt != lastPctInt) {
+            lastPctInt = pctInt;
+            cachedPct = pctInt + "%";
+        }
+        JayverText.drawVCentered(ctx, JayverText.MEDIUM, cachedPct, SMALL_SIZE,
+                insX + 118, y, INSPECTOR_H, scaleAlpha(Theme.TEXT_MUTED, fade));
 
         int btnY = y + 5;
         int btnH = 18;
-        int visX = insX + 150;
+        int visX = insX + 156;
         int visW = 56;
-        int minX = insX + 210;
-        int plsX = insX + 232;
+        int minX = insX + 216;
+        int plsX = insX + 238;
 
         hVis = approach(hVis, inside(mx, my, visX, insY + 5, visW, btnH) ? 1.0f : 0.0f, dt, HOVER_TAU_SEC);
         hMinus = approach(hMinus, inside(mx, my, minX, insY + 5, 18, btnH) ? 1.0f : 0.0f, dt, HOVER_TAU_SEC);
@@ -274,27 +287,28 @@ public final class JayverHudEditorScreen extends Screen {
                         : Ease.lerpColor(0xFF171B24, 0xFF212734, hVis), fade),
                 scaleAlpha(shown ? 0x8034D399 : Ease.lerpColor(0x22FFFFFF, 0x42FFFFFF, hVis), fade),
                 scaleAlpha(shown ? 0x4034D399 : 0x10FFFFFF, fade));
-        Component vl = shown ? LBL_SHOWN : LBL_HIDDEN;
-        int vw = shown ? wShown : wHidden;
-        Theme.uiSmall(ctx, vl, visX + (visW - vw) / 2, Math.round(JayverFx.uiSmallCenterY(btnY, btnH)),
+        String vl = shown ? LBL_SHOWN : LBL_HIDDEN;
+        float vw = shown ? wShown : wHidden;
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, vl, SMALL_SIZE,
+                visX + (visW - vw) * 0.5f, btnY, btnH,
                 scaleAlpha(shown ? Theme.EMERALD : Theme.TEXT_SECONDARY, fade));
 
-        drawTinyIconBtn(ctx, minX, btnY, 18, btnH, IC_MINUS, wiMinus, hMinus, fade);
-        drawTinyIconBtn(ctx, plsX, btnY, 18, btnH, IC_PLUS, wiPlus, hPlus, fade);
+        drawTinyIconBtn(ctx, minX, btnY, 18, btnH, JayverFx.ICON_MINUS, hMinus, fade);
+        drawTinyIconBtn(ctx, plsX, btnY, 18, btnH, JayverFx.ICON_PLUS, hPlus, fade);
     }
 
     private void drawTinyIconBtn(GuiGraphicsExtractor ctx, int x, int y, int w, int h,
-                                 Component icon, int iconW, float hoverT, float fade) {
+                                 String icon, float hoverT, float fade) {
         JayverFx.hudGlassCustom(ctx, x, y, w, h, 5.0f,
                 scaleAlpha(Ease.lerpColor(0xFF171B24, 0xFF232936, hoverT), fade),
                 scaleAlpha(Ease.lerpColor(0x22FFFFFF, 0x44FFFFFF, hoverT), fade),
                 scaleAlpha(0x10FFFFFF, fade));
-        JayverFx.iconCentered(ctx, icon, iconW, x, y, w, h,
+        JayverText.iconCentered(ctx, icon, ICON_SIZE, x, y, w, h,
                 scaleAlpha(Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, hoverT), fade));
     }
 
     private void drawBarButton(GuiGraphicsExtractor ctx, int x, int y, int w, int h,
-                               Component icon, int iconW, Component label, int labelW,
+                               String icon, float iconW, String label, float labelW,
                                boolean accent, float hoverT, float fade) {
         int fill = accent
                 ? Ease.lerpColor(0xFF248F66, 0xFF2DB37E, hoverT)
@@ -305,12 +319,12 @@ public final class JayverHudEditorScreen extends Screen {
         int botB = accent ? 0x3310503A : 0x10FFFFFF;
         JayverFx.hudGlassCustom(ctx, x, y, w, h, 5.5f,
                 scaleAlpha(fill, fade), scaleAlpha(topB, fade), scaleAlpha(botB, fade));
-        int gap = 5;
-        int contentW = iconW + gap + labelW;
-        int sx = x + (w - contentW) / 2;
+        float gap = 5.0f;
+        float contentW = iconW + gap + labelW;
+        float sx = x + (w - contentW) * 0.5f;
         int fg = scaleAlpha(accent ? 0xFFFFFFFF : Ease.lerpColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, hoverT), fade);
-        JayverFx.icon(ctx, icon, sx, Math.round(JayverFx.iconCenterY(y, h)), fg);
-        Theme.ui(ctx, label, sx + iconW + gap, Math.round(JayverFx.uiCenterY(y, h)), fg);
+        JayverText.icon(ctx, icon, sx, JayverText.iconCenterBaselineY(ICON_SIZE, y, h), ICON_SIZE, fg);
+        JayverText.drawVCentered(ctx, JayverText.SEMIBOLD, label, UI_SIZE, sx + iconW + gap, y, h, fg);
     }
 
     private String cachedDragTag = "";
@@ -318,6 +332,14 @@ public final class JayverHudEditorScreen extends Screen {
     private int lastDragX = Integer.MIN_VALUE;
     private int lastDragY = Integer.MIN_VALUE;
     private String lastDragId = "";
+    private float lastDragGuiScale = -1.0f;
+
+    private String cachedHoverTag = "";
+    private int cachedHoverTagW;
+    private String lastHoverId = "";
+    private boolean lastHoverHidden;
+    private int lastHoverPct = Integer.MIN_VALUE;
+    private float lastHoverGuiScale = -1.0f;
 
     private void drawWidget(GuiGraphicsExtractor context, JayverClientState state,
                             HudWidget widget, int mouseX, int mouseY) {
@@ -345,32 +367,46 @@ public final class JayverHudEditorScreen extends Screen {
         }
 
         if (selected || hover || hidden) {
+            float gScale = JayverDisplaySpace.guiScale();
             String tag;
             int tw;
             if (isDragging) {
-                if (px != lastDragX || py != lastDragY || !widget.id().equals(lastDragId)) {
+                if (px != lastDragX || py != lastDragY || !widget.id().equals(lastDragId)
+                        || Math.abs(gScale - lastDragGuiScale) > 0.002f) {
                     lastDragX = px;
                     lastDragY = py;
                     lastDragId = widget.id();
+                    lastDragGuiScale = gScale;
                     String horiz = px < width / 3 ? "Left" : (px + pw > (width * 2) / 3 ? "Right" : "Center");
                     String vert = py < height / 3 ? "Top" : (py + ph > (height * 2) / 3 ? "Bottom" : "Mid");
                     cachedDragTag = px + ", " + py + "  \u00b7  " + vert + "-" + horiz;
-                    cachedDragTagW = Theme.uiWidth(cachedDragTag) + 8;
+                    cachedDragTagW = Math.round(JayverText.width(JayverText.SEMIBOLD, cachedDragTag, TAG_SIZE, gScale)) + 10;
                 }
                 tag = cachedDragTag;
                 tw = cachedDragTagW;
             } else {
-                tag = hidden
-                        ? widget.label() + " (hidden)"
-                        : widget.label() + "  " + Math.round(widget.scale() * 100) + "%";
-                tw = Theme.uiWidth(tag) + 8;
+                int pct = (int) Math.round(widget.scale() * 100.0);
+                if (!widget.id().equals(lastHoverId) || hidden != lastHoverHidden || pct != lastHoverPct
+                        || Math.abs(gScale - lastHoverGuiScale) > 0.002f) {
+                    lastHoverId = widget.id();
+                    lastHoverHidden = hidden;
+                    lastHoverPct = pct;
+                    lastHoverGuiScale = gScale;
+                    cachedHoverTag = hidden
+                            ? widget.label() + " (hidden)"
+                            : widget.label() + "  " + pct + "%";
+                    cachedHoverTagW = Math.round(JayverText.width(JayverText.SEMIBOLD, cachedHoverTag, TAG_SIZE, gScale)) + 10;
+                }
+                tag = cachedHoverTag;
+                tw = cachedHoverTagW;
             }
             int tagX = Math.max(2, Math.min(width - tw - 2, px));
             int tagY = py >= 15 ? py - 14 : py + ph + 3;
             JayverFx.roundedFill(context, tagX, tagY, tw, 12, 3.5f, 0xEE0B0E14);
             JayverFx.roundedGradientBorder(context, tagX, tagY, tw, 12, 3.5f, 1,
                     selected ? 0x5534D399 : 0x24FFFFFF, 0x10FFFFFF);
-            Theme.ui(context, tag, tagX + 4, Math.round(JayverFx.uiCenterY(tagY, 12)),
+            JayverText.drawCentered(context, JayverText.SEMIBOLD, tag, TAG_SIZE,
+                    tagX, tagY, tw, 12,
                     hidden ? Theme.TEXT_MUTED : (selected ? Theme.EMERALD : Theme.TEXT_PRIMARY));
         }
 
@@ -415,6 +451,8 @@ public final class JayverHudEditorScreen extends Screen {
             return true;
         }
 
+        float normScale = JayverDisplaySpace.normalizedScale();
+        ensureWidths(normScale);
         int dw = JayverDisplaySpace.widthNormalized();
         int dh = JayverDisplaySpace.heightNormalized();
         computeChromeLayout(dw, dh);
@@ -443,18 +481,18 @@ public final class JayverHudEditorScreen extends Screen {
         if (selected != null) {
             // Selected inspector pill (normalized coordinates).
             if (inside(nmx, nmy, insX, insY, INSPECTOR_W, INSPECTOR_H)) {
-                if (inside(nmx, nmy, insX + 150, insY + 5, 56, 18)) {
+                if (inside(nmx, nmy, insX + 156, insY + 5, 56, 18)) {
                     JayverFx.playClick();
                     selected.setVisible(!selected.isVisible());
                     return true;
                 }
-                if (inside(nmx, nmy, insX + 210, insY + 5, 18, 18)) {
+                if (inside(nmx, nmy, insX + 216, insY + 5, 18, 18)) {
                     JayverFx.playClick();
                     selected.adjustScale(-1);
                     selected.clampToScreen(width, height);
                     return true;
                 }
-                if (inside(nmx, nmy, insX + 232, insY + 5, 18, 18)) {
+                if (inside(nmx, nmy, insX + 238, insY + 5, 18, 18)) {
                     JayverFx.playClick();
                     selected.adjustScale(1);
                     selected.clampToScreen(width, height);

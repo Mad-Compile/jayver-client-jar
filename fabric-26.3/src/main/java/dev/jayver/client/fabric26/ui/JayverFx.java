@@ -205,10 +205,13 @@ public final class JayverFx {
                 boxX + (boxW - cachedWidth) / 2, Math.round(iconLgCenterY(boxY, boxH)), color, false);
     }
 
-    /** Draws the bespoke crisp 120×120 monochrome keyboard icon optically centered in a box. */
+    /** Draws the bespoke crisp monochrome keyboard icon downsampled 1:1 in physical pixels. */
     public static void drawKeyboardIcon(GuiGraphicsExtractor ctx, int boxX, int boxY, int boxW, int boxH,
                                         int size, int argb) {
         if ((argb >>> 24) == 0 || size <= 0) {
+            return;
+        }
+        if (JayverLogoCache.drawCentered(ctx, ICON_KEYBOARD_TEX, boxX, boxY, boxW, boxH, size, argb)) {
             return;
         }
         int ix = boxX + (boxW - size) / 2;
@@ -341,6 +344,9 @@ public final class JayverFx {
         boolean preferHi = activeScale(ctx, guiScale()) > 1.25f;
         boolean useHi = (preferHi && entry.hasHi) || !entry.hasLo;
         Identifier tex = useHi ? entry.hiId : entry.loId;
+        if (JayverLogoCache.drawCentered(ctx, entry.hasHi ? entry.hiId : tex, boxX, boxY, boxW, boxH, size, argb)) {
+            return true;
+        }
         int texDim = useHi ? ICON_HI_PX : ICON_LO_PX;
         int ix = boxX + (boxW - size) / 2;
         int iy = boxY + (boxH - size) / 2;
@@ -370,15 +376,15 @@ public final class JayverFx {
         }
     }
 
-    private static float activeScale(GuiGraphicsExtractor ctx, float gui) {
+    static float activeScale(GuiGraphicsExtractor ctx, float gui) {
         return Math.max(0.01f, ctx.pose().m00() * gui);
     }
 
-    private static float activeTx(GuiGraphicsExtractor ctx, float gui) {
+    static float activeTx(GuiGraphicsExtractor ctx, float gui) {
         return ctx.pose().m20() * gui;
     }
 
-    private static float activeTy(GuiGraphicsExtractor ctx, float gui) {
+    static float activeTy(GuiGraphicsExtractor ctx, float gui) {
         return ctx.pose().m21() * gui;
     }
 
@@ -394,7 +400,7 @@ public final class JayverFx {
         return scale >= 1.85f ? 2 : 1;
     }
 
-    private static void enterPhysical(GuiGraphicsExtractor ctx, float gui) {
+    static void enterPhysical(GuiGraphicsExtractor ctx, float gui) {
         var m = ctx.pose();
         m.pushMatrix();
         m.identity();

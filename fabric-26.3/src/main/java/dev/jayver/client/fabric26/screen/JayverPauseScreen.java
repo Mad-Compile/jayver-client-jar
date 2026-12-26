@@ -7,7 +7,8 @@ import dev.jayver.client.core.ui.MotionState;
 import dev.jayver.client.fabric26.Theme;
 import dev.jayver.client.fabric26.ui.JayverDisplaySpace;
 import dev.jayver.client.fabric26.ui.JayverFx;
-import net.minecraft.client.gui.Font;
+import dev.jayver.client.fabric26.ui.JayverLogoCache;
+import dev.jayver.client.fabric26.ui.JayverText;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.achievement.StatsScreen;
@@ -36,9 +37,11 @@ public final class JayverPauseScreen extends Screen {
     private static final int BTN_SQ = 42;
     private static final int TOP_GAP = 10;
     private static final float BTN_RADIUS = 10.0f;
-    private static final float UI_TEXT_SCALE = 1.50f;
-    private static final float UI_ICON_SCALE = 1.60f;
-    private static final float TIP_SCALE = 1.30f;
+    private static final float UI_TEXT_SIZE = 13.5f;
+    private static final float UI_ICON_SIZE = 16.5f;
+    private static final float BRAND_SIZE = 19.0f;
+    private static final float TIP_SIZE = 11.5f;
+    private static final float SMALL_SIZE = 11.0f;
 
     private static final int DROPDOWN_W = 296;
     private static final int DROPDOWN_H = 130;
@@ -49,37 +52,26 @@ public final class JayverPauseScreen extends Screen {
     private static final int ICON_IDLE = 0xB8FFFFFF;
     private static final int ICON_HOVER = 0xFFFFFFFF;
 
-    // Pre-allocated static Components.
-    private static final Component BRAND_TEXT = Theme.uiSemi("JAYVER CLIENT");
-    private static final Component LBL_BACK = Theme.uiSemi("Back to Game");
-    private static final Component LBL_JAYVER = Theme.uiSemi("Jayver Settings");
-    private static final Component LBL_MULTIPLAYER = Theme.uiSemi("Multiplayer");
-    private static final Component LBL_OPTIONS = Theme.uiSemi("Options");
-    private static final Component LBL_DISCONNECT = Theme.uiSemi("Leave Server");
-    private static final Component LBL_SAVE_QUIT = Theme.uiSemi("Save & Quit");
-    private static final Component LBL_SIGNED_IN = Theme.uiSmall("Signed in");
-    private static final Component LBL_PLAYING = Theme.uiSmall("Playing");
-    private static final Component LBL_SWITCH_WARN = Theme.uiSmall("Leave the server first to switch account.");
-    private static final Component LBL_LAUNCHER_NOTE = Theme.uiSmall("Manage accounts in Jayver Launcher.");
+    // Pre-allocated static Strings (zero per-frame Component/Style allocations via JayverText).
+    private static final String BRAND_TEXT = "JAYVER CLIENT";
+    private static final String LBL_BACK = "Back to Game";
+    private static final String LBL_JAYVER = "Jayver Settings";
+    private static final String LBL_MULTIPLAYER = "Multiplayer";
+    private static final String LBL_OPTIONS = "Options";
+    private static final String LBL_DISCONNECT = "Leave Server";
+    private static final String LBL_SAVE_QUIT = "Save & Quit";
+    private static final String LBL_SIGNED_IN = "Signed in";
+    private static final String LBL_PLAYING = "Playing";
+    private static final String LBL_SWITCH_WARN = "Leave the server first to switch account.";
+    private static final String LBL_LAUNCHER_NOTE = "Manage accounts in Jayver Launcher.";
 
-    private static final Component IC_BACK = JayverFx.iconComponent(JayverFx.ICON_BACK);
-    private static final Component IC_GROUP = JayverFx.iconComponent(JayverFx.ICON_GROUP);
-    private static final Component IC_SETTINGS = JayverFx.iconComponent(JayverFx.ICON_SETTINGS);
-    private static final Component IC_LOGOUT = JayverFx.iconComponent(JayverFx.ICON_LOGOUT);
-    private static final Component IC_GRID = JayverFx.iconComponent(JayverFx.ICON_GRID);
-    private static final Component IC_LAYOUT = JayverFx.iconComponent(JayverFx.ICON_LAYOUT);
-    private static final Component IC_TUNE = JayverFx.iconComponent(JayverFx.ICON_TUNE);
-    private static final Component IC_TROPHY = JayverFx.iconComponent(JayverFx.ICON_TROPHY);
-    private static final Component IC_CHART = JayverFx.iconComponent(JayverFx.ICON_CHART);
-    private static final Component IC_FOLDER = JayverFx.iconComponent(JayverFx.ICON_FOLDER);
-
-    private static final Component TIP_MOD_MENU = Theme.uiSmall("Mod Menu");
-    private static final Component TIP_HUD = Theme.uiSmall("Edit HUD");
-    private static final Component TIP_OPTIONS = Theme.uiSmall("Options");
-    private static final Component TIP_SETTINGS = Theme.uiSmall("Jayver Settings");
-    private static final Component TIP_ADV = Theme.uiSmall("Advancements");
-    private static final Component TIP_STATS = Theme.uiSmall("Statistics");
-    private static final Component TIP_SHOTS = Theme.uiSmall("Screenshots");
+    private static final String TIP_MOD_MENU = "Mod Menu";
+    private static final String TIP_HUD = "Edit HUD";
+    private static final String TIP_OPTIONS = "Options";
+    private static final String TIP_SETTINGS = "Jayver Settings";
+    private static final String TIP_ADV = "Advancements";
+    private static final String TIP_STATS = "Statistics";
+    private static final String TIP_SHOTS = "Screenshots";
 
     private enum Action {
         NONE, MODS, HUD, OPTIONS, JAYVER_SETTINGS, ACCOUNT,
@@ -89,12 +81,12 @@ public final class JayverPauseScreen extends Screen {
 
     private static final class Slot {
         Action action = Action.NONE;
-        Component icon;
-        int iconW;
-        Component label;
-        int labelW;
-        Component tooltip;
-        int tooltipW;
+        String icon;
+        float iconW;
+        String label;
+        float labelW;
+        String tooltip;
+        float tooltipW;
         boolean useLogo;
         int logoSize;
         int x, y, w, h;
@@ -131,21 +123,21 @@ public final class JayverPauseScreen extends Screen {
             slotBotTune, slotBotAdv, slotBotStats, slotBotShots
     };
 
-    private boolean widthsCached;
-    private int wBrand, wPlaying, wSwitchWarn, wLauncherNote;
-    private int wBack, wJayver, wMp, wOpts, wDisconnect, wSaveQuit;
-    private int wiBack, wiGroup, wiSettings, wiLogout, wiGrid, wiLayout, wiTune, wiTrophy, wiChart, wiFolder;
-    private int wtModMenu, wtHud, wtOptions, wtSettings, wtAdv, wtStats, wtShots;
+    private float cachedMetricsScale = -1.0f;
+    private float wBrand, wPlaying, wSwitchWarn, wLauncherNote;
+    private float wBack, wJayver, wMp, wOpts, wDisconnect, wSaveQuit;
+    private float wiBack, wiGroup, wiSettings, wiLogout, wiGrid, wiLayout, wiTune, wiTrophy, wiChart, wiFolder;
+    private float wtModMenu, wtHud, wtOptions, wtSettings, wtAdv, wtStats, wtShots;
 
     private int lastLayoutW = -1;
     private int lastLayoutH = -1;
     private boolean lastLocalServer;
     private String lastUser;
-    private Component userComp = Component.empty();
-    private int userW;
+    private String shownUser = "";
+    private float userW;
     private int heroLogoX, heroLogoY, heroLogoSize;
     private int heroWordX;
-    private float heroWordY, heroWordScale;
+    private float heroWordY;
     private int dockX, dockY, dockW, dockH;
     private int dropX, dropY;
 
@@ -209,7 +201,6 @@ public final class JayverPauseScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        ensureLayout();
         long nowNs = System.nanoTime();
         double dt = lastFrameNs == 0L ? (1.0 / 60.0) : Math.max(0.0, Math.min(0.25, (nowNs - lastFrameNs) / 1.0e9));
         lastFrameNs = nowNs;
@@ -224,7 +215,9 @@ public final class JayverPauseScreen extends Screen {
         float fade = Ease.easeOutCubic(openFade);
 
         JayverDisplaySpace.begin(context);
+        JayverText.beginScale(JayverDisplaySpace.designScale());
         try {
+            ensureLayout();
             // Subtle open scale/lift on the central hero + action stack (0.96 -> 1.0).
             float centerScale = 0.96f + 0.04f * fade;
 
@@ -244,9 +237,9 @@ public final class JayverPauseScreen extends Screen {
 
             int logoTint = scaleAlpha(0xFFFFFFFF, fade);
             if ((logoTint >>> 24) > 2) {
-                Theme.logo(context, heroLogoX, heroLogoY, heroLogoSize);
-                JayverFx.text(context, Theme.textRenderer(), BRAND_TEXT,
-                        heroWordX, heroWordY, heroWordScale, scaleAlpha(Theme.TEXT_PRIMARY, fade));
+                JayverLogoCache.drawMark(context, heroLogoX, heroLogoY, heroLogoSize, logoTint);
+                JayverText.drawVCentered(context, JayverText.BOLD, BRAND_TEXT, BRAND_SIZE,
+                        heroWordX, heroWordY, 24.0f, scaleAlpha(Theme.TEXT_PRIMARY, fade));
             }
             for (int i = 0; i < centerSlots.length; i++) {
                 drawCenterButton(context, centerSlots[i], i == focusedCenterIdx, mx, my, dt, fade);
@@ -266,6 +259,7 @@ public final class JayverPauseScreen extends Screen {
                 drawTooltip(context, hoveredTooltipSlot, dw, dh, fade);
             }
         } finally {
+            JayverText.endScale();
             JayverDisplaySpace.end(context);
         }
 
@@ -302,15 +296,18 @@ public final class JayverPauseScreen extends Screen {
                 BTN_RADIUS, slot.hoverT, slot.pressT, fade);
         JayverFx.pushPressTransform(context, slot.x, slot.y, slot.w, slot.h, slot.pressT);
         if (slot.useLogo) {
-            if (fade > 0.15f) {
-                Theme.logo(context, slot.x + (slot.w - slot.logoSize) / 2,
-                        slot.y + (slot.h - slot.logoSize) / 2, slot.logoSize);
+            int logoTint = scaleAlpha(0xFFFFFFFF, fade);
+            if ((logoTint >>> 24) > 2) {
+                JayverLogoCache.drawMark(context,
+                        slot.x + (slot.w - slot.logoSize) * 0.5f,
+                        slot.y + (slot.h - slot.logoSize) * 0.5f,
+                        slot.logoSize, logoTint);
             }
         } else {
             int icColor = scaleAlpha(Ease.lerpColor(
                     Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), 0xFFB0B8C8, slot.pressT), fade);
-            JayverFx.iconScaledCentered(context, slot.icon, slot.x, slot.y, slot.w, slot.h,
-                    UI_ICON_SCALE, false, icColor);
+            JayverText.iconCentered(context, slot.icon, UI_ICON_SIZE,
+                    slot.x, slot.y, slot.w, slot.h, icColor);
         }
         JayverFx.popPressTransform(context);
         if (hover && slot.tooltip != null) {
@@ -332,8 +329,8 @@ public final class JayverPauseScreen extends Screen {
         }
         int fg = scaleAlpha(Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, slotAccount.hoverT), fade);
         if ((fg >>> 24) > 2) {
-            float ty = JayverFx.uiCenterY(slotAccount.y, slotAccount.h, UI_TEXT_SCALE);
-            JayverFx.text(context, Theme.textRenderer(), userComp, slotAccount.x + 42, ty, UI_TEXT_SCALE, fg);
+            JayverText.drawVCentered(context, JayverText.SEMIBOLD, shownUser, UI_TEXT_SIZE,
+                    slotAccount.x + 42, slotAccount.y, slotAccount.h, fg);
         }
         JayverFx.popPressTransform(context);
     }
@@ -352,27 +349,28 @@ public final class JayverPauseScreen extends Screen {
         }
 
         JayverFx.pushPressTransform(context, slot.x, slot.y, slot.w, slot.h, slot.pressT);
-        int iconDrawW = slot.useLogo ? slot.logoSize : Math.round(slot.iconW * UI_ICON_SCALE);
+        float iconDrawW = slot.useLogo ? slot.logoSize : slot.iconW;
         float gap = 9.0f;
-        float labelDrawW = slot.labelW * UI_TEXT_SCALE;
-        float contentW = iconDrawW + gap + labelDrawW;
+        float contentW = iconDrawW + gap + slot.labelW;
         float startX = slot.x + (slot.w - contentW) * 0.5f;
 
         if (slot.useLogo) {
-            if (fade > 0.15f) {
-                Theme.logo(context, Math.round(startX), slot.y + (slot.h - slot.logoSize) / 2, slot.logoSize);
+            int logoTint = scaleAlpha(0xFFFFFFFF, fade);
+            if ((logoTint >>> 24) > 2) {
+                JayverLogoCache.drawMark(context, startX,
+                        slot.y + (slot.h - slot.logoSize) * 0.5f, slot.logoSize, logoTint);
             }
         } else {
             int icColor = scaleAlpha(Ease.lerpColor(
                     Ease.lerpColor(ICON_IDLE, ICON_HOVER, slot.hoverT), 0xFFB0B8C8, slot.pressT), fade);
-            float iy = JayverFx.iconCenterY(slot.y, slot.h, UI_ICON_SCALE);
-            JayverFx.text(context, Theme.textRenderer(), slot.icon, startX, iy, UI_ICON_SCALE, icColor);
+            JayverText.icon(context, slot.icon, startX,
+                    JayverText.iconCenterBaselineY(UI_ICON_SIZE, slot.y, slot.h), UI_ICON_SIZE, icColor);
         }
 
         int fg = scaleAlpha(Ease.lerpColor(
                 Ease.lerpColor(BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT), 0xFFC5CCD8, slot.pressT), fade);
-        float ty = JayverFx.uiCenterY(slot.y, slot.h, UI_TEXT_SCALE);
-        JayverFx.text(context, Theme.textRenderer(), slot.label, startX + iconDrawW + gap, ty, UI_TEXT_SCALE, fg);
+        JayverText.drawVCentered(context, JayverText.SEMIBOLD, slot.label, UI_TEXT_SIZE,
+                startX + iconDrawW + gap, slot.y, slot.h, fg);
         JayverFx.popPressTransform(context);
     }
 
@@ -410,7 +408,7 @@ public final class JayverPauseScreen extends Screen {
             }
             int icBase = Ease.lerpColor(ICON_IDLE, ICON_HOVER, s.hoverT);
             int icColor = scaleAlpha(Ease.lerpColor(icBase, 0xFFAAB4C4, s.pressT), fade);
-            JayverFx.iconScaledCentered(context, s.icon, s.x, s.y, s.w, s.h, UI_ICON_SCALE, false, icColor);
+            JayverText.iconCentered(context, s.icon, UI_ICON_SIZE, s.x, s.y, s.w, s.h, icColor);
             m.popMatrix();
 
             if (hover && s.tooltip != null) {
@@ -430,23 +428,21 @@ public final class JayverPauseScreen extends Screen {
         if (fade > 0.15f) {
             PlayerAvatarCache.draw(context, minecraft, dropX + 16, dy + 16, 30);
         }
-        JayverFx.text(context, Theme.textRenderer(), userComp,
-                dropX + 56, dy + 17, 1.48f, scaleAlpha(Theme.TEXT_PRIMARY, fade));
-        JayverFx.text(context, Theme.textRenderer(), LBL_SIGNED_IN,
-                dropX + 56, dy + 35, 1.25f, scaleAlpha(Theme.TEXT_MUTED, fade));
+        JayverText.drawVCentered(context, JayverText.SEMIBOLD, shownUser, UI_TEXT_SIZE,
+                dropX + 56, dy + 14, 18.0f, scaleAlpha(Theme.TEXT_PRIMARY, fade));
+        JayverText.drawVCentered(context, JayverText.MEDIUM, LBL_SIGNED_IN, SMALL_SIZE,
+                dropX + 56, dy + 32, 16.0f, scaleAlpha(Theme.TEXT_MUTED, fade));
 
         if (minecraft != null && minecraft.level != null) {
-            float badgeTextW = wPlaying * 1.18f;
-            int badgeW = Math.round(badgeTextW) + 16;
+            int badgeW = Math.round(wPlaying) + 18;
             int badgeH = 20;
             int bx = dropX + DROPDOWN_W - 16 - badgeW;
             int by = dy + 20;
             JayverFx.roundedFill(context, bx, by, badgeW, badgeH, 10.0f, scaleAlpha(0x2E28B37C, fade));
             JayverFx.roundedGradientBorder(context, bx, by, badgeW, badgeH, 10.0f, 1,
                     scaleAlpha(0x7034D399, fade), scaleAlpha(0x3634D399, fade));
-            JayverFx.text(context, Theme.textRenderer(), LBL_PLAYING,
-                    bx + 8, JayverFx.uiCenterY(by, badgeH, 1.18f) + 0.5f, 1.18f,
-                    scaleAlpha(Theme.EMERALD, fade));
+            JayverText.drawCentered(context, JayverText.SEMIBOLD, LBL_PLAYING, SMALL_SIZE,
+                    bx, by, badgeW, badgeH, scaleAlpha(Theme.EMERALD, fade));
         }
 
         int rx = dropX + 16;
@@ -455,20 +451,16 @@ public final class JayverPauseScreen extends Screen {
         int rh = 34;
         JayverFx.card(context, rx, ry, rw, rh, 8.0f,
                 scaleAlpha(Theme.SURFACE_RECESSED, fade), scaleAlpha(Theme.BORDER_IDLE, fade));
-        float warnW = wSwitchWarn * 1.18f;
-        JayverFx.text(context, Theme.textRenderer(), LBL_SWITCH_WARN,
-                rx + (rw - warnW) * 0.5f, JayverFx.uiCenterY(ry, rh, 1.18f) + 0.5f, 1.18f,
-                scaleAlpha(Theme.TEXT_SECONDARY, fade));
+        JayverText.drawCentered(context, JayverText.MEDIUM, LBL_SWITCH_WARN, SMALL_SIZE,
+                rx, ry, rw, rh, scaleAlpha(Theme.TEXT_SECONDARY, fade));
 
-        float noteW = wLauncherNote * 1.16f;
-        JayverFx.text(context, Theme.textRenderer(), LBL_LAUNCHER_NOTE,
-                dropX + (DROPDOWN_W - noteW) * 0.5f, dy + DROPDOWN_H - 22, 1.16f,
-                scaleAlpha(Theme.TEXT_MUTED, fade));
+        JayverText.drawCentered(context, JayverText.MEDIUM, LBL_LAUNCHER_NOTE, SMALL_SIZE,
+                dropX, dy + DROPDOWN_H - 28, DROPDOWN_W, 20.0f, scaleAlpha(Theme.TEXT_MUTED, fade));
     }
 
     private void drawTooltip(GuiGraphicsExtractor context, Slot slot, int dw, int dh, float fade) {
         int padX = 10;
-        int tw = Math.round(slot.tooltipW * TIP_SCALE) + padX * 2;
+        int tw = Math.round(slot.tooltipW) + padX * 2;
         int th = 24;
         int tx = slot.x + (slot.w - tw) / 2;
         tx = Math.max(12, Math.min(dw - tw - 12, tx));
@@ -476,65 +468,65 @@ public final class JayverPauseScreen extends Screen {
         JayverFx.card(context, tx, ty, tw, th, 6.0f,
                 scaleAlpha(0xF50E1016, fade), scaleAlpha(0x2EFFFFFF, fade));
         JayverFx.topSpecular(context, tx, ty, tw, 6.0f, scaleAlpha(0x18FFFFFF, fade));
-        JayverFx.text(context, Theme.textRenderer(), slot.tooltip,
-                tx + padX, JayverFx.uiCenterY(ty, th, TIP_SCALE) + 0.5f, TIP_SCALE,
-                scaleAlpha(Theme.TEXT_PRIMARY, fade));
+        JayverText.drawCentered(context, JayverText.MEDIUM, slot.tooltip, TIP_SIZE,
+                tx, ty, tw, th, scaleAlpha(Theme.TEXT_PRIMARY, fade));
     }
 
-    private void ensureWidths() {
-        if (widthsCached) {
-            return;
+    private boolean ensureWidths(float scale) {
+        if (Math.abs(scale - cachedMetricsScale) < 0.002f) {
+            return false;
         }
-        widthsCached = true;
-        Font font = Theme.textRenderer();
-        wBrand = font.width(BRAND_TEXT);
-        wPlaying = font.width(LBL_PLAYING);
-        wSwitchWarn = font.width(LBL_SWITCH_WARN);
-        wLauncherNote = font.width(LBL_LAUNCHER_NOTE);
+        cachedMetricsScale = scale;
+        wBrand = JayverText.width(JayverText.BOLD, BRAND_TEXT, BRAND_SIZE, scale);
+        wPlaying = JayverText.width(JayverText.SEMIBOLD, LBL_PLAYING, SMALL_SIZE, scale);
+        wSwitchWarn = JayverText.width(JayverText.MEDIUM, LBL_SWITCH_WARN, SMALL_SIZE, scale);
+        wLauncherNote = JayverText.width(JayverText.MEDIUM, LBL_LAUNCHER_NOTE, SMALL_SIZE, scale);
 
-        wBack = font.width(LBL_BACK);
-        wJayver = font.width(LBL_JAYVER);
-        wMp = font.width(LBL_MULTIPLAYER);
-        wOpts = font.width(LBL_OPTIONS);
-        wDisconnect = font.width(LBL_DISCONNECT);
-        wSaveQuit = font.width(LBL_SAVE_QUIT);
+        wBack = JayverText.width(JayverText.SEMIBOLD, LBL_BACK, UI_TEXT_SIZE, scale);
+        wJayver = JayverText.width(JayverText.SEMIBOLD, LBL_JAYVER, UI_TEXT_SIZE, scale);
+        wMp = JayverText.width(JayverText.SEMIBOLD, LBL_MULTIPLAYER, UI_TEXT_SIZE, scale);
+        wOpts = JayverText.width(JayverText.SEMIBOLD, LBL_OPTIONS, UI_TEXT_SIZE, scale);
+        wDisconnect = JayverText.width(JayverText.SEMIBOLD, LBL_DISCONNECT, UI_TEXT_SIZE, scale);
+        wSaveQuit = JayverText.width(JayverText.SEMIBOLD, LBL_SAVE_QUIT, UI_TEXT_SIZE, scale);
 
-        wiBack = font.width(IC_BACK);
-        wiGroup = font.width(IC_GROUP);
-        wiSettings = font.width(IC_SETTINGS);
-        wiLogout = font.width(IC_LOGOUT);
-        wiGrid = font.width(IC_GRID);
-        wiLayout = font.width(IC_LAYOUT);
-        wiTune = font.width(IC_TUNE);
-        wiTrophy = font.width(IC_TROPHY);
-        wiChart = font.width(IC_CHART);
-        wiFolder = font.width(IC_FOLDER);
+        wiBack = JayverText.width(JayverText.ICONS, JayverFx.ICON_BACK, UI_ICON_SIZE, scale);
+        wiGroup = JayverText.width(JayverText.ICONS, JayverFx.ICON_GROUP, UI_ICON_SIZE, scale);
+        wiSettings = JayverText.width(JayverText.ICONS, JayverFx.ICON_SETTINGS, UI_ICON_SIZE, scale);
+        wiLogout = JayverText.width(JayverText.ICONS, JayverFx.ICON_LOGOUT, UI_ICON_SIZE, scale);
+        wiGrid = JayverText.width(JayverText.ICONS, JayverFx.ICON_GRID, UI_ICON_SIZE, scale);
+        wiLayout = JayverText.width(JayverText.ICONS, JayverFx.ICON_LAYOUT, UI_ICON_SIZE, scale);
+        wiTune = JayverText.width(JayverText.ICONS, JayverFx.ICON_TUNE, UI_ICON_SIZE, scale);
+        wiTrophy = JayverText.width(JayverText.ICONS, JayverFx.ICON_TROPHY, UI_ICON_SIZE, scale);
+        wiChart = JayverText.width(JayverText.ICONS, JayverFx.ICON_CHART, UI_ICON_SIZE, scale);
+        wiFolder = JayverText.width(JayverText.ICONS, JayverFx.ICON_FOLDER, UI_ICON_SIZE, scale);
 
-        wtModMenu = font.width(TIP_MOD_MENU);
-        wtHud = font.width(TIP_HUD);
-        wtOptions = font.width(TIP_OPTIONS);
-        wtSettings = font.width(TIP_SETTINGS);
-        wtAdv = font.width(TIP_ADV);
-        wtStats = font.width(TIP_STATS);
-        wtShots = font.width(TIP_SHOTS);
+        wtModMenu = JayverText.width(JayverText.MEDIUM, TIP_MOD_MENU, TIP_SIZE, scale);
+        wtHud = JayverText.width(JayverText.MEDIUM, TIP_HUD, TIP_SIZE, scale);
+        wtOptions = JayverText.width(JayverText.MEDIUM, TIP_OPTIONS, TIP_SIZE, scale);
+        wtSettings = JayverText.width(JayverText.MEDIUM, TIP_SETTINGS, TIP_SIZE, scale);
+        wtAdv = JayverText.width(JayverText.MEDIUM, TIP_ADV, TIP_SIZE, scale);
+        wtStats = JayverText.width(JayverText.MEDIUM, TIP_STATS, TIP_SIZE, scale);
+        wtShots = JayverText.width(JayverText.MEDIUM, TIP_SHOTS, TIP_SIZE, scale);
+        return true;
     }
 
     private void ensureLayout() {
-        ensureWidths();
+        float scale = JayverDisplaySpace.designScale();
+        boolean scaleChanged = ensureWidths(scale);
         String raw = (minecraft != null && minecraft.getUser() != null) ? minecraft.getUser().getName() : "Player";
         String user = raw == null || raw.isBlank() ? "Player" : raw;
         boolean local = minecraft != null && minecraft.isLocalServer();
         int dw = JayverDisplaySpace.width();
         int dh = JayverDisplaySpace.height();
-        if (dw == lastLayoutW && dh == lastLayoutH && local == lastLocalServer && user.equals(lastUser)) {
+        if (!scaleChanged && dw == lastLayoutW && dh == lastLayoutH && local == lastLocalServer && user.equals(lastUser)) {
             return;
         }
         lastLayoutW = dw;
         lastLayoutH = dh;
         lastLocalServer = local;
         lastUser = user;
-        userComp = Theme.ui(user);
-        userW = Theme.textRenderer().width(userComp);
+        shownUser = user;
+        userW = JayverText.width(JayverText.SEMIBOLD, shownUser, UI_TEXT_SIZE, scale);
 
         // Top-left logo button.
         setLogoSlot(slotTopLogo, Action.MODS, MARGIN, MARGIN, BTN_SQ, BTN_SQ, 22, TIP_MOD_MENU, wtModMenu);
@@ -543,11 +535,11 @@ public final class JayverPauseScreen extends Screen {
         int optsX = dw - MARGIN - BTN_SQ;
         int hudX = optsX - TOP_GAP - BTN_SQ;
         int modsX = hudX - TOP_GAP - BTN_SQ;
-        setIconSlot(slotTopOpts, Action.OPTIONS, IC_SETTINGS, wiSettings, optsX, MARGIN, BTN_SQ, BTN_SQ, TIP_OPTIONS, wtOptions);
-        setIconSlot(slotTopHud, Action.HUD, IC_LAYOUT, wiLayout, hudX, MARGIN, BTN_SQ, BTN_SQ, TIP_HUD, wtHud);
-        setIconSlot(slotTopMods, Action.MODS, IC_GRID, wiGrid, modsX, MARGIN, BTN_SQ, BTN_SQ, TIP_MOD_MENU, wtModMenu);
+        setIconSlot(slotTopOpts, Action.OPTIONS, JayverFx.ICON_SETTINGS, wiSettings, optsX, MARGIN, BTN_SQ, BTN_SQ, TIP_OPTIONS, wtOptions);
+        setIconSlot(slotTopHud, Action.HUD, JayverFx.ICON_LAYOUT, wiLayout, hudX, MARGIN, BTN_SQ, BTN_SQ, TIP_HUD, wtHud);
+        setIconSlot(slotTopMods, Action.MODS, JayverFx.ICON_GRID, wiGrid, modsX, MARGIN, BTN_SQ, BTN_SQ, TIP_MOD_MENU, wtModMenu);
 
-        int accW = Math.min(260, 11 + 22 + 9 + Math.round(userW * UI_TEXT_SCALE) + 16);
+        int accW = Math.min(260, 11 + 22 + 9 + Math.round(userW) + 16);
         int accX = modsX - TOP_GAP - accW;
         slotAccount.action = Action.ACCOUNT;
         slotAccount.x = accX;
@@ -560,9 +552,8 @@ public final class JayverPauseScreen extends Screen {
 
         // Match JayverTitleScreen hero + action stack proportions.
         heroLogoSize = 56;
-        heroWordScale = 2.00f;
-        int brandGap = 12;
-        int brandH = Math.round(8.0f * heroWordScale);
+        int brandGap = 10;
+        int brandH = 24;
         int heroH = heroLogoSize + brandGap + brandH;
 
         int stackW = 356;
@@ -577,22 +568,22 @@ public final class JayverPauseScreen extends Screen {
 
         heroLogoX = (dw - heroLogoSize) / 2;
         heroLogoY = groupTop;
-        heroWordX = (dw - Math.round(wBrand * heroWordScale)) / 2;
+        heroWordX = Math.round((dw - wBrand) * 0.5f);
         heroWordY = groupTop + heroLogoSize + brandGap;
 
         int cx = (dw - stackW) / 2;
         int cy = groupTop + heroH + groupGap;
-        setCenterSlot(slotCenterBack, Action.BACK, IC_BACK, wiBack, LBL_BACK, wBack,
+        setCenterSlot(slotCenterBack, Action.BACK, JayverFx.ICON_BACK, wiBack, LBL_BACK, wBack,
                 false, 0, cx, cy, stackW, btnH);
         cy += btnH + btnGap;
         setCenterSlot(slotCenterJayver, Action.JAYVER_SETTINGS, null, 0, LBL_JAYVER, wJayver,
                 true, 18, cx, cy, halfW, btnH);
-        setCenterSlot(slotCenterMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp,
+        setCenterSlot(slotCenterMp, Action.MULTIPLAYER, JayverFx.ICON_GROUP, wiGroup, LBL_MULTIPLAYER, wMp,
                 false, 0, cx + halfW + btnGap, cy, rightHalfW, btnH);
         cy += btnH + btnGap;
-        setCenterSlot(slotCenterOpts, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpts,
+        setCenterSlot(slotCenterOpts, Action.OPTIONS, JayverFx.ICON_SETTINGS, wiSettings, LBL_OPTIONS, wOpts,
                 false, 0, cx, cy, halfW, btnH);
-        setCenterSlot(slotCenterQuit, Action.QUIT_WORLD, IC_LOGOUT, wiLogout,
+        setCenterSlot(slotCenterQuit, Action.QUIT_WORLD, JayverFx.ICON_LOGOUT, wiLogout,
                 local ? LBL_SAVE_QUIT : LBL_DISCONNECT, local ? wSaveQuit : wDisconnect,
                 false, 0, cx + halfW + btnGap, cy, rightHalfW, btnH);
 
@@ -606,17 +597,17 @@ public final class JayverPauseScreen extends Screen {
         dockY = dh - MARGIN - dockH;
         int dx = dockX + dockPad;
         int dy = dockY + dockPad;
-        setIconSlot(slotBotTune, Action.JAYVER_SETTINGS, IC_TUNE, wiTune, dx, dy, dockBtn, dockBtn, TIP_SETTINGS, wtSettings);
+        setIconSlot(slotBotTune, Action.JAYVER_SETTINGS, JayverFx.ICON_TUNE, wiTune, dx, dy, dockBtn, dockBtn, TIP_SETTINGS, wtSettings);
         dx += dockBtn + dockGap;
-        setIconSlot(slotBotAdv, Action.ADVANCEMENTS, IC_TROPHY, wiTrophy, dx, dy, dockBtn, dockBtn, TIP_ADV, wtAdv);
+        setIconSlot(slotBotAdv, Action.ADVANCEMENTS, JayverFx.ICON_TROPHY, wiTrophy, dx, dy, dockBtn, dockBtn, TIP_ADV, wtAdv);
         dx += dockBtn + dockGap;
-        setIconSlot(slotBotStats, Action.STATS, IC_CHART, wiChart, dx, dy, dockBtn, dockBtn, TIP_STATS, wtStats);
+        setIconSlot(slotBotStats, Action.STATS, JayverFx.ICON_CHART, wiChart, dx, dy, dockBtn, dockBtn, TIP_STATS, wtStats);
         dx += dockBtn + dockGap;
-        setIconSlot(slotBotShots, Action.SCREENSHOTS, IC_FOLDER, wiFolder, dx, dy, dockBtn, dockBtn, TIP_SHOTS, wtShots);
+        setIconSlot(slotBotShots, Action.SCREENSHOTS, JayverFx.ICON_FOLDER, wiFolder, dx, dy, dockBtn, dockBtn, TIP_SHOTS, wtShots);
     }
 
     private static void setLogoSlot(Slot s, Action action, int x, int y, int w, int h,
-                                    int logoSize, Component tip, int tipW) {
+                                    int logoSize, String tip, float tipW) {
         s.action = action;
         s.useLogo = true;
         s.logoSize = logoSize;
@@ -630,8 +621,8 @@ public final class JayverPauseScreen extends Screen {
         s.h = h;
     }
 
-    private static void setIconSlot(Slot s, Action action, Component icon, int iconW,
-                                    int x, int y, int w, int h, Component tip, int tipW) {
+    private static void setIconSlot(Slot s, Action action, String icon, float iconW,
+                                    int x, int y, int w, int h, String tip, float tipW) {
         s.action = action;
         s.useLogo = false;
         s.icon = icon;
@@ -644,8 +635,8 @@ public final class JayverPauseScreen extends Screen {
         s.h = h;
     }
 
-    private static void setCenterSlot(Slot s, Action action, Component icon, int iconW,
-                                      Component label, int labelW, boolean useLogo, int logoSize,
+    private static void setCenterSlot(Slot s, Action action, String icon, float iconW,
+                                      String label, float labelW, boolean useLogo, int logoSize,
                                       int x, int y, int w, int h) {
         s.action = action;
         s.icon = icon;

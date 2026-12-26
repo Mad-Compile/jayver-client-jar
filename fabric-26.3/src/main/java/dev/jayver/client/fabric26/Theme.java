@@ -226,8 +226,46 @@ public final class Theme {
     public static final Style ICON_LG_STYLE = Style.EMPTY.withFont(ICON_LG_DESC);
     public static final Style SEMI_STYLE = UI_STYLE;
 
+    // Per-GUI-scale oversample-matched vanilla font styles (g1=1.0 .. g4=4.0) for EditBox & HUD fallbacks.
+    private static final Style[] UI_SCALE_STYLES = {
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_g1"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_g2"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_g3"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_g4")))
+    };
+    private static final Style[] UI_SMALL_SCALE_STYLES = {
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_small_g1"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_small_g2"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_small_g3"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "ui_small_g4")))
+    };
+    private static final Style[] BRAND_SCALE_STYLES = {
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "brand_g1"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "brand_g2"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "brand_g3"))),
+            Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("jayver", "brand_g4")))
+    };
+
+    private static int guiScaleIndex() {
+        Minecraft mc = Minecraft.getInstance();
+        int g = (mc != null && mc.getWindow() != null) ? (int) Math.round(mc.getWindow().getGuiScale()) : 2;
+        return Math.max(0, Math.min(3, g - 1));
+    }
+
+    public static Style uiStyleForScale() {
+        return UI_SCALE_STYLES[guiScaleIndex()];
+    }
+
+    public static Style uiSmallStyleForScale() {
+        return UI_SMALL_SCALE_STYLES[guiScaleIndex()];
+    }
+
+    public static Style brandStyleForScale() {
+        return BRAND_SCALE_STYLES[guiScaleIndex()];
+    }
+
     public static Component brand(String value) {
-        return Component.literal(value).withStyle(BRAND_STYLE);
+        return Component.literal(value).withStyle(brandStyleForScale());
     }
 
     public static void brand(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
@@ -243,7 +281,7 @@ public final class Theme {
     }
 
     public static Component ui(String value) {
-        return Component.literal(value).withStyle(UI_STYLE);
+        return Component.literal(value).withStyle(uiStyleForScale());
     }
 
     public static void ui(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
@@ -259,7 +297,7 @@ public final class Theme {
     }
 
     public static Component uiSmall(String value) {
-        return Component.literal(value).withStyle(UI_SMALL_STYLE);
+        return Component.literal(value).withStyle(uiSmallStyleForScale());
     }
 
     public static void uiSmall(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
@@ -275,7 +313,7 @@ public final class Theme {
     }
 
     public static Component uiSemi(String value) {
-        return Component.literal(value).withStyle(SEMI_STYLE);
+        return Component.literal(value).withStyle(uiStyleForScale());
     }
 
     public static void uiSemi(GuiGraphicsExtractor context, Component value, int x, int y, int color) {
@@ -298,12 +336,16 @@ public final class Theme {
         return Component.literal(glyph).withStyle(ICON_LG_STYLE);
     }
 
-    /** Renders {@code jayver:textures/gui/jayver_logo.png} cleanly at {@code [x, y, size, size]}. */
+    /** Renders the crisp transparent Jayver logo mark downsampled 1:1 in physical pixels. */
     public static void logo(GuiGraphicsExtractor context, int x, int y, int size) {
         logo(context, x, y, size, 0xFFFFFFFF);
     }
 
     public static void logo(GuiGraphicsExtractor context, int x, int y, int size, int tintArgb) {
+        if (dev.jayver.client.fabric26.ui.JayverLogoCache.draw(
+                context, dev.jayver.client.fabric26.ui.JayverLogoCache.LOGO_MARK, x, y, size, tintArgb)) {
+            return;
+        }
         context.blit(RenderPipelines.GUI_TEXTURED, LOGO, x, y, 0F, 0F,
                 size, size, LOGO_SRC, LOGO_SRC, LOGO_SRC, LOGO_SRC, tintArgb);
     }

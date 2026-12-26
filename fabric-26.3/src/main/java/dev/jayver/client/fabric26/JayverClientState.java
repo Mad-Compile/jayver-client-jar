@@ -400,6 +400,8 @@ public final class JayverClientState {
     public void shutdown() {
         lastLevel = null;
         perf.reset();
+        dev.jayver.client.fabric26.ui.JayverText.shutdown();
+        dev.jayver.client.fabric26.ui.JayverLogoCache.clear();
         save();
         if (ipc != null) {
             ipc.close();

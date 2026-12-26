@@ -42,32 +42,27 @@ public final class JayverTitleScreen extends Screen {
     private static final Identifier LOGO = Identifier.fromNamespaceAndPath("jayver", "textures/gui/logo_mark.png");
     private static final int MARK_SRC = 256;
 
-    // Pre-allocated static Components (zero per-frame allocations).
-    private static final Component BRAND_WORD = Theme.uiSemi("JAYVER CLIENT");
-    private static final Component CAPTION_COMP = Theme.ui(
-            "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric " + JayverClientState.MC_VERSION);
-    private static final Component LBL_SINGLEPLAYER = Theme.uiSemi("Singleplayer");
-    private static final Component LBL_MULTIPLAYER = Theme.uiSemi("Multiplayer");
-    private static final Component LBL_OPTIONS = Theme.uiSemi("Options");
-    private static final Component LBL_REALMS = Theme.uiSemi("Realms");
-    private static final Component LBL_MODULES = Theme.uiSemi("Modules");
-    private static final Component LBL_MODULES_TOP = Theme.ui("Modules");
-    private static final Component LBL_HUD_TOP = Theme.ui("HUD Editor");
-    private static final Component LBL_QUIT = Theme.ui("Quit Game");
-    private static final Component LBL_PLAY = Theme.uiSmall("PLAY");
-    private static final Component LBL_CLIENT_VERSION = Theme.uiSmall(
-            "JAYVER CLIENT  " + JayverClientState.CLIENT_VERSION + "  /  FABRIC " + JayverClientState.MC_VERSION);
-    private static final Component LBL_ACCOUNT_SIGNED_IN = Theme.uiSmall("Current profile");
-    private static final Component LBL_ACCOUNT_NOTE = Theme.uiSmall("Manage accounts in Launcher.");
+    // Pre-allocated static Strings (zero per-frame Component/Style allocations via JayverText).
+    private static final String BRAND_WORD_STR = "JAYVER CLIENT";
+    private static final String CAPTION_STR =
+            "Jayver Client " + JayverClientState.CLIENT_VERSION + " \u00b7 Fabric " + JayverClientState.MC_VERSION;
+    private static final String LBL_SINGLEPLAYER = "Singleplayer";
+    private static final String LBL_MULTIPLAYER = "Multiplayer";
+    private static final String LBL_OPTIONS = "Options";
+    private static final String LBL_REALMS = "Realms";
+    private static final String LBL_MODULES = "Modules";
+    private static final String LBL_QUIT = "Quit Game";
+    private static final String LBL_PLAY = "PLAY";
+    private static final String LBL_CLIENT_VERSION =
+            "JAYVER CLIENT  " + JayverClientState.CLIENT_VERSION + "  /  FABRIC " + JayverClientState.MC_VERSION;
+    private static final String LBL_ACCOUNT_SIGNED_IN = "Current profile";
+    private static final String LBL_ACCOUNT_NOTE = "Manage accounts in Launcher.";
 
-    private static final Component IC_PERSON = JayverFx.iconComponent(JayverFx.ICON_PERSON);
-    private static final Component IC_GROUP = JayverFx.iconComponent(JayverFx.ICON_GROUP);
-    private static final Component IC_SETTINGS = JayverFx.iconComponent(JayverFx.ICON_SETTINGS);
-    private static final Component IC_CROWN = JayverFx.iconComponent(JayverFx.ICON_CROWN);
-    private static final Component IC_GRID = JayverFx.iconComponent(JayverFx.ICON_GRID);
-    private static final Component IC_TUNE = JayverFx.iconComponent(JayverFx.ICON_TUNE);
-    private static final Component IC_PUBLIC = JayverFx.iconComponent(JayverFx.ICON_PUBLIC);
-    private static final Component IC_POWER = JayverFx.iconComponent(JayverFx.ICON_POWER);
+    private static final float UI_TEXT_SIZE = 14.0f;
+    private static final float UI_ICON_SIZE = 17.5f;
+    private static final float BRAND_SIZE = 20.0f;
+    private static final float CAPTION_SIZE = 10.5f;
+    private static final float SMALL_SIZE = 11.5f;
 
     private static final int ACCOUNT_TEXT = 0xFFF4F5F7;
     private static final int CAPTION_COLOR = 0x7AFFFFFF;
@@ -88,10 +83,10 @@ public final class JayverTitleScreen extends Screen {
     private static final class ButtonSlot {
         final String key;
         Action action;
-        Component icon;
-        int iconW;
-        Component label;
-        int labelW;
+        String icon;
+        float iconW;
+        String label;
+        float labelW;
         boolean semi;
         int x, y, w, h;
         boolean active;
@@ -126,15 +121,15 @@ public final class JayverTitleScreen extends Screen {
     private static final long CLICK_BEAT_NANOS = 45_000_000L;
 
     // Cached layout metrics.
-    private boolean widthsCached;
-    private int wBrand, wCaption, wSp, wMp, wOpt, wRealms, wMods, wModsTop, wHudTop, wQuit;
-    private int wiPerson, wiGroup, wiSettings, wiCrown, wiGrid, wiTune, wiPublic, wiPower;
+    private float cachedMetricsScale = -1.0f;
+    private float wBrand, wCaption, wSp, wMp, wOpt, wRealms, wMods, wQuit;
+    private float wiPerson, wiGroup, wiSettings, wiCrown, wiGrid, wiTune, wiPublic, wiPower;
 
     private int lastLayoutW = -1;
     private int lastLayoutH = -1;
     private boolean lastOffline;
     private String lastUser;
-    private Component shownUserComp = Component.empty();
+    private String shownUserStr = "";
     private int headSize = 12;
     private int accountPadL = 5;
     private int accountHeadGap = 5;
@@ -287,7 +282,9 @@ public final class JayverTitleScreen extends Screen {
         int fadeTextOffsetY = Math.round((1.0f - fade) * 8.0f);
 
         JayverDisplaySpace.begin(context);
+        dev.jayver.client.fabric26.ui.JayverText.beginScale(JayverDisplaySpace.designScale());
         try {
+            ensureLayout();
             drawButton(context, slotMods, mx, my, dt, fade, fadeTextOffsetY, false, false);
             drawButton(context, slotHud, mx, my, dt, fade, fadeTextOffsetY, false, false);
             drawAccountPill(context, mx, my, dt, fade, fadeTextOffsetY);
@@ -304,13 +301,15 @@ public final class JayverTitleScreen extends Screen {
             drawButton(context, slotQuit, mx, my, dt, fade, fadeTextOffsetY, true, false);
             int capColor = scaleAlpha(CAPTION_COLOR, fade);
             if ((capColor >>> 24) > 2) {
-                JayverFx.text(context, Theme.textRenderer(), CAPTION_COMP,
-                        capX, capY + fadeTextOffsetY, capScale, capColor);
+                dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                        dev.jayver.client.fabric26.ui.JayverText.MEDIUM,
+                        CAPTION_STR, CAPTION_SIZE, capX, capY + fadeTextOffsetY - 4, 14, capColor);
             }
             if (accountOpen) {
                 drawAccountDropdown(context, fade);
             }
         } finally {
+            dev.jayver.client.fabric26.ui.JayverText.endScale();
             JayverDisplaySpace.end(context);
         }
 
@@ -356,9 +355,9 @@ public final class JayverTitleScreen extends Screen {
         int nameColor = scaleAlpha(Ease.lerpColor(
                 Ease.lerpColor(ACCOUNT_TEXT, BTN_TEXT_HOVER, slotAccount.hoverT), 0xFFC5CCD8, slotAccount.pressT), fade);
         if ((nameColor >>> 24) > 2) {
-            float textY = y + (slotAccount.h - 8.0f * UI_TEXT_SCALE) * 0.5f;
-            JayverFx.text(context, Theme.textRenderer(), shownUserComp,
-                    slotAccount.x + accountPadL + headSize + accountHeadGap, textY, UI_TEXT_SCALE, nameColor);
+            dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                    dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, shownUserStr, UI_TEXT_SIZE,
+                    slotAccount.x + accountPadL + headSize + accountHeadGap, y, slotAccount.h, nameColor);
         }
         JayverFx.popPressTransform(context);
     }
@@ -370,14 +369,17 @@ public final class JayverTitleScreen extends Screen {
                 12.0F, scaleAlpha(0xEE0B0D12, fade), scaleAlpha(0x2EFFFFFF, fade));
         JayverFx.topSpecular(context, accountPopupX, accountPopupY, accountPopupW, 12.0F,
                 scaleAlpha(0x20FFFFFF, fade));
-        JayverFx.text(context, Theme.textRenderer(), shownUserComp,
-                accountPopupX + 18, accountPopupY + 16, 1.55f, scaleAlpha(Theme.TEXT_PRIMARY, fade));
-        JayverFx.text(context, Theme.textRenderer(), LBL_ACCOUNT_SIGNED_IN,
-                accountPopupX + 18, accountPopupY + 38, 1.30f, scaleAlpha(Theme.TEXT_MUTED, fade));
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, shownUserStr, UI_TEXT_SIZE,
+                accountPopupX + 18, accountPopupY + 12, 20, scaleAlpha(Theme.TEXT_PRIMARY, fade));
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                dev.jayver.client.fabric26.ui.JayverText.MEDIUM, LBL_ACCOUNT_SIGNED_IN, SMALL_SIZE,
+                accountPopupX + 18, accountPopupY + 33, 18, scaleAlpha(Theme.TEXT_MUTED, fade));
         context.fill(accountPopupX + 18, accountPopupY + 58,
                 accountPopupX + accountPopupW - 18, accountPopupY + 59, scaleAlpha(0x20FFFFFF, fade));
-        JayverFx.text(context, Theme.textRenderer(), LBL_ACCOUNT_NOTE,
-                accountPopupX + 18, accountPopupY + 70, 1.30f, scaleAlpha(Theme.TEXT_SECONDARY, fade));
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                dev.jayver.client.fabric26.ui.JayverText.MEDIUM, LBL_ACCOUNT_NOTE, SMALL_SIZE,
+                accountPopupX + 18, accountPopupY + 67, 20, scaleAlpha(Theme.TEXT_SECONDARY, fade));
     }
 
     private boolean accountPopupContains(double mouseX, double mouseY) {
@@ -390,15 +392,16 @@ public final class JayverTitleScreen extends Screen {
         int panelBorder = scaleAlpha(0x30FFFFFF, fade);
         JayverFx.shadow(context, panelX, panelY, panelW, panelH, 12.0F, 12.0F, scaleAlpha(0x88000000, fade));
         JayverFx.card(context, panelX, panelY, panelW, panelH, 10.0F, panelFill, panelBorder);
-        Theme.uiSmall(context, LBL_PLAY, panelX + 22, panelY + 78,
-                scaleAlpha(0xFF8F98A5, fade));
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, LBL_PLAY, SMALL_SIZE,
+                panelX + 22, panelY + 74, 14, scaleAlpha(0xFF8F98A5, fade));
         context.fill(panelX + 22, panelY + 94, panelX + panelW - 22, panelY + 95,
                 scaleAlpha(0x24FFFFFF, fade));
-        // Keep the divider above the Quit button instead of drawing it underneath.
         context.fill(panelX + 22, panelY + panelH - 66, panelX + panelW - 22,
                 panelY + panelH - 65, scaleAlpha(0x20FFFFFF, fade));
-        Theme.uiSmall(context, LBL_CLIENT_VERSION, panelX + 22, panelY + panelH - 27,
-                scaleAlpha(0xFF737B87, fade));
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                dev.jayver.client.fabric26.ui.JayverText.MEDIUM, LBL_CLIENT_VERSION, SMALL_SIZE,
+                panelX + 22, panelY + panelH - 30, 14, scaleAlpha(0xFF737B87, fade));
     }
 
     private void drawBrandHero(GuiGraphicsExtractor context, float fade, int yOff) {
@@ -407,15 +410,16 @@ public final class JayverTitleScreen extends Screen {
         if ((logoTint >>> 24) <= 2) {
             return;
         }
-        context.blit(RenderPipelines.GUI_TEXTURED, LOGO,
-                heroLogoX, heroLogoY + yOff, 0F, 0F, heroLogoSize, heroLogoSize,
-                MARK_SRC, MARK_SRC, MARK_SRC, MARK_SRC, logoTint);
-        var matrices = context.pose();
-        matrices.pushMatrix();
-        matrices.translate((float) heroWordX, heroWordY + yOff);
-        matrices.scale(heroWordScale, heroWordScale);
-        Theme.uiSemi(context, BRAND_WORD, 0, 0, wordTint);
-        matrices.popMatrix();
+        if (!dev.jayver.client.fabric26.ui.JayverLogoCache.draw(
+                context, dev.jayver.client.fabric26.ui.JayverLogoCache.LOGO_MARK,
+                heroLogoX, heroLogoY + yOff, heroLogoSize, logoTint)) {
+            context.blit(RenderPipelines.GUI_TEXTURED, LOGO,
+                    heroLogoX, heroLogoY + yOff, 0F, 0F, heroLogoSize, heroLogoSize,
+                    MARK_SRC, MARK_SRC, MARK_SRC, MARK_SRC, logoTint);
+        }
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context,
+                dev.jayver.client.fabric26.ui.JayverText.BOLD, BRAND_WORD_STR, BRAND_SIZE,
+                heroWordX, heroWordY + yOff, BRAND_SIZE, wordTint);
     }
 
     private void drawButton(GuiGraphicsExtractor context, ButtonSlot slot, int mouseX, int mouseY,
@@ -443,60 +447,59 @@ public final class JayverTitleScreen extends Screen {
         }
         JayverFx.pushPressTransform(context, slot.x, y, slot.w, slot.h, slot.pressT);
         if (slot.label == null) {
-            JayverFx.iconScaledCentered(context, slot.icon, slot.x, y, slot.w, slot.h,
-                    UI_ICON_SCALE, false, iconColor);
+            dev.jayver.client.fabric26.ui.JayverText.iconCentered(context, slot.icon, UI_ICON_SIZE,
+                    slot.x, y, slot.w, slot.h, iconColor);
             JayverFx.popPressTransform(context);
             return;
         }
         float gap = 10.0f;
-        float iconDrawW = slot.iconW * UI_ICON_SCALE;
-        float labelDrawW = slot.labelW * UI_TEXT_SCALE;
-        float contentW = iconDrawW + gap + labelDrawW;
+        float contentW = slot.iconW + gap + slot.labelW;
         float startX = slot.x + Math.max(12.0f, (slot.w - contentW) * 0.5f);
-        float iconY = JayverFx.iconCenterY(y, slot.h, UI_ICON_SCALE);
-        float textY = JayverFx.uiCenterY(y, slot.h, UI_TEXT_SCALE);
-        JayverFx.text(context, Theme.textRenderer(), slot.icon, startX, iconY, UI_ICON_SCALE, iconColor);
+        float iconBaseY = dev.jayver.client.fabric26.ui.JayverText.iconCenterBaselineY(UI_ICON_SIZE, y, slot.h);
+        dev.jayver.client.fabric26.ui.JayverText.icon(context, slot.icon, startX, iconBaseY, UI_ICON_SIZE, iconColor);
         int textColor = scaleAlpha(Ease.lerpColor(
                 Ease.lerpColor(mutedQuit ? QUIT_IDLE : BTN_TEXT, BTN_TEXT_HOVER, slot.hoverT),
                 0xFFC5CCD8, slot.pressT), fade);
-        JayverFx.text(context, Theme.textRenderer(), slot.label, startX + iconDrawW + gap, textY,
-                UI_TEXT_SCALE, textColor);
+        int face = slot.semi
+                ? dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD
+                : dev.jayver.client.fabric26.ui.JayverText.MEDIUM;
+        dev.jayver.client.fabric26.ui.JayverText.drawVCentered(context, face, slot.label, UI_TEXT_SIZE,
+                startX + slot.iconW + gap, y, slot.h, textColor);
         JayverFx.popPressTransform(context);
     }
 
     // ------------------------------------------------------------------
-    // Cached layout calculation (rebuilt only on resize / session change)
+    // Cached layout calculation (rebuilt only on resize / scale / session change)
     // ------------------------------------------------------------------
 
-    private void ensureWidthsCached() {
-        if (widthsCached) {
+    private void ensureWidthsCached(float scale) {
+        if (Math.abs(scale - cachedMetricsScale) < 0.001f) {
             return;
         }
-        widthsCached = true;
-        Font font = Theme.textRenderer();
-        wBrand = font.width(BRAND_WORD);
-        wCaption = font.width(CAPTION_COMP);
-        wSp = font.width(LBL_SINGLEPLAYER);
-        wMp = font.width(LBL_MULTIPLAYER);
-        wOpt = font.width(LBL_OPTIONS);
-        wRealms = font.width(LBL_REALMS);
-        wMods = font.width(LBL_MODULES);
-        wModsTop = font.width(LBL_MODULES_TOP);
-        wHudTop = font.width(LBL_HUD_TOP);
-        wQuit = font.width(LBL_QUIT);
+        cachedMetricsScale = scale;
+        lastLayoutW = -1;
+        wBrand = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.BOLD, BRAND_WORD_STR, BRAND_SIZE, scale);
+        wCaption = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.MEDIUM, CAPTION_STR, CAPTION_SIZE, scale);
+        wSp = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, LBL_SINGLEPLAYER, UI_TEXT_SIZE, scale);
+        wMp = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, LBL_MULTIPLAYER, UI_TEXT_SIZE, scale);
+        wOpt = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, LBL_OPTIONS, UI_TEXT_SIZE, scale);
+        wRealms = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, LBL_REALMS, UI_TEXT_SIZE, scale);
+        wMods = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, LBL_MODULES, UI_TEXT_SIZE, scale);
+        wQuit = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.MEDIUM, LBL_QUIT, UI_TEXT_SIZE, scale);
 
-        wiPerson = font.width(IC_PERSON);
-        wiGroup = font.width(IC_GROUP);
-        wiSettings = font.width(IC_SETTINGS);
-        wiCrown = font.width(IC_CROWN);
-        wiGrid = font.width(IC_GRID);
-        wiTune = font.width(IC_TUNE);
-        wiPublic = font.width(IC_PUBLIC);
-        wiPower = font.width(IC_POWER);
+        wiPerson = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_PERSON, UI_ICON_SIZE, scale);
+        wiGroup = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_GROUP, UI_ICON_SIZE, scale);
+        wiSettings = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_SETTINGS, UI_ICON_SIZE, scale);
+        wiCrown = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_CROWN, UI_ICON_SIZE, scale);
+        wiGrid = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_GRID, UI_ICON_SIZE, scale);
+        wiTune = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_TUNE, UI_ICON_SIZE, scale);
+        wiPublic = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_PUBLIC, UI_ICON_SIZE, scale);
+        wiPower = dev.jayver.client.fabric26.ui.JayverText.width(dev.jayver.client.fabric26.ui.JayverText.ICONS, JayverFx.ICON_POWER, UI_ICON_SIZE, scale);
     }
 
     private void ensureLayout() {
-        ensureWidthsCached();
+        float scale = JayverDisplaySpace.designScale();
+        ensureWidthsCached(scale);
         String rawUser = (minecraft != null && minecraft.getUser() != null) ? minecraft.getUser().getName() : "Player";
         String user = rawUser == null || rawUser.isBlank() ? "Player" : rawUser;
         boolean offline = isOfflineSession();
@@ -517,16 +520,16 @@ public final class JayverTitleScreen extends Screen {
         int corner = 42;
         int topGap = 10;
 
-        configure(slotMods, Action.MODS, IC_GRID, wiGrid, null, 0, false,
+        configure(slotMods, Action.MODS, JayverFx.ICON_GRID, wiGrid, null, 0, false,
                 margin, margin, corner, corner);
-        configure(slotHud, Action.HUD, IC_TUNE, wiTune, null, 0, false,
+        configure(slotHud, Action.HUD, JayverFx.ICON_TUNE, wiTune, null, 0, false,
                 margin + corner + topGap, margin, corner, corner);
 
         int settingsX = dw - margin - corner;
         int langX = settingsX - topGap - corner;
-        configure(slotSettings, Action.SETTINGS, IC_SETTINGS, wiSettings, null, 0, false,
+        configure(slotSettings, Action.SETTINGS, JayverFx.ICON_SETTINGS, wiSettings, null, 0, false,
                 settingsX, margin, corner, corner);
-        configure(slotLang, Action.LANG, IC_PUBLIC, wiPublic, null, 0, false,
+        configure(slotLang, Action.LANG, JayverFx.ICON_PUBLIC, wiPublic, null, 0, false,
                 langX, margin, corner, corner);
 
         int leftEnd = slotHud.x + slotHud.w + 24;
@@ -535,12 +538,13 @@ public final class JayverTitleScreen extends Screen {
         accountPadL = 11;
         accountHeadGap = 10;
         int padR = 16;
-        int maxTextUnscaled = Math.max(24, Math.round((maxPillW - accountPadL - headSize - accountHeadGap - padR) / UI_TEXT_SCALE));
-        String trimmedUser = trimUi(user, maxTextUnscaled);
-        shownUserComp = Theme.ui(trimmedUser);
+        float maxNameW = Math.max(36.0f, maxPillW - accountPadL - headSize - accountHeadGap - padR);
+        shownUserStr = dev.jayver.client.fabric26.ui.JayverText.trim(
+                dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, user, UI_TEXT_SIZE, maxNameW);
         int accW = accountPadL + headSize + accountHeadGap
-                + Math.round(Theme.textRenderer().width(shownUserComp) * UI_TEXT_SCALE) + padR;
-        configure(slotAccount, Action.ACCOUNT, null, 0, shownUserComp, 0, false,
+                + Math.round(dev.jayver.client.fabric26.ui.JayverText.width(
+                        dev.jayver.client.fabric26.ui.JayverText.SEMIBOLD, shownUserStr, UI_TEXT_SIZE, scale)) + padR;
+        configure(slotAccount, Action.ACCOUNT, null, 0, shownUserStr, 0, false,
                 langX - topGap - accW, margin, accW, corner);
 
         accountPopupW = 290;
@@ -550,9 +554,8 @@ public final class JayverTitleScreen extends Screen {
         accountPopupY = slotAccount.y + slotAccount.h + 10;
 
         heroLogoSize = 58;
-        heroWordScale = 2.05f;
         int brandGap = 12;
-        int brandHeight = Math.round(8.0f * heroWordScale);
+        int brandHeight = Math.round(BRAND_SIZE);
         int heroH = heroLogoSize + brandGap + brandHeight;
 
         int stackW = 316;
@@ -567,40 +570,37 @@ public final class JayverTitleScreen extends Screen {
 
         heroLogoX = (dw - heroLogoSize) / 2;
         heroLogoY = groupTop;
-        int wordW = Math.round(wBrand * heroWordScale);
-        heroWordX = (dw - wordW) / 2;
+        heroWordX = (dw - Math.round(wBrand)) / 2;
         heroWordY = groupTop + heroLogoSize + brandGap;
 
         int stackX = (dw - stackW) / 2;
         int stackY = groupTop + heroH + groupGap;
-        configure(slotSp, Action.SINGLEPLAYER, IC_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
+        configure(slotSp, Action.SINGLEPLAYER, JayverFx.ICON_PERSON, wiPerson, LBL_SINGLEPLAYER, wSp, true,
                 stackX, stackY, stackW, buttonH);
-        configure(slotMp, Action.MULTIPLAYER, IC_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
+        configure(slotMp, Action.MULTIPLAYER, JayverFx.ICON_GROUP, wiGroup, LBL_MULTIPLAYER, wMp, true,
                 stackX, stackY + buttonH + buttonGap, stackW, buttonH);
         int row3Y = stackY + (buttonH + buttonGap) * 2;
-        configure(slotOpt, Action.OPTIONS, IC_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
+        configure(slotOpt, Action.OPTIONS, JayverFx.ICON_SETTINGS, wiSettings, LBL_OPTIONS, wOpt, true,
                 stackX, row3Y, halfW, buttonH);
         if (offline) {
-            configure(slotFourth, Action.MODS, IC_GRID, wiGrid, LBL_MODULES, wMods, true,
+            configure(slotFourth, Action.MODS, JayverFx.ICON_GRID, wiGrid, LBL_MODULES, wMods, true,
                     stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
         } else {
-            configure(slotFourth, Action.REALMS, IC_CROWN, wiCrown, LBL_REALMS, wRealms, true,
+            configure(slotFourth, Action.REALMS, JayverFx.ICON_CROWN, wiCrown, LBL_REALMS, wRealms, true,
                     stackX + halfW + buttonGap, row3Y, rightHalfW, buttonH);
         }
 
         int quitW = 208;
         int quitH = 42;
-        capScale = 1.15f;
-        int capW = Math.round(wCaption * capScale);
-        capX = (dw - capW) / 2;
+        capX = (dw - Math.round(wCaption)) / 2;
         capY = dh - margin - 10;
         int quitY = capY - quitH - 16;
-        configure(slotQuit, Action.QUIT, IC_POWER, wiPower, LBL_QUIT, wQuit, false,
+        configure(slotQuit, Action.QUIT, JayverFx.ICON_POWER, wiPower, LBL_QUIT, wQuit, false,
                 (dw - quitW) / 2, quitY, quitW, quitH);
     }
 
-    private static void configure(ButtonSlot slot, Action action, Component icon, int iconW,
-                                  Component label, int labelW, boolean semi,
+    private static void configure(ButtonSlot slot, Action action, String icon, float iconW,
+                                  String label, float labelW, boolean semi,
                                   int x, int y, int w, int h) {
         slot.action = action;
         slot.icon = icon;
@@ -666,17 +666,6 @@ public final class JayverTitleScreen extends Screen {
         String token = minecraft.getUser().getAccessToken();
         return token == null || token.isBlank() || token.length() < 16
                 || "0".equals(token) || "null".equalsIgnoreCase(token) || "offline".equalsIgnoreCase(token);
-    }
-
-    private static String trimUi(String text, int maxW) {
-        if (Theme.uiWidth(text) <= maxW) {
-            return text;
-        }
-        String out = text;
-        while (out.length() > 1 && Theme.uiWidth(out + "\u2026") > maxW) {
-            out = out.substring(0, out.length() - 1);
-        }
-        return out + "\u2026";
     }
 
     private static float approach(float current, float target, double dt, double tauSec) {
